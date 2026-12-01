@@ -460,9 +460,7 @@ return {
         .. "over from the cart never raises battle.started; a SOLO BATTLES "
         .. "fight raises battle.ended as it finishes.",
       "LeafGreen shares FireRed's engine path end to end and is covered by "
-        .. "the headless suites, but has not been run live. There is no "
-        .. "official Gen 3 server on the SERVERS list; a Gen 3 hub is reached "
-        .. "by address.",
+        .. "the headless suites, but has not been run live.",
     },
   },
 

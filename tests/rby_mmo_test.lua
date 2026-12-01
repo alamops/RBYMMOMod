@@ -27626,10 +27626,19 @@ do
      "on play2 with its own port")
   eq(gsc and gsc.code, "NWH9PT", "and its own join code")
 
+  local rse = Config.FEATURED_SERVERS[3]
+  eq(rse and rse.name, "RSE MMO OFFICIAL",
+     "RSE Official is the third featured hub")
+  eq(rse and rse.host, "play3.rbymmo.com:7788",
+     "on play3 with port 7788")
+  eq(rse and rse.code, "FAVX43", "and its own join code")
+
   eq(Config.featuredServerAllowed(1), true,
      "an official hub is offered on Gen 1")
   eq(Config.featuredServerAllowed(2), true,
      "and a different official hub is offered on Gen 2")
+  eq(Config.featuredServerAllowed(3), true,
+     "and a Gen 3 official hub is offered on Gen 3")
   eq(Config.featuredServerAllowed(1, Config.FEATURED_SERVER_HOST), true,
      "RBY Official is allowed on Gen 1")
   eq(Config.featuredServerAllowed(2, Config.FEATURED_SERVER_HOST), false,
@@ -27638,12 +27647,12 @@ do
      "GSC Official is allowed on Gen 2")
   eq(Config.featuredServerAllowed(1, gsc.host), false,
      "and refused on Gen 1")
-  -- No official hub is deployed for FireRed / LeafGreen / Emerald (owner
-  -- decision, 2026-09-30; the FEATURED_SERVERS note in Config.lua), so a Gen 3
-  -- boot is offered neither row -- both name their generation, and a gate
-  -- admits only what a row names.  Unknown generations stay shut the same way.
-  eq(Config.featuredServerAllowed(3), false,
-     "no official hub is offered on Gen 3")
+  eq(Config.featuredServerAllowed(3, rse.host), true,
+     "RSE Official is allowed on Gen 3")
+  eq(Config.featuredServerAllowed(1, rse.host), false,
+     "and refused on Gen 1")
+  eq(Config.featuredServerAllowed(2, rse.host), false,
+     "and refused on Gen 2")
   eq(Config.featuredServerAllowed(3, Config.FEATURED_SERVER_HOST), false,
      "RBY Official is refused on Gen 3")
   eq(Config.featuredServerAllowed(3, gsc.host), false,
@@ -27660,6 +27669,10 @@ do
      "and recognises the GSC official host")
   eq(Servers.isFeaturedAddress("play2.rbymmo.com"), false,
      "but a portless play2 is not the GSC official -- its port is not the default")
+  eq(Servers.isFeaturedAddress(rse.host), true,
+     "and recognises the RSE official host")
+  eq(Servers.isFeaturedAddress("play3.rbymmo.com"), true,
+     "including the portless form since play3 uses the default port 7788")
 
   local goldGame = {
     data = { type_chart = { generation = 2 }, gen2Statuses = {} },
@@ -27675,6 +27688,8 @@ do
      "and the GSC official join code")
   eq(store:menuGet(Config.FEATURED_SERVER_HOST, goldGame), nil,
      "and menuGet refuses the RBY official key on Gold")
+  eq(store:menuGet(rse.host, goldGame), nil,
+     "and menuGet refuses the RSE official key on Gold")
   eq(store:menuGet(gsc.host, goldGame) ~= nil, true,
      "while resolving the GSC official key")
   local redGame = {
@@ -27682,13 +27697,24 @@ do
   }
   eq(store:menuGet(gsc.host, redGame), nil,
      "and menuGet refuses the GSC official key on Red")
+  eq(store:menuGet(rse.host, redGame), nil,
+     "and menuGet refuses the RSE official key on Red")
   eq(#store:menuList(redGame), 1,
      "Gen 1 still shows only RBY Official")
   eq(store:menuList(redGame)[1].name, Config.FEATURED_SERVER_NAME,
      "under the RBY official label")
   local gen3Game = { data = { type_chart = { generation = 3 } } }
-  eq(#store:menuList(gen3Game), 0,
-     "Gen 3 sees neither official row on a fresh SERVERS list")
+  local gen3Menu = store:menuList(gen3Game)
+  eq(#gen3Menu, 1,
+     "Gen 3 shows only its own official row on a fresh SERVERS list")
+  eq(gen3Menu[1] and gen3Menu[1].name, rse.name,
+     "under the RSE official label")
+  eq(gen3Menu[1] and gen3Menu[1].address, rse.host,
+     "with the RSE official dial address")
+  eq(gen3Menu[1] and gen3Menu[1].code, rse.code,
+     "and the RSE official join code")
+  eq(store:menuGet(rse.host, gen3Game) ~= nil, true,
+     "while resolving the RSE official key on Gen 3")
   eq(store:menuGet(Config.FEATURED_SERVER_HOST, gen3Game), nil,
      "menuGet refuses the RBY official key on Gen 3")
   eq(store:menuGet(gsc.host, gen3Game), nil,
@@ -28149,10 +28175,6 @@ do
   }
   eq(store:autoJoinEntry(redGame), nil,
      "while a Gen 1 boot cannot resolve the GSC official auto-join")
-  -- Gen 3 has no official row to arm or dial (Config.FEATURED_SERVERS names
-  -- only Gen 1 and Gen 2), so the same gate refuses both -- and the GSC arming
-  -- Gold left behind resolves to nothing there too, rather than a Gen 3 boot
-  -- dialling a Gold-only hub.
   local gen3Game = {
     data = { type_chart = { generation = 3 } },
   }
@@ -28162,6 +28184,22 @@ do
      "and cannot arm RBY Official")
   eq(store:setAutoJoin(gsc.host, true, gen3Game), nil,
      "or GSC Official")
+  local rse = Config.FEATURED_SERVERS[3]
+  check(store:setAutoJoin(rse.host, true, gen3Game) ~= nil,
+        "but Gen 3 can arm RSE Official")
+  local rseEntry = store:autoJoinEntry(gen3Game)
+  eq(rseEntry and rseEntry.address, rse.host,
+     "and autoJoinEntry on Gen 3 hands back the RSE official address")
+  eq(rseEntry and rseEntry.code, rse.code,
+     "with the RSE official code")
+  eq(store:autoJoinEntry(redGame), nil,
+     "while a Gen 1 boot cannot resolve the RSE official auto-join")
+  eq(store:autoJoinEntry(goldGame), nil,
+     "nor can a Gen 2 boot")
+  eq(store:setAutoJoin(rse.host, true, redGame), nil,
+     "and Red cannot arm RSE Official")
+  eq(store:setAutoJoin(rse.host, true, goldGame), nil,
+     "nor can Gold")
   -- Restore the RBY official arming this block started with, so the stub
   -- assertions below still see one featured auto-join row.
   check(store:setAutoJoin(Config.FEATURED_SERVER_HOST, true) ~= nil,

@@ -137,12 +137,9 @@ local function featuredEntry(spec)
 end
 
 -- Which boot may see an official row is the row's `gens` list, asked through
--- Config.featuredServerAllowed rather than decided here.  That keeps the gate
--- honest for a generation no row names: a FireRed, LeafGreen or Emerald boot
--- (Gen.generation 3) sees *neither* official, because there is no Gen 3 hub
--- to show (owner decision, 2026-09-30), and a Gen 3 player reaches a hub by
--- address or room code like any community server.  Adding one is a row in
--- Config.FEATURED_SERVERS with `gens = { 3 }` -- nothing here moves.
+-- Config.featuredServerAllowed rather than decided here.  Each boot sees only
+-- the official row(s) that name its generation (RBY on Gen 1, GSC on Gen 2,
+-- RSE on Gen 3), and any unknown generation sees none.
 local function featuredAllowed(spec, game)
   return Config.featuredServerAllowed(Gen.generation(game), spec.host)
 end

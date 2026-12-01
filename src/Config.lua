@@ -1491,13 +1491,8 @@ M.RANK_REPORT_GRACE = 60
 -- each into the menu without putting it in either persistence mirror.
 --
 -- `gens` is which boots may see / dial that row. RBY Official is Gen 1 only;
--- GSC Official is Gen 2 only. A boot never sees the other generation's hub.
---
--- There is no Gen 3 row (owner decision, 2026-09-30: no official FireRed /
--- Emerald hub is deployed).  A Gen 3 boot is therefore offered *neither* row
--- -- both name their generation, and gensAllow admits only what a row names
--- -- and a Gen 3 player reaches a hub by address or room code like any other
--- community server.  Adding one is a row here with `gens = { 3 }`.
+-- GSC Official is Gen 2 only; RSE Official is Gen 3 only (FireRed, LeafGreen
+-- and Emerald). A boot never sees another generation's hub.
 M.FEATURED_SERVERS = {
   {
     name = "RBY MMO OFFICIAL",
@@ -1510,6 +1505,12 @@ M.FEATURED_SERVERS = {
     host = "play2.rbymmo.com:25565",
     code = "NWH9PT",
     gens = { 2 },
+  },
+  {
+    name = "RSE MMO OFFICIAL",
+    host = "play3.rbymmo.com:7788",
+    code = "FAVX43",
+    gens = { 3 },
   },
 }
 

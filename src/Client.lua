@@ -1530,13 +1530,11 @@ end
 -- inherited.  The Gen 1 and Gen 2 sentences are the ones those boots have
 -- always read.
 --
--- A Gen 3 boot is the one case where naming the row's carts is no help:
--- there is no official FireRed / Emerald hub at all (Config.FEATURED_SERVERS
--- has no gens = { 3 } row -- the owner's decision), so telling a FireRed
--- player to go and play Gold is not a remediation.  What they can do is join
--- a Gen 3 hub by address, and that is what they are told.  Asked of
--- Config.featuredServerAllowed rather than assumed, so the day a Gen 3 row
--- lands this falls through to the by-generation sentence on its own.
+-- If a Gen 3 build has no `gens = { 3 }` row configured, naming another
+-- generation's carts is no help, so it falls back to telling the player to
+-- join by address. With `RSE MMO OFFICIAL` configured in FEATURED_SERVERS,
+-- Config.featuredServerAllowed(3) is true and this falls through to the
+-- by-generation sentence on its own.
 local OFFICIAL_ONLY = {
   [1] = "Official server is\nGen 1 only.\nPlay Red, Blue\nor Yellow.",
   [2] = "Official server is\nGen 2 only.\nPlay Gold, Silver\nor Crystal.",

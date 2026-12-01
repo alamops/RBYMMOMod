@@ -344,21 +344,31 @@ local function clientGraph(run, version)
     Player.jumping, Player.surfing = saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]
   Client.fastNow = false
 
-  -- ------- the official hubs, refused in a sentence a FireRed player can use
+  -- ------- the other generations' official hubs are refused on a Gen 3 boot,
+  -- and RSE Official is refused on Gen 1 / Gen 2 boots
   local said
   Client.ctx.ui.say = function(_, text) said = text end
   Client.transport.isOpen = function() return false end
   eq(Client.connect(game, Config.FEATURED_SERVERS[2].host), false,
     label .. ": the GSC official is not dialled from a Gen 3 boot")
-  check(type(said) == "string" and said:find("Gen 3", 1, true) ~= nil,
-    label .. ": the refusal speaks of Gen 3 (got " .. tostring(said) .. ")")
-  check(type(said) == "string" and not said:find("Gold", 1, true),
-    label .. ": and never tells a FireRed player to play Gold")
+  check(type(said) == "string" and said:find("Gen 2 only", 1, true) ~= nil,
+    label .. ": GSC refusal names Gen 2 (got " .. tostring(said) .. ")")
   said = nil
   eq(Client.connect(game, Config.FEATURED_SERVER_HOST), false,
     label .. ": nor the RBY official")
-  check(type(said) == "string" and not said:find("Red, Blue", 1, true),
-    label .. ": nor to play Red")
+  check(type(said) == "string" and said:find("Gen 1 only", 1, true) ~= nil,
+    label .. ": RBY refusal names Gen 1 (got " .. tostring(said) .. ")")
+  local rse = Config.FEATURED_SERVERS[3]
+  said = nil
+  eq(Client.connect({ generation = 1, data = { generation = 1, type_chart = { generation = 1 } } }, rse.host), false,
+    label .. ": RSE official is refused from a Gen 1 boot")
+  check(type(said) == "string" and said:find("Gen 3 only", 1, true) ~= nil,
+    label .. ": Gen 1 refusal of RSE names Gen 3 (got " .. tostring(said) .. ")")
+  said = nil
+  eq(Client.connect({ data = { type_chart = { generation = 2 }, gen2Statuses = {} } }, rse.host), false,
+    label .. ": RSE official is refused from a Gen 2 boot")
+  check(type(said) == "string" and said:find("Gen 3 only", 1, true) ~= nil,
+    label .. ": Gen 2 refusal of RSE names Gen 3 (got " .. tostring(said) .. ")")
 
   -- ------- START > MMO, as a unit: close the start layer, push MAIN
   local Stack = require("src.ui.game3.stack")

@@ -771,11 +771,10 @@ title screen, and never on its own: launching the game and stopping at the
 menu connects you to nothing. The armed row is marked `▼` on the list, so
 you can see which hub your game opens into without opening anything, and its
 own row reads `NO AUTOJOIN` — press it again to switch it off. `RBY MMO
-OFFICIAL` (Red / Blue / Yellow) and `GSC MMO OFFICIAL` (Gold / Silver /
-Crystal) can be the armed one too; it's the only setting on that row that's
-yours rather than built in. There is no official FireRed / LeafGreen / Emerald
-hub yet, so a Gen 3 boot is offered neither row — it reaches a hub by address
-like any other.
+OFFICIAL` (Red / Blue / Yellow), `GSC MMO OFFICIAL` (Gold / Silver / Crystal),
+and `RSE MMO OFFICIAL` (FireRed / LeafGreen / Emerald) can be the armed one
+too; it's the only setting on that row that's yours rather than built in. Each
+generation only sees its own official row.
 
 **Only one server can auto-join.** Arming a second is what disarms the first,
 so the game asks first — `Stop auto-joining <NAME>?`, yes or no, naming the
@@ -1087,8 +1086,9 @@ player by theirs, in one sentence naming both generations.
   release on protocol 30 or newer: an older hub reads 3 as 1, and the scripts
   refuse to put a Gen 3 lock on one rather than start a room that turns every
   FireRed and Emerald player away.
-- There is **no official Gen 3 server** on the `SERVERS` list yet; join a
-  Gen 3 hub by its address and passcode.
+- **Official Gen 3 server:** `RSE MMO OFFICIAL` (`play3.rbymmo.com:7788`, code
+  `FAVX43`) sits at the top of `SERVERS` on FireRed, LeafGreen and Emerald
+  boots (Gen 3 only; hidden from and refused by Gen 1 and Gen 2).
 
 **Trading between FireRed / LeafGreen and Emerald follows the carts' rule.**
 Two FireRed or LeafGreen saves trade freely, and so do two Emerald saves.

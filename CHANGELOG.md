@@ -37,6 +37,9 @@ here must match `manifest.version`.
   trades and battles cross carts, while the overworld stays per region
   (Kanto and the Sevii Islands for FireRed / LeafGreen, Hoenn for Emerald) —
   a player in the other region is on the roster and never on the map.
+- **RSE Official Server, Gen 3 only.** FireRed / LeafGreen / Emerald boots see
+  `RSE MMO OFFICIAL` (`play3.rbymmo.com:7788`, code `FAVX43`) at the top of
+  `SERVERS`. Gen 1 and Gen 2 boots do not see it and refuse a typed join to it.
 - **Trade on Gen 3** (`src/Trade3.lua`). The engine's own
   `packMon3` / `unpackMon3`, strict; held items and mail travel; the dex is
   marked seen and caught; the carts' own trade rules (last healthy mon, the
@@ -688,7 +691,6 @@ version, but each was a real failure on a live boot or on the wire:
   them would make the mod a party to the link. And the e-Reader trainer,
   which the engine does not implement on Emerald and which needs a scanned
   e-Card on FireRed / LeafGreen (`Config.SOLO_REFUSED_GEN3`).
-- **No official Gen 3 server** is on the `SERVERS` list — none is deployed.
 - **LeafGreen has not been run live.** It shares FireRed's engine path and is
   covered by the headless suites.
 - **Gen 3 reaches into engine internals** (`engine_internals`, declared since
