@@ -741,6 +741,17 @@ version, but each was a real failure on a live boot or on the wire:
   gStringVar4`, and the engine's script VM reads that buffer only on Ruby
   and Sapphire.
 
+## [1.4.20] - 2026-10-21
+
+### Fixed
+
+- **A full moveset can learn a move after a Gold or Crystal co-op fight.**
+  Levelling a Pokémon that already knew four moves showed the announcement
+  and then a dialog with no YES/NO. Answering was impossible, and when the
+  battle ended the screen stayed white. The replace-or-skip prompt now opens
+  after the fight, on the white return fade, and the map fades in after the
+  answer. A Pokémon that also evolves is asked on the evolved form.
+
 ## [1.4.19] - 2026-09-29
 
 ### Fixed
