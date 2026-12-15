@@ -1453,6 +1453,56 @@ function M.trainerOnMap3(trainerId)
   return false
 end
 
+-- The victory script attached to trainer `trainerId`'s own trainerbattle row on
+-- this map, as `{ script = key, localId = n }`, or nil.  Gym leaders and story
+-- trainers use the CONTINUE_SCRIPT form (`trainerbattle_single` with a defeat
+-- label), whose row carries `eventScript` -- the badge, story flags, TM and
+-- NPC visibility that a plain trainer flag never sets.  Ordinary trainers and
+-- rematches have no such row.  Same bind as M.trainerOnMap3: only an object on
+-- this client's map whose own row names the trainer answers.
+function M.trainerBeatenScript3(trainerId)
+  local tid = tonumber(trainerId)
+  if not tid then return nil end
+  local Objects = g3("src.core.game3.objects")
+  local Sight = g3("src.core.game3.trainer_sight")
+  local Space = g3("src.core.game3.scripting.space")
+  if not (Objects and Sight and type(Sight.getTrainerId) == "function") then return nil end
+  local scripts = type(Space) == "table" and Space.bundle
+    and Space.bundle.scripts or nil
+  if type(scripts) ~= "table" then return nil end
+  local byId = rawget(Objects, "_byId")
+  if type(byId) ~= "table" then return nil end
+  local session = Gen3.session()
+  for lid, eo in pairs(byId) do
+    if type(eo) == "table" and not eo.hidden then
+      local base = tonumber(try3(Sight.getTrainerId, eo))
+      local ours = base and base > 0 and base == tid
+      if base and base > 0 and not ours then
+        for _, again in ipairs(rematchOf3(base, session)) do
+          if again == tid then ours = true; break end
+        end
+      end
+      if ours then
+        local scriptKey = eo.scriptKey or (eo.def and eo.def.scriptKey)
+        local list = scriptKey and scripts[scriptKey]
+        for _, row in ipairs(type(list) == "table" and list or {}) do
+          if (row.op == "trainerbattle" or row.op == "dotrainerbattle")
+             and tonumber(row.trainer or row[1]) == tid
+             and type(row.eventScript) == "string" and row.eventScript ~= ""
+             and type(scripts[row.eventScript]) == "table" then
+            return {
+              script = row.eventScript,
+              localId = tonumber(eo.localId) or tonumber(eo.def and
+                (eo.def.localId or eo.def.index)) or tonumber(lid),
+            }
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
 -- ------- deferred work: what the fight owes the field waits for the screen
 
 local deferred3 = {}

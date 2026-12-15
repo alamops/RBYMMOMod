@@ -456,9 +456,17 @@ function FakeFlags.getFlag(store, _, id) return store.flags[id] end
 -- (battle/engine.lua Engine.hasBadge).
 local FRLG_BADGE1, RSE_BADGE1 = 0x820, 0x867
 function FakeFlags.hasBadge(store, n) return store.flags[FRLG_BADGE1 + n - 1] == true end
-local FakeSpace = { store = STORE }
+local FakeSpace = { store = STORE, startedScripts = {} }
 function FakeSpace.getStore() return STORE end
 function FakeSpace.returnToField() note("returnToField") end
+function FakeSpace.startScript(key, localId)
+  FakeSpace.startedScripts[#FakeSpace.startedScripts + 1] = { key = key, localId = localId }
+  note("startScript", key, localId)
+  -- The victory script's own branch: the gym leader's eventScript sets the
+  -- badge before any TM dialogue (pret pokefirered PewterCity_Gym scripts.inc).
+  if key == "EventScript_BrockDefeated" then STORE.flags[FRLG_BADGE1] = true end
+  return true
+end
 -- The script VM a trainerbattle command waits in (Space.vm): `running` is
 -- what Vm:isRunning answers (true while the opcode waits -- the engine counts
 -- "waiting"), `halted` counts Vm:halt.
@@ -605,7 +613,9 @@ local function installStubs()
   stub("src.core.game3.encounters", FakeEncounters)
   stub("src.core.game3.safari", FakeSafari)
   stub("src.core.game3.capabilities", { gate = function() return false end })
-  stub("src.core.game3.evolution", { levelTarget = function() return nil end })
+  stub("src.core.game3.evolution", { levelTarget = function() return nil end,
+    -- Current engine dev's progression seeds EVO_* checks once at registry load.
+    nativeCheck = function() return function() return false end end })
   stub("src.ui.game3.evolution_scene", { start = function() return false end })
   stub("src.core.game3.storage", { sendMonToPC = function(session, mon)
     session.pc = session.pc or {}
@@ -663,6 +673,7 @@ local function newGame(sessionExtra)
   FakeVm.running, FakeVm.halted, FakeVm.aborted = false, 0, nil
   FakeObjects._byId = {}
   FakeVsSeeker.rematch = {}
+  FakeSpace.bundle, FakeSpace.startedScripts = nil, {}
   CoopField.resetDeferred3()
   return GAME
 end
@@ -2482,6 +2493,94 @@ do
   eq(#FakeLearn.begun, 2, "both leftovers reach the cart's learn-move exchange")
   eq(FakeLearn.begun[1].moveId, 52, "in order")
   eq(FakeLearn.begun[1].battleText, false, "in its field wording")
+end
+
+do
+  -- Issue #109: a co-op partner who joined a gym leader's fight without
+  -- walking into them got only the trainer flag and prize.  Talking to the
+  -- leader then ran the fall-through TM branch with no badge, leaving the
+  -- story flags unset (and Pewter's exit blocked).  The partner now runs the
+  -- same beaten script the leader's trainerbattle row names, so badge, story
+  -- flags and TM all happen on their own cart.
+  local scripts = {
+    EventScript_GymLeader = {
+      { op = "trainerbattle", type = 2, trainer = 326, eventScript = "EventScript_BrockDefeated" },
+      { op = "goto", target = "EventScript_GymLeaderTM" },
+      { op = "end" },
+    },
+    EventScript_BrockDefeated = {
+      { op = "setflag", flag = FRLG_BADGE1 },
+      { op = "end" },
+    },
+    EventScript_GymLeaderTM = { { op = "end" } },
+    EventScript_PlainTrainer = {
+      { op = "trainerbattle", type = 0, trainer = 400 },
+      { op = "end" },
+    },
+  }
+  local function gymWorld()
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    STORE.flags = {}
+    FakeSpace.bundle = { scripts = scripts }
+    FakeObjects._byId = {
+      [3] = { localId = 3, trainerId = 326, scriptKey = "EventScript_GymLeader" },
+      [4] = { localId = 4, trainerId = 400, scriptKey = "EventScript_PlainTrainer" },
+    }
+    local coop = Coop.new({ isReady = function() return true end, send = function() end },
+      { say = function() return {} end }, nil, nil, nil)
+    coop.party = { count = function() return 2 end }
+    return coop
+  end
+
+  local coop = gymWorld()
+  local beaten = CoopField.trainerBeatenScript3(326)
+  eq(beaten and beaten.script, "EventScript_BrockDefeated",
+     "beaten script: the gym leader's eventScript is found")
+  eq(beaten and beaten.localId, 3, "beaten script: from the object standing on this map")
+  eq(CoopField.trainerBeatenScript3(400), nil,
+     "beaten script: an ordinary single battle has no victory script")
+  eq(CoopField.trainerBeatenScript3(999), nil,
+     "beaten script: a trainer not on this map has none")
+
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "gym finish: the invite joiner's finish runs")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], true, "gym finish: the trainer flag is set")
+  eq(#FakeSpace.startedScripts, 1, "gym finish: the leader's beaten script runs once")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].key,
+     "EventScript_BrockDefeated", "gym finish: ...the row's own eventScript")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].localId, 3,
+     "gym finish: ...with the leader's localId for LAST_TALKED")
+  eq(STORE.flags[FRLG_BADGE1], true, "gym finish: the badge flag is set on the partner")
+  eq(SESSION.money, 1200, "gym finish: and the prize is still paid")
+
+  -- The script waits for a post-battle prompt / evolution screen to leave.
+  coop = gymWorld()
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "gym finish (prompt): the finish runs")
+  eq(#FakeSpace.startedScripts, 0, "gym finish (prompt): the victory script waits")
+  eq(CoopField.pending3(), 1, "gym finish (prompt): it is queued for the free field")
+  eq(STORE.flags[FRLG_BADGE1], nil, "gym finish (prompt): no badge script has run yet")
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(#FakeSpace.startedScripts, 1, "gym finish (prompt): it runs once the field is free")
+  eq(STORE.flags[FRLG_BADGE1], true, "gym finish (prompt): and sets the badge")
+
+  -- A save that already beat the leader does not rerun the victory branch
+  -- (which would hand the same TM out twice).
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  eq(#FakeSpace.startedScripts, 0,
+     "gym finish (already beaten): no second victory script runs")
+
+  -- An ordinary trainer has no eventScript: only the flag and prize, as before.
+  coop = gymWorld()
+  coop:syntheticFinish(GAME, { npcId = "g3t400" }, nil)
+  eq(#FakeSpace.startedScripts, 0, "plain trainer: no victory script is started")
+  eq(STORE.flags[FakeFlags.trainerFlagId(400)], true, "plain trainer: its flag is still set")
 end
 
 -- ------- Coop's two doors with a stand-in in them
