@@ -4,6 +4,18 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- **Running from a co-op wild battle no longer counts as a faint.** Co-op wild
+  escapes now end as runs, not losses, on every generation. On Gen 3 this
+  records the cart's `B_OUTCOME_RAN` and returns both players to the field with
+  their money, party, and location untouched instead of halving money and
+  warping to the last Pokémon Center. Gen 3 also stops printing the runner's
+  trainer name or a duplicate "Someone ran away!" line behind its own escape
+  narration.
+
 ## [1.5.0] - 2026-09-30
 
 ### Added
