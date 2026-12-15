@@ -3526,20 +3526,23 @@ function M:onBattleOver(result, game, state, toLearn)
     return
   end
 
-  -- An escape is no defeat.  A refereed Red / Gold fight that ended on a
-  -- `run` -- the party's own RUN, the wild monster's ROAR / WHIRLWIND sending
-  -- ours off (the referees name the target's side the runner and the loser:
-  -- BattleSim Turn `_concedeRun` since FX-R1, BattleSim2's), or the party's
-  -- sending the wild one off -- reads as a "loss" or a "win" off the outcome's
-  -- lists, and a "loss" is a blackout to `blacksOut`.  The carts end every one
-  -- of those on the move's or GotAwayText's line and nothing more (pokered
-  -- SwitchAndTeleportEffect / TryRunningFromBattle set wEscapedFromBattle or
-  -- wBattleResult 2, never HandlePlayerBlackOut; pokecrystal's ForceSwitch /
-  -- TryToRunAwayFromBattle a DRAW), so the rest of this ending reads it as the
-  -- engine's own "run", as src/SoloBattle.lua's `engineResult` does for a
-  -- solo fight.  Gen 3 keeps its reading.
+  -- An escape is no defeat.  A refereed fight that ended on a `run` -- the
+  -- party's own RUN, the wild monster's ROAR / WHIRLWIND sending ours off
+  -- (the referees name the target's side the runner and the loser: BattleSim
+  -- Turn `_concedeRun` since FX-R1, BattleSim2's, BattleSim3's), or the
+  -- party's sending the wild one off -- reads as a "loss" or a "win" off the
+  -- outcome's lists, and a "loss" is a blackout to `blacksOut`.  The carts
+  -- end every one of those on the move's or GotAwayText's line and nothing
+  -- more (pokered SwitchAndTeleportEffect / TryRunningFromBattle set
+  -- wEscapedFromBattle or wBattleResult 2, never HandlePlayerBlackOut;
+  -- pokecrystal's ForceSwitch / TryToRunAwayFromBattle a DRAW; Gen 3's
+  -- B_OUTCOME_RAN / B_OUTCOME_MON_FLED, never B_OUTCOME_LOST), so the rest of
+  -- this ending reads it as the engine's own "run", as src/SoloBattle.lua's
+  -- `engineResult` does for a solo fight.  On Gen 3 the word reaches
+  -- CoopField's Stand:finish, which maps it to the cart's done word and
+  -- B_OUTCOME_RAN instead of a loss.
   local outcome = result
-  if refereed and state.medEndReason == "run" and not state.gen3 then outcome = "run" end
+  if refereed and state.medEndReason == "run" then outcome = "run" end
 
   -- Asked here, first, and once.
   --

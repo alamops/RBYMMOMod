@@ -12266,14 +12266,16 @@ function M:medRows(msg)
       rows[#rows + 1] = { kind = "vfx", spec = look, slot = index, from = index }
     end
 
-  elseif kind == "run" and not self.gen3 then
-    -- Red / Gold: a `run` names the runner's seat and its trainer, never a
-    -- line (the `text` is the player's name).  Who ran -- and whether it was
-    -- this client's own seat -- is kept for the ending (`onBattleOutcome`):
-    -- a coop_wild escape is the referee's own "Got away safely!", a coop_pvp
+  elseif kind == "run" then
+    -- A `run` names the runner's seat and its trainer, never a line (the
+    -- `text` is the player's name).  Who ran -- and whether it was this
+    -- client's own seat -- is kept for the ending (`onBattleOutcome`): a
+    -- coop_wild escape is the referee's own "Got away safely!", a coop_pvp
     -- run is the cart's link-run line for this viewer
     -- (Mediated.linkRunLine).  Printing the name here put a line no cart
-    -- prints (the runner's trainer's name) ahead of it.
+    -- prints (the runner's trainer's name) ahead of it.  Gen 3's referee
+    -- follows the event with its own line ("Got away safely!", "Wild X
+    -- fled!", a move's escape sentence).
     local side = slot and slot.side or msg.side
     if side == "a" or side == "b" then
       self.medRan = self.medRan or {}
@@ -12946,43 +12948,49 @@ function M:onBattleOutcome(msg)
   -- read off `reason` (CoopField.knockoutHow3's fallback).
   self.medEndReason = msg.reason
   self.medEndHow = msg.how
-  -- A wild fight's escape -- the party's RUN, a ROAR / WHIRLWIND sending the
-  -- wild monster off, its own flight -- ends on its line with no fanfare on
-  -- Red / Gold (MediatedBattle `finish` has the carts' reason).
-  self.medPending[#self.medPending + 1] = { kind = "over", winner = winner,
-    escaped = (msg.reason == "run" and not self.gen3) or nil }
-  local why = MED_REASONS[msg.reason]
   -- A solo double's facility forfeit (contract C3: `how = "forfeit"`, or a
   -- `run` under `rules.forfeit`) is the cart's own line, once -- the
   -- referee's when it said one (`forfeitSaid3`), else this screen's (pret
   -- BattleScript_PrintPlayerForfeited, STRINGID_FORFEITEDMATCH) -- never
   -- co-op's "Someone gave up." / "Someone ran away!".
-  if self.soloDouble and (msg.reason == "forfeit" or msg.how == "forfeit"
-      or (msg.reason == "run" and self:forfeits3())) then
+  local forfeitRun = self.soloDouble and (msg.reason == "forfeit"
+    or msg.how == "forfeit" or (msg.reason == "run" and self:forfeits3()))
+  -- A wild fight's escape -- the party's RUN, a ROAR / WHIRLWIND sending the
+  -- wild monster off, its own flight -- ends on its line with no fanfare
+  -- (MediatedBattle `finish` has the carts' reason).
+  self.medPending[#self.medPending + 1] = { kind = "over", winner = winner,
+    escaped = (msg.reason == "run" and not forfeitRun) or nil }
+  local why = MED_REASONS[msg.reason]
+  if forfeitRun then
     why = (not self.forfeitSaid3) and self:forfeitedLine3() or nil
-  end
-  -- A party's escape from a wild fight is the cart's "Got away safely!" and
-  -- nothing more (Mediated.GOT_AWAY): said here only when the stream did not
-  -- narrate the escape itself -- the Red referee's coop_wild roll says it, a
-  -- TELEPORT / ROAR / WHIRLWIND says its own line -- so "Someone ran away!"
-  -- no longer follows the line it repeated.
-  if msg.reason == "run" and self.mode == "coop_wild" and not self.gen3 then
-    why = (not self.escapeSaid) and Mediated.GOT_AWAY or nil
-  end
-  -- A fight between players somebody ran from: the cart's link-run line for
-  -- this viewer in place of "Someone ran away!" -- "Got away safely!" for the
-  -- runner, "Enemy <MON>\nran!" (Red) / "fled!" (Gold) across from it, and
-  -- the same line without the prefix for the runner's partner, whose side it
-  -- is (Mediated.linkRunLine; `medRan`, from the `run` events).  A move's
-  -- own escape line already said it.
-  if msg.reason == "run" and Mediated.LINK_MODES[self.mode] and not self.gen3 then
-    local ran = self.medRan or {}
-    local own = mySide and ran[mySide]
-    -- A run nobody's `run` event named (an older stream) keeps the old line.
-    why = nil
-    if not self.escapeSaid then
-      why = Mediated.linkRunLine(ran, mySide or "a", own ~= nil and not own.me,
-        Gen.generation(self.game)) or MED_REASONS.run
+  elseif msg.reason == "run" then
+    if self.gen3 then
+      -- Gen 3's referee narrates every escape itself ("Got away safely!",
+      -- "Wild X fled!", a move's line); the cart adds no generic
+      -- "Someone ran away!" behind it (MediatedBattle `sayEnding3`).
+      why = nil
+    elseif self.mode == "coop_wild" then
+      -- A party's escape from a wild fight is the cart's "Got away safely!"
+      -- and nothing more (Mediated.GOT_AWAY): said here only when the stream
+      -- did not narrate the escape itself -- the Red referee's coop_wild roll
+      -- says it, a TELEPORT / ROAR / WHIRLWIND says its own line -- so
+      -- "Someone ran away!" no longer follows the line it repeated.
+      why = (not self.escapeSaid) and Mediated.GOT_AWAY or nil
+    elseif Mediated.LINK_MODES[self.mode] then
+      -- A fight between players somebody ran from: the cart's link-run line
+      -- for this viewer in place of "Someone ran away!" -- "Got away safely!"
+      -- for the runner, "Enemy <MON>\nran!" (Red) / "fled!" (Gold) across from
+      -- it, and the same line without the prefix for the runner's partner,
+      -- whose side it is (Mediated.linkRunLine; `medRan`, from the `run`
+      -- events).  A move's own escape line already said it.
+      local ran = self.medRan or {}
+      local own = mySide and ran[mySide]
+      -- A run nobody's `run` event named (an older stream) keeps the old line.
+      why = nil
+      if not self.escapeSaid then
+        why = Mediated.linkRunLine(ran, mySide or "a", own ~= nil and not own.me,
+          Gen.generation(self.game)) or MED_REASONS.run
+      end
     end
   end
   if why then

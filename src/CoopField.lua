@@ -2023,6 +2023,16 @@ local function lostResult(outcome)
     or outcome == "blackout"
 end
 
+-- A fight the player left rather than lost: the cart's own escape words
+-- (B_OUTCOME_RAN / MON_FLED / PLAYER_TELEPORTED / MON_TELEPORTED).  They end
+-- the fight and return to the field with no whiteout, no money lost, and the
+-- engine's own continuation given that word, not "lose".
+local function escapedResult(outcome)
+  return outcome == "run" or outcome == "ran" or outcome == "mon_fled"
+    or outcome == "fled" or outcome == "teleport_player"
+    or outcome == "player_teleported" or outcome == "mon_teleported"
+end
+
 -- The trainer's script, halted where it waits: the cart's own ending for a
 -- trainerbattle that is not answered (Field.respawnAtHeal does exactly this
 -- before its warp).  Vm:halt unfreezes what the script locked and ends it, so
@@ -2061,10 +2071,12 @@ function Stand:finish(outcome)
   local session = Gen3.session() or (type(self.game) == "table" and self.game.session) or nil
   local lost = lostResult(outcome)
   local won = outcome == "win"
-  local engineResult = won and "win" or "lose"
+  local escaped = escapedResult(outcome)
+  local engineResult = won and "win" or (escaped and outcome or "lose")
   local Natives = g3("src.core.game3.scripting.natives")
   if session and Natives and type(Natives.outcome_to_code) == "function" then
-    local code = try3(Natives.outcome_to_code, lost and "lose" or (outcome == "win" and "win" or "draw"))
+    local word = lost and "lose" or (won and "win" or (escaped and outcome or "draw"))
+    local code = try3(Natives.outcome_to_code, word)
     if code then session.battleOutcome = code end
   end
   if self.kind == "wild" then
@@ -2106,7 +2118,7 @@ function Stand:finish(outcome)
     if not M.whiteout3(self.game, carryOn) then carryOn() end
     return true
   end
-  if not won and self.kind == "trainer" then
+  if not won and not escaped and self.kind == "trainer" then
     -- Unfinished: the clock, a disconnect, a forfeit, or a knockout the
     -- referee already settled. Stop the script instead of running a
     -- beaten-trainer branch.

@@ -480,7 +480,17 @@ local FakeVsSeeker = { rematch = {} }
 function FakeVsSeeker.rematchTrainerId(tid) return FakeVsSeeker.rematch[tonumber(tid)] or 0 end
 local FakeNatives = {}
 function FakeNatives.outcome_to_code(r)
-  if r == "win" then return 1 elseif r == "lose" then return 2 elseif r == "draw" then return 3 end
+  if r == "win" then return 1
+  elseif r == "lose" or r == "loss" or r == "whiteout" or r == "blackout" then return 2
+  elseif r == "draw" then return 3
+  elseif r == "run" or r == "ran" then return 4
+  elseif r == "teleport_player" or r == "player_teleported" then return 5
+  elseif r == "mon_fled" or r == "fled" then return 6
+  elseif r == "caught" or r == "catch" then return 7
+  elseif r == "no_safari_balls" then return 8
+  elseif r == "forfeited" then return 9
+  elseif r == "mon_teleported" then return 10
+  end
   return 1
 end
 
@@ -1437,6 +1447,82 @@ do
   eq(SESSION.party[2].pokeball, 1, "in the ball it was caught in")
   eq(FakeBag.get(SESSION.bag, 1), 0, "and the ball was spent")
   eq(SESSION.dex.caught[16], true, "the dex has it caught")
+end
+
+-- Issue #107: a co-op wild escape is a run, not a loss.  The runner's side is
+-- still named the loser by the referee, but the screen and the ending past it
+-- read the reason, so neither player is taxed or sent to a POKeMON CENTER.
+do
+  local mine = monOf(4, 30, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } })
+  local wild = monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 }, otId = 5 })
+  local h = wildFight({ id = "cw3", mine = mine, wild = wild })
+  h.pump()
+  eq(h.host.phase, "choose", "co-op wild RUN: the grid opens")
+  h.host:commit({ slot = 1, kind = "run" })
+  h.guest:commit({ slot = 2, move = 1, target = 3 })
+  for _ = 1, 10 do
+    h.pump()
+    if h.host.result then break end
+  end
+  for _ = 1, 60 do
+    h.host:update(2.0)
+    h.guest:update(2.0)
+  end
+  eq(h.host.result, "loss", "co-op wild RUN: the fleeing side is still the referee's loser")
+  eq(h.guest.result, "loss", "co-op wild RUN: ...on both players' screens")
+  eq(h.host.medEndReason, "run", "co-op wild RUN: the screen keeps why it ended")
+  eq(h.guest.medEndReason, "run", "co-op wild RUN: ...on the partner's too")
+  eq(h.host.escapeSaid, true, "co-op wild RUN: the referee's escape line was read")
+  check(h.host.medRan and h.host.medRan.a and h.host.medRan.a.me,
+        "co-op wild RUN: the runner's own seat is remembered")
+end
+
+-- The Gen 3 stand-in tells the cart the same thing: the fight did not end in
+-- a loss, so there is no whiteout and the continuation hears "run".
+do
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  SESSION.money = 1000
+  local results = {}
+  local stand = CoopField.stand3({
+    kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
+    done = function(r) results[#results + 1] = r end,
+  })
+  local handled, ritual = Coop.finishBuriedBattle(stand, GAME, "run", false)
+  eq(handled, true, "Gen 3 RUN: the stand-in is finished")
+  eq(ritual, false, "Gen 3 RUN: ...without the whiteout ritual")
+  CoopField.pump3(0.1)
+  eq(results[1], "run", "Gen 3 RUN: the continuation hears run, not lose")
+  eq(SESSION.battleOutcome, 4, "Gen 3 RUN: B_OUTCOME_RAN, not B_OUTCOME_LOST")
+  eq(recorded("moneyLoss"), 0, "Gen 3 RUN: no money is taken")
+  eq(recorded("respawn"), 0, "Gen 3 RUN: nobody is sent to a POKeMON CENTER")
+  eq(SESSION.money, 1000, "Gen 3 RUN: the wallet is untouched")
+end
+
+-- The ending Coop runs after the co-op screen pops: a Gen 3 refereed wild
+-- escape must not black either player out.
+do
+  newGame()
+  SESSION.money = 1000
+  local results = {}
+  local stand = CoopField.stand3({
+    kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
+    done = function(r) results[#results + 1] = r end,
+  })
+  local coop = Coop.new({ isReady = function() return true end, send = function() end },
+    { say = function() return {} end }, nil, nil, nil)
+  coop.party = { count = function() return 2 end }
+  coop.battle = { plan = { kind = "wild", allies = { { id = "ann" }, { id = "bob" } } } }
+  coop.engineBattle = stand
+  coop:onBattleOver("loss", GAME, {
+    gen3 = true, mode = "coop_wild", mediated = true, medEndReason = "run",
+  }, nil)
+  CoopField.pump3(0.1)
+  eq(recorded("moneyLoss"), 0, "Gen 3 co-op RUN ending: no money is taken")
+  eq(recorded("respawn"), 0, "Gen 3 co-op RUN ending: nobody blacks out")
+  eq(SESSION.money, 1000, "Gen 3 co-op RUN ending: the wallet is untouched")
+  eq(results[1], "run", "Gen 3 co-op RUN ending: the continuation hears run")
+  eq(SESSION.battleOutcome, 4, "Gen 3 co-op RUN ending: B_OUTCOME_RAN")
 end
 
 
