@@ -4,6 +4,18 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- **Gen 3 co-op gym badges go to both players.** A partner who joined a gym
+  leader battle without walking into the leader received only the trainer flag
+  and prize money; talking to the leader afterward gave the TM without the
+  badge or story flags, which could block progression. The partner's cart now
+  runs the leader's beaten script -- badge, story flags, NPC visibility and
+  TM -- once the fight's prompts are clear, and skips it if that trainer was
+  already beaten.
+
 ## [1.5.0] - 2026-09-30
 
 ### Added
