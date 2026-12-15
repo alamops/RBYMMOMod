@@ -264,7 +264,12 @@ M.MOD_ID = "rby_mmo"
 -- together.
 -- 31 carries Gen 3 mid-battle level, stats and maximum HP on battle_moveset.
 -- A protocol-30 referee discards that growth and fights on starting stats.
-M.PROTOCOL = 31
+-- 32 carries Gen 3 evolution on battle_moveset (species, types, ability,
+-- weight and Beat Up stats) and the referee's `evolve` event, so the partner
+-- and the referee see the evolved form for the rest of the fight.  A
+-- protocol-31 referee discards those fields and keeps the uploaded pre-evo
+-- sheet.
+M.PROTOCOL = 32
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.

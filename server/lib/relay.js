@@ -208,7 +208,9 @@ function defaultSpriteFor(generation) {
 // dialect a Gen 3 hub referees, landing in the same release. Fuller note in
 // src/Config.lua.
 // 31: Gen 3 growth on battle_moveset; a protocol-30 referee drops it.
-const PROTOCOL = 31;
+// 32: Gen 3 evolution on battle_moveset and the referee's `evolve` event;
+// a protocol-31 referee drops it and keeps the pre-evo sheet.
+const PROTOCOL = 32;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long
@@ -1494,7 +1496,7 @@ handlers['mmo.battle_moveset'] = (relay, client, msg) => {
   if (!record || !record.sim) return;
   const payload = cleanBattleMoveset(msg, relay.generation);
   if (!payload || payload.battle !== record.id) return;
-  relay.applyBattleMoveset(record, client, payload);
+  if (relay.applyBattleMoveset(record, client, payload)) relay.flushBattle(record);
 };
 
 handlers['mmo.battle_reconnect'] = (relay, client, msg) => {
@@ -3385,6 +3387,14 @@ class Relay {
     if (!mon) return false;
     let applied = this.generation === 3
       ? applyBattleMoveset3(fighter, payload) : learnTo(this.generation, mon, payload.moves);
+    const evolved = this.generation === 3 && (
+      payload.speciesNum != null || payload.species != null || payload.speciesId != null
+      || payload.types != null || payload.ability != null || payload.abilityName != null
+      || payload.weight != null || payload.beatUp != null);
+    if (evolved && typeof record.sim.evolve === 'function') {
+      const taken = record.sim.evolve(client.id, payload.mon + 1, payload);
+      applied = taken === true || applied;
+    }
     const grew = payload.level != null || payload.stats != null || payload.maxHp != null;
     if (grew && typeof record.sim.levelUp === 'function') {
       const taken = record.sim.levelUp(client.id, payload.mon + 1, payload.level, payload.stats, payload.maxHp);

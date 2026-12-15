@@ -418,6 +418,12 @@ here must match `manifest.version`.
 
 ### Fixed
 
+- **Gen 3 evolutions during a battle show for every player.** A mid-fight
+  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
+  emits `evolve`, updating the referee's monster and every partner's party
+  copy, name and sprite for the rest of the fight instead of only on the
+  original trainer's screen.
+
 - **Classic party-ball rendering** uses the engine-owned sheet and palette,
   clips empty slots to the actual party size, and passes the ROM-cache path
   lint gate. Under a GBC colour palette the engine's own redraw of the row no

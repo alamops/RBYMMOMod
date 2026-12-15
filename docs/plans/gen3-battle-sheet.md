@@ -1187,3 +1187,22 @@ only the maximum-HP delta to current HP, preserving damage, stages, Mimic
 moves and Transform's copied stats. A shared double party updates whichever
 seat holds the grown monster; a benched monster carries its new stats into
 its next send-out. PvP and facility fights without experience refuse growth.
+
+### Mid-battle evolution (protocol 32)
+
+A Gen 3 level-up evolution is published on the same `mmo.battle_moveset`:
+optional `species` (display name), `speciesId` and `speciesNum` (1..411),
+`types` (one or two chart indices), `ability` (0..77), `abilityName`,
+`weight` (0..9999) and `beatUp` (`atk` / `def` 1..255). The client builds them
+from `Sheet3.evolveFields(mon)` after `Evolution.apply`, so the hub holds no
+ROM table. Present-and-unreadable fields refuse the message; PvP and no-EXP
+fights drop it at the hub like growth. `Turn.evolve(owner, partyIndex1, fields)`
+updates the party mon and any untransformed standing battler (Transform's
+copied species, types, ability and stats stay), adds the maximum-HP delta to
+current HP, and emits `evolve`:
+
+`{ slot, side, text, speciesId, level, mon, hp, maxHp }` — `mon` is the
+0-based party index, `text` the display name. The screen applies it at receipt
+(outside the turn batch) to its local party copy and, when standing, the
+battler's name, types and sprite; the OT's own movie still applies locally
+first.

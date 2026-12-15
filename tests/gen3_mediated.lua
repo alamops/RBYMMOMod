@@ -1255,6 +1255,17 @@ do
   drain()
   eq(f.slots[3].substitute, nil, "kinds: a newcomer has no doll")
   eq(f.slots[3].transformId, nil, "kinds: ...and no Transform")
+  ev({ t = "evolve", slot = 3, side = "b", text = "PIDGEOT", speciesId = "18",
+       level = 10, mon = 0, hp = 35, maxHp = 35 })
+  eq(f.slots[3].species, "PIDGEOT", "evolve: the foe's name follows the evolved form")
+  eq(f.slots[3].speciesId, "18", "evolve: ...and its species id")
+  eq(f:seatSpeciesKey(f.slots[3], false), "18", "evolve: ...so the arena draws the new pic")
+  ev({ t = "evolve", slot = 0, side = "a", text = "CHARMELEON", speciesId = "5",
+       level = 20, mon = 0, hp = 45, maxHp = 45 })
+  eq(f.mine[1].species, "CHARMELEON", "evolve: our fight sheet follows too")
+  eq(f.mine[1].speciesId, "5", "evolve: ...through the species number")
+  eq(mine.species, 5, "evolve: ...and the save mon behind it")
+  eq(f.slots[0].speciesId, "5", "evolve: ...and the standing seat")
   ev({ t = "ball", slot = 0, side = "a", target = 3, amount = 2, text = "4" })
   local anims = {}
   for _, row in ipairs(f.lines) do if type(row) == "table" and row.anim then anims[#anims + 1] = row.anim end end

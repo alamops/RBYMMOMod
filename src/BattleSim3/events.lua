@@ -34,7 +34,7 @@ local floor = math.floor
 -- the closed set
 -- ------------------------------------------------------------------
 --
--- BattleSim2's twenty, then Gen 3's eleven:
+-- BattleSim2's twenty, then Gen 3's twelve:
 --
 --   ability  -- an ability visibly acted (amount = ability id, text = its name)
 --   weather  -- weather started (amount 1), continues (2) or ended (0);
@@ -82,6 +82,7 @@ M.KINDS = {
   chose = true, unchose = true, moves = true, exp = true, team = true,
   ability = true, weather = true, held = true, form = true, sub = true, ball = true,
   obey = true, lesson = true, palace = true, arena = true, wallyThrow = true,
+  evolve = true,
 }
 
 -- The closed token sets of the two facility kinds (Wire.PALACE_TOKENS3 /
@@ -182,6 +183,9 @@ M.SHAPES = {
                 side = "mind / skill / body / win: whose",
                 amount = "mind / skill / body: the points awarded, 2 / 1 / 0" },
   wallyThrow = { slot = "WALLY's field slot", side = "a" },
+  evolve    = { slot = true, side = true, text = "the evolved display name",
+                speciesId = "the evolved species id", level = true,
+                mon = "party index", hp = true, maxHp = true },
 }
 
 -- ------------------------------------------------------------------

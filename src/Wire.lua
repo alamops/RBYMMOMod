@@ -3442,6 +3442,7 @@ M.BATTLE_EVENTS = {
 M.BATTLE_EVENTS3 = {
   ability = true, weather = true, held = true, form = true, sub = true, ball = true,
   obey = true, lesson = true, palace = true, arena = true, wallyThrow = true,
+  evolve = true,
 }
 
 -- Gold's one kind of its own (contract K3 of docs/plans/gen12-referee-fidelity.md),
@@ -3875,6 +3876,12 @@ end
 --           step it raises the maximum (pokered / pokecrystal
 --           GainExperience), so the referee needs it as much as the stats
 --
+-- From protocol 32 a Gen 3 evolution rides the same message: `species`,
+-- `speciesId` and `speciesNum` name the new form, and `types`, `ability`,
+-- `abilityName`, `weight` and `beatUp` are the sheet fields the referee's
+-- formulas read (the hub holds no ROM species table). One message updates
+-- the referee's party mon and its active battler together; the referee's
+-- `evolve` event tells every client the same form.
 -- A payload whose moves are the hub's own with any of these is a level-up
 -- that taught nothing, and is as valid as a learn.  This reader checks shape
 -- and bounds alone and judges no claim.  The hub decides whether the message
@@ -3912,6 +3919,56 @@ function M.battleMoveset(raw, generation)
     if raw.maxHp ~= nil then
       out.maxHp = M.int(raw.maxHp, 1, M.HP_MAX)
       if out.maxHp == nil then return nil end
+    end
+  end
+  -- Gen 3 evolution rides the same live-party update as a level-up (PROTOCOL
+  -- 32).  The evolved species' whole sheet identity is stated, because the
+  -- referee holds no species table: display name, species number/id, types,
+  -- ability, Low Kick weight and Beat Up base stats.  Optional and each
+  -- present-and-unreadable refuses the message like a mangled move.
+  if gen == 3 then
+    if raw.species ~= nil then
+      out.species = M.name(raw.species)
+      if out.species == nil then return nil end
+    end
+    if raw.speciesId ~= nil then
+      out.speciesId = M.id(raw.speciesId)
+      if not out.speciesId then return nil end
+    end
+    if raw.speciesNum ~= nil then
+      out.speciesNum = M.int(raw.speciesNum, 1, Config.GEN3_SPECIES_MAX)
+      if out.speciesNum == nil then return nil end
+    end
+    if raw.types ~= nil then
+      if type(raw.types) ~= "table" then return nil end
+      local types = {}
+      for _, entry in ipairs(raw.types) do
+        if #types >= 2 then break end
+        local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
+        if t == nil then return nil end
+        types[#types + 1] = t
+      end
+      if #types == 0 then return nil end
+      out.types = types
+    end
+    if raw.ability ~= nil then
+      out.ability = M.int(raw.ability, 0, Config.GEN3_ABILITY_MAX)
+      if out.ability == nil then return nil end
+    end
+    if raw.abilityName ~= nil then
+      out.abilityName = M.moveName(raw.abilityName)
+      if not out.abilityName then return nil end
+    end
+    if raw.weight ~= nil then
+      out.weight = M.int(raw.weight, 0, M.WEIGHT3_MAX)
+      if out.weight == nil then return nil end
+    end
+    if raw.beatUp ~= nil then
+      if type(raw.beatUp) ~= "table" then return nil end
+      local a = M.int(raw.beatUp.atk, 1, 255)
+      local d = M.int(raw.beatUp.def, 1, 255)
+      if a == nil or d == nil then return nil end
+      out.beatUp = { atk = a, def = d }
     end
   end
   return out

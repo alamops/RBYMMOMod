@@ -574,6 +574,86 @@ Battle.prototype.levelUp = function levelUp(playerId, monIndex, level, stats, ma
   return true;
 };
 
+// A mid-fight Gen 3 evolution (PROTOCOL 32). Twin of Battle:evolve.
+Battle.prototype.evolve = function evolve(playerId, monIndex, fields) {
+  if (this.result || !own(M.BADGE_MODES, this.mode) || this.rules.noExp) return false;
+  const fighter = this.byId.get(str(playerId) || '');
+  const mon = fighter && fighter.side === 'a' ? at(fighter.mons, int(monIndex, 0)) : null;
+  if (!mon || !(mon.hp > 0) || !isTable(fields)) return false;
+  const species = int(fields.speciesNum, null);
+  if (species == null || species < 1 || species > 411) return false;
+  if (fields.types != null && !isTable(fields.types)) return false;
+  const types = fields.types != null ? copyTypes(fields.types) : mon.types;
+  if (!isTable(types) || len(types) === 0) return false;
+  let stats = null;
+  if (fields.stats != null) {
+    if (!isTable(fields.stats)) return false;
+    stats = {};
+    for (const key of ['atk', 'def', 'spe', 'spa', 'spd']) {
+      const value = int(fields.stats[key], null);
+      if (value == null || value < 1 || value > 999) return false;
+      stats[key] = value;
+    }
+  }
+  const maxHp = fields.maxHp != null ? int(fields.maxHp, null) : mon.maxHp;
+  if (maxHp == null || maxHp < 1 || maxHp > 999) return false;
+  const level = fields.level != null ? int(fields.level, null) : mon.level;
+  if (level == null || level < mon.level || level > 100) return false;
+  const ability = fields.ability != null ? int(fields.ability, null) : null;
+  if (fields.ability != null && (ability == null || ability < 0 || ability > 255)) return false;
+  const weight = fields.weight != null ? int(fields.weight, null) : null;
+  if (fields.weight != null && (weight == null || weight < 0 || weight > 9999)) return false;
+  let beatUp = null;
+  if (fields.beatUp != null) {
+    if (!isTable(fields.beatUp)) return false;
+    const atk = int(fields.beatUp.atk, null);
+    const def = int(fields.beatUp.def, null);
+    if (atk == null || atk < 1 || atk > 255 || def == null || def < 1 || def > 255) return false;
+    beatUp = { atk, def };
+  }
+  const name = str(fields.species) || mon.species;
+  const abilityName = str(fields.abilityName);
+  const oldMax = mon.maxHp;
+  mon.species = name;
+  mon.speciesNum = species;
+  mon.speciesId = str(fields.speciesId) || String(species);
+  mon.types = types;
+  if (ability != null) mon.ability = ability;
+  if (abilityName !== null) mon.abilityName = abilityName;
+  if (weight != null) mon.weight = weight;
+  if (beatUp != null) mon.beatUp = beatUp;
+  mon.level = level;
+  if (stats != null) mon.stats = stats;
+  mon.maxHp = maxHp;
+  mon.hp = Math.max(1, Math.min(maxHp, mon.hp + Math.max(0, maxHp - oldMax)));
+  for (const seat of fighter.seats || [fighter]) {
+    const b = seat.b;
+    if (b && b.mon === mon) {
+      if (!b.transformed) {
+        b.speciesNum = species;
+        const t1 = types[0];
+        const t2 = types[1];
+        b.type1 = t1;
+        b.type2 = (t2 != null && t2 !== t1) ? t2 : null;
+        if (ability != null) b.ability = Abilities.nameOf(ability);
+        if (abilityName !== null) b.abilityName = mon.abilityName;
+        if (stats != null) b.stats = stats;
+      }
+    }
+  }
+  this._emit('evolve', {
+    slot: fighter.slot,
+    side: fighter.side,
+    text: mon.species,
+    speciesId: mon.speciesId,
+    level: mon.level,
+    mon: int(monIndex, 0) - 1,
+    hp: mon.hp,
+    maxHp: mon.maxHp,
+  });
+  return true;
+};
+
 Battle.prototype._sendEvent = function _sendEvent(fighter) {
   const { b } = fighter;
   const { mon } = b;
