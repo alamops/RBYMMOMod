@@ -739,9 +739,17 @@ function Battle:evolve(playerId, monIndex, fields)
       stats[key] = value
     end
   end
-  local maxHp = fields.maxHp ~= nil and int(fields.maxHp, nil) or mon.maxHp
+  local maxHp = mon.maxHp
+  if fields.maxHp ~= nil then
+    maxHp = int(fields.maxHp, nil)
+    if not maxHp then return false end
+  end
   if not maxHp or maxHp < 1 or maxHp > 999 then return false end
-  local level = fields.level ~= nil and int(fields.level, nil) or mon.level
+  local level = mon.level
+  if fields.level ~= nil then
+    level = int(fields.level, nil)
+    if not level then return false end
+  end
   if not level or level < mon.level or level > 100 then return false end
   local ability = fields.ability ~= nil and int(fields.ability, nil) or nil
   if fields.ability ~= nil and (not ability or ability < 0 or ability > 255) then return false end

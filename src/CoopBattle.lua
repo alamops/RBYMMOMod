@@ -721,6 +721,7 @@ function M.new(game, opts)
     medGaps = 0,       -- events that arrived out of order
     awaitingReconnect = false,
     reconnectSent = false,
+    pendingEvolve3 = nil, -- failed evolution publications retried on reconnect
     -- Gen 2: shell is replay-only; host-sim resolve must not run.
     gen2Mediated = gen2Mediated or nil,
     -- Gen 3: the same, plus every Gen 3 arm below keys off this.
@@ -5311,7 +5312,11 @@ function M:refreshAfterEvolve(mon)
         and not Mediated.LINK_MODES[self.mode] then
       fields.maxHp = tonumber(mon.maxHp) or fields.maxHp
       if mon.level ~= nil then fields.level = mon.level end
-      Mediated.sendEvolve(self.transport, self.battleId, index - 1, fields)
+      if Mediated.sendEvolve(self.transport, self.battleId, index - 1, fields) then
+        Mediated.clearEvolve3(self, index - 1)
+      else
+        Mediated.queueEvolve3(self, index - 1, fields)
+      end
     end
   end
 end
@@ -5330,11 +5335,14 @@ function M:updateEvolvedBattler3(slot, mon, nameOverride)
   battler.name = nameOverride or Sheet3.displayName(mon, sp)
   battler.def = battler.def or {}
   battler.def.name = (sp and Gen3.speciesName(sp)) or battler.name
-  if info then
-    battler.def.types = info.types
-    battler.curTypes = info.types
+  local transformed = battler.transformed == true or slot.transformId ~= nil
+  if not transformed then
+    if info then
+      battler.def.types = info.types
+      battler.curTypes = info.types
+    end
+    if type(mon.moves) == "table" then battler.curMoves = Sheet3.moves(mon) end
   end
-  if type(mon.moves) == "table" then battler.curMoves = Sheet3.moves(mon) end
   local maxHp = tonumber(mon.maxHp)
   if maxHp and type(battler.curStats) == "table" then battler.curStats.hp = maxHp end
   slot._bfFront, slot._bfFrontSpecies = nil, nil
@@ -13296,11 +13304,15 @@ end
 function M:onTransportReady()
   if self.result or not self.mediated then return false end
   if not (self.transport and self.battleId) then return false end
-  if self.reconnectSent then return false end
-  self.reconnectSent = true
-  self.awaitingReconnect = false
-  self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battleId })
-  return true
+  local resumed = false
+  if not self.reconnectSent then
+    self.reconnectSent = true
+    self.awaitingReconnect = false
+    self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battleId })
+    resumed = true
+  end
+  local flushed = Mediated.flushEvolves3(self, self.transport, self.battleId)
+  return resumed or flushed
 end
 
 function M:notifyReconnect()
@@ -14724,6 +14736,15 @@ function M:applyEvolveEvent3(row, slot)
   if row.hp ~= nil then mon.hp = row.hp end
   if slot.battler and slot.battler.mon == mon then
     self:updateEvolvedBattler3(slot, mon, row.name)
+    if row.hp ~= nil then
+      local pendingNarration = self.shown ~= nil or self.anim ~= nil
+        or self.draining ~= nil or self.faintFx ~= nil
+        or self.expFilling ~= nil or self.evolving ~= nil
+        or self.phase == "messages"
+        or (type(self.messages) == "table" and #self.messages > 0)
+        or (type(self.medPending) == "table" and #self.medPending > 0)
+      if not pendingNarration then slot.battler.shownHP = mon.hp end
+    end
   end
   return true
 end

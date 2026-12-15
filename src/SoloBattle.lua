@@ -4166,9 +4166,18 @@ function M:_applyMoveset3(payload)
     local b = seat.b
     if b ~= nil and b.mon == mon and not b.overlay then b.moves = nextMoves end
   end
+  local evolved = payload.speciesNum ~= nil or payload.species ~= nil
+    or payload.speciesId ~= nil or payload.types ~= nil or payload.ability ~= nil
+    or payload.abilityName ~= nil or payload.weight ~= nil or payload.beatUp ~= nil
+  local tookEvolution = nil
+  if evolved then
+    tookEvolution = type(sim.evolve) == "function"
+      and sim:evolve(PLAYER_SEAT, index + 1, payload) == true or false
+  end
   if payload.level ~= nil and type(sim.levelUp) == "function" then
     sim:levelUp(PLAYER_SEAT, index + 1, payload.level, payload.stats, payload.maxHp)
   end
+  if evolved then return tookEvolution == true end
   return true
 end
 

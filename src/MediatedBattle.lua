@@ -2041,12 +2041,86 @@ function M.applyEvolveFields3(sheet, fields)
     end
     return out
   end
+  local function copyMap(map)
+    if type(map) ~= "table" then return nil end
+    local out = {}
+    for k, value in pairs(map) do
+      if type(value) == "table" then
+        local row = {}
+        for rk, rv in pairs(value) do row[rk] = rv end
+        out[k] = row
+      else out[k] = value end
+    end
+    return out
+  end
   if fields.types ~= nil then sheet.types = copyList(fields.types) end
-  if fields.beatUp ~= nil then sheet.beatUp = copyList(fields.beatUp) end
-  if fields.stats ~= nil then sheet.stats = copyList(fields.stats) end
+  if fields.beatUp ~= nil then sheet.beatUp = copyMap(fields.beatUp) end
+  if fields.stats ~= nil then sheet.stats = copyMap(fields.stats) end
   if fields.level ~= nil then sheet.level = fields.level end
   if fields.maxHp ~= nil then sheet.maxHp = fields.maxHp end
   return true
+end
+
+-- Keep a failed evolution publication for a later reconnect: the local sheet
+-- and battler already evolved, so retrying must only resend the wire message,
+-- never re-run the local evolution.
+function M.copyEvolveFields3(fields)
+  if type(fields) ~= "table" then return nil end
+  local out = {}
+  for key, value in pairs(fields) do
+    if type(value) == "table" then
+      local sub = {}
+      for k, v in pairs(value) do
+        if type(v) == "table" then
+          local row = {}
+          for rk, rv in pairs(v) do row[rk] = rv end
+          sub[k] = row
+        else
+          sub[k] = v
+        end
+      end
+      out[key] = sub
+    else
+      out[key] = value
+    end
+  end
+  return out
+end
+
+function M.queueEvolve3(screen, monIndex0, fields)
+  if type(screen) ~= "table" or type(fields) ~= "table" then return false end
+  local pending = screen.pendingEvolve3
+  if type(pending) ~= "table" then
+    pending = {}
+    screen.pendingEvolve3 = pending
+  end
+  pending[monIndex0] = M.copyEvolveFields3(fields)
+  return true
+end
+
+function M.clearEvolve3(screen, monIndex0)
+  local pending = screen and screen.pendingEvolve3
+  if type(pending) ~= "table" then return end
+  pending[monIndex0] = nil
+  if next(pending) == nil then screen.pendingEvolve3 = nil end
+end
+
+function M.flushEvolves3(screen, transport, battle)
+  local pending = screen and screen.pendingEvolve3
+  if type(pending) ~= "table" or type(transport) ~= "table" then return false end
+  local keys = {}
+  for key in pairs(pending) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local any = false
+  for _, key in ipairs(keys) do
+    local fields = pending[key]
+    if M.sendEvolve(transport, battle, key, fields) then
+      pending[key] = nil
+      any = true
+    end
+  end
+  if next(pending) == nil then screen.pendingEvolve3 = nil end
+  return any
 end
 
 -- PROTOCOL 32: tell the referee this party member evolved, on the same
@@ -2847,6 +2921,7 @@ function M.new(opts)
     -- reconnect grace is running, and onTransportReady is what resumes it.
     awaitingReconnect = false,
     reconnectSent = false,
+    pendingEvolve3 = nil, -- failed evolution publications retried on reconnect
     liveMoves   = nil,     -- Transform/Mimic overlay; PP-only syncs write mine[]
     disabledMove = nil,    -- our monster's disabled slot, off the referee's lines
     -- Gen1 Battlefield theatre (top-down arena). Unused when classicUi is
@@ -7861,6 +7936,7 @@ function M:applyEvolveRow3(row)
   local sp = tonumber(row.speciesId) or tonumber(row.speciesNum)
   if not sp then return false end
   local isPlayer = row.slot == self:mySlot()
+  local standing = row.mon == nil or self:standsOn(row)
   if isPlayer and type(self.mine) == "table" and #self.mine > 0 then
     local raw = tonumber(row.mon)
     local mineIndex = raw and (floor(raw) + 1) or (self.active or 1)
@@ -7877,19 +7953,21 @@ function M:applyEvolveRow3(row)
       save.species, save.speciesId = sp, sp
     end
   end
-  slot.species = row.name or Gen3.speciesName(sp) or slot.species
-  slot.speciesId = tostring(sp)
-  if row.level then slot.level = row.level end
-  if row.maxHp then slot.maxHp = max(1, row.maxHp) end
-  if row.hp ~= nil then
-    slot.hp = row.hp
-    if slot.hp > slot.maxHp then slot.maxHp = slot.hp end
+  if standing then
+    slot.species = row.name or Gen3.speciesName(sp) or slot.species
+    slot.speciesId = tostring(sp)
+    if row.level then slot.level = row.level end
+    if row.maxHp then slot.maxHp = max(1, row.maxHp) end
+    if row.hp ~= nil then
+      slot.hp = row.hp
+      if slot.hp > slot.maxHp then slot.maxHp = slot.hp end
+    end
+    if isPlayer then slot.levelHpGrown, slot.levelHpRefereed = 0, nil end
+    slot._bfFront, slot._bfFrontSpecies = nil, nil
+    slot.sprite, slot.icon = nil, nil
+    slot.transformId = nil
+    self:refreshSlotSprite(row.slot, isPlayer)
   end
-  if isPlayer then slot.levelHpGrown, slot.levelHpRefereed = 0, nil end
-  slot._bfFront, slot._bfFrontSpecies = nil, nil
-  slot.sprite, slot.icon = nil, nil
-  slot.transformId = nil
-  self:refreshSlotSprite(row.slot, isPlayer)
   return true
 end
 
@@ -9159,11 +9237,15 @@ end
 function M:onTransportReady()
   if self.finished or self.left then return false end
   if not (self.transport and self.battle) then return false end
-  if self.reconnectSent then return false end
-  self.reconnectSent = true
-  self.awaitingReconnect = false
-  self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battle })
-  return true
+  local resumed = false
+  if not self.reconnectSent then
+    self.reconnectSent = true
+    self.awaitingReconnect = false
+    self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battle })
+    resumed = true
+  end
+  local flushed = M.flushEvolves3(self, self.transport, self.battle)
+  return resumed or flushed
 end
 
 function M:notifyReconnect()
@@ -13378,6 +13460,9 @@ function M:refreshAfterEvolve(mon, snapMax, snapHp)
         if mon.level ~= nil then fields.level = mon.level end
         if M.sendEvolve(self.transport, self.battle, i - 1, fields) then
           sent = true
+          M.clearEvolve3(self, i - 1)
+        else
+          M.queueEvolve3(self, i - 1, fields)
         end
       end
       if i == (self.active or 1) then
