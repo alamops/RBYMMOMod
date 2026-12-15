@@ -4,6 +4,16 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- **Gen 3 evolutions during a battle show for every player.** A mid-fight
+  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
+  emits `evolve`, updating the referee's monster and every partner's party
+  copy, name and sprite for the rest of the fight instead of only on the
+  original trainer's screen.
+
 ## [1.5.0] - 2026-09-30
 
 ### Added
@@ -417,12 +427,6 @@ here must match `manifest.version`.
 - The manifest description now names all three generations.
 
 ### Fixed
-
-- **Gen 3 evolutions during a battle show for every player.** A mid-fight
-  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
-  emits `evolve`, updating the referee's monster and every partner's party
-  copy, name and sprite for the rest of the fight instead of only on the
-  original trainer's screen.
 
 - **Classic party-ball rendering** uses the engine-owned sheet and palette,
   clips empty slots to the actual party size, and passes the ROM-cache path
