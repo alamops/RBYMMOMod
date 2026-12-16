@@ -494,7 +494,7 @@ function FakeSpace.startScript(key, localId, facing)
       elseif op == "clearflag" then
         local fid = row.flag or row[1]
         STORE.flags[tonumber(fid) or fid] = nil
-      elseif op == "giveitem" then
+      elseif op == "giveitem" or op == "giveitem_msg" then
         FakeSpace.givenItems = FakeSpace.givenItems or {}
         FakeSpace.givenItems[#FakeSpace.givenItems + 1] = row.item or row[1]
       elseif op == "setvar" then
@@ -2976,6 +2976,8 @@ do
   local BROCK_DEFEATED = 0x4B0
   local BROCK_HIDE_GUIDE = 0x8A2
   local SECOND_VICTORY_FLAG = 0x8A3
+  local MISTY_RECEIPT = 0x255
+  local MISTY_DEFEATED = 0x4B1
   local scripts = {
     EventScript_GymLeader = {
       { op = "trainerbattle", type = 2, trainer = 326, eventScript = "EventScript_BrockDefeated" },
@@ -3053,6 +3055,26 @@ do
     PewterCity_Gym_EventScript_GiveTM39 = {
       { op = "giveitem", item = 327 },
       { op = "setflag", flag = BROCK_RECEIPT },
+      { op = "end" },
+    },
+    -- Misty's defeat label has Brock's shape (pret CeruleanCity_Gym:
+    -- MistyDefeated -> goto GiveTM03, whose grant checks only for bag room),
+    -- so a replay for a save that already holds TM03 must skip it too.
+    CeruleanCity_Gym_EventScript_Misty = {
+      { op = "trainerbattle", type = 1, trainer = 415,
+        eventScript = "CeruleanCity_Gym_EventScript_MistyDefeated" },
+      { op = "end" },
+    },
+    CeruleanCity_Gym_EventScript_MistyDefeated = {
+      { op = "setflag", flag = MISTY_DEFEATED },
+      { op = "setflag", flag = FRLG_BADGE1 + 1 },
+      { op = "goto", target = "CeruleanCity_Gym_EventScript_GiveTM03" },
+      { op = "end" },
+    },
+    CeruleanCity_Gym_EventScript_GiveTM03 = {
+      { op = "checkitemspace", item = 291 },
+      { op = "giveitem_msg", item = 291 },
+      { op = "setflag", flag = MISTY_RECEIPT },
       { op = "end" },
     },
     EventScript_SecondGym = {
@@ -3164,6 +3186,22 @@ do
   eq(#FakeSpace.startedScripts, 1, "gym finish (prompt): it runs once the field is free")
   eq(STORE.flags[FRLG_BADGE1], true, "gym finish (prompt): and sets the badge")
   eq(SAVED[pendingKey], nil, "gym finish (prompt): pending clears after the start")
+
+  -- A strict step that is still waiting does not hold the steps behind it:
+  -- one of them can be what the busy VM waits on.  And it is not held
+  -- forever: past its own bound it runs (and a victory over a busy VM is
+  -- refused and rolled back rather than started).
+  coop = gymWorld()
+  local behind = 0
+  FakeVm.running = true
+  CoopField.defer3(function() end, "a strict test step", { strict = true })
+  CoopField.defer3(function() behind = behind + 1 end, "a step behind it")
+  CoopField.pump3(0.1)
+  eq(behind, 1, "strict wait: a free step behind a waiting strict one runs")
+  eq(CoopField.pending3(), 1, "strict wait: the strict step stays queued")
+  CoopField.pump3(CoopField.DEFER3_STRICT_WAIT + 1)
+  eq(CoopField.pending3(), 0, "strict wait: past its own bound it runs anyway")
+  FakeVm.running = false
 
   -- A reload between the win and the script starting resumes the pending
   -- continuation from the save instead of silently dropping it.
@@ -3355,6 +3393,50 @@ do
   eq(SAVED[pendingKey], nil,
      "Brock legacy repair: the repair leaves no pending record")
   TRAINERS[414] = savedBrock
+
+  -- Every gym, not just Pewter: the 1.5.0 partner who talked to Misty got
+  -- TM03 from her talk branch, and the repair must not grant it again.
+  local function mistyWorld()
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    SESSION.map = "FR_CERULEAN_GYM"
+    STORE.flags = {}
+    STORE.vars = {}
+    FakeSpace.bundle = { scripts = scripts }
+    FakeSpace.givenItems = {}
+    FakeObjects._byId = {
+      [4] = { localId = 4, trainerId = 415,
+              scriptKey = "CeruleanCity_Gym_EventScript_Misty" },
+    }
+    local coop = newCoop()
+    coop.party = { count = function() return 2 end }
+    return coop
+  end
+  mistyWorld()
+  STORE.flags[FakeFlags.trainerFlagId(415)] = true
+  STORE.flags[MISTY_RECEIPT] = true
+  eq(CoopField.pump3(0.1), true,
+     "Misty legacy repair: a held TM receipt still repairs the missing badge")
+  eq(STORE.flags[FRLG_BADGE1 + 1], true,
+     "Misty legacy repair: the Cascade Badge is restored")
+  eq(STORE.flags[MISTY_DEFEATED], true,
+     "Misty legacy repair: the story flag is restored")
+  eq(#FakeSpace.givenItems, 0,
+     "Misty legacy repair: TM03 is not granted a second time")
+  eq(SAVED[pendingKey], nil,
+     "Misty legacy repair: the repair leaves no pending record")
+
+  mistyWorld()
+  STORE.flags[FakeFlags.trainerFlagId(415)] = true
+  eq(CoopField.pump3(0.1), true,
+     "Misty legacy repair (no TM yet): the repair runs")
+  eq(STORE.flags[FRLG_BADGE1 + 1], true,
+     "Misty legacy repair (no TM yet): the Cascade Badge is restored")
+  eq(#FakeSpace.givenItems, 1,
+     "Misty legacy repair (no TM yet): TM03 is granted once")
+  eq(STORE.flags[MISTY_RECEIPT], true,
+     "Misty legacy repair (no TM yet): ...and its receipt flag is set")
 
   -- Independent pending victories keep their own records, and a queued
   -- callback clears only its own trainer.  A failed flag write for the second
