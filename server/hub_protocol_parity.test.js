@@ -134,6 +134,8 @@ function slimOutcome(msg) {
   return {
     outcome: msg.outcome,
     reason: msg.reason,
+    how: msg.how,
+    by: msg.by,
     winners: msg.winners,
     losers: msg.losers,
   };
@@ -1354,6 +1356,8 @@ function slimPaid(msg) {
   return {
     outcome: msg.outcome,
     reason: orNil(msg.reason),
+    how: orNil(msg.how),
+    by: orNil(msg.by),
     winners: orNil(msg.winners),
     losers: orNil(msg.losers),
     payDay: orNil(msg.payDay),

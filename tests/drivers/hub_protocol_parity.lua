@@ -198,6 +198,8 @@ local function slimOutcome(msg)
   return {
     outcome = msg.outcome,
     reason = msg.reason,
+    how = msg.how,
+    by = msg.by,
     winners = msg.winners,
     losers = msg.losers,
   }
@@ -1447,7 +1449,8 @@ end
 
 local function slimPaid(msg)
   if not msg then return "(nil)" end
-  return { outcome = msg.outcome, reason = orNil(msg.reason), winners = orNil(msg.winners),
+  return { outcome = msg.outcome, reason = orNil(msg.reason), how = orNil(msg.how),
+           by = orNil(msg.by), winners = orNil(msg.winners),
            losers = orNil(msg.losers), payDay = orNil(msg.payDay) }
 end
 

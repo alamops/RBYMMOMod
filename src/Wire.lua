@@ -3716,6 +3716,15 @@ M.BATTLE_REASONS = {
   ko = true, agree = true, forfeit = true, catch = true,
 }
 
+-- Gen 3's outcome vocabulary for how the fight ended (contract C3/C5,
+-- BattleSim3 `M.HOW`). A closed set: an unknown token is dropped rather than
+-- refused, because `how` only refines the outcome word and refusing the whole
+-- outcome would leave a finished fight open on a screen with no way out.
+M.BATTLE_HOW3 = {
+  ko = true, run = true, flee = true, teleport = true, roar = true,
+  catch = true, forfeit = true, balls = true, judge = true,
+}
+
 -- The reason, with room for one this build has never heard of.
 --
 -- The closed set first, then a short bare token as a fallback -- and the fallback
@@ -3796,6 +3805,16 @@ function M.battleOutcome(raw, generation)
   if raw.reason ~= nil then
     out.reason = M.battleReason(raw.reason)
     if not out.reason then return nil end
+  end
+  -- Optional Gen 3 outcome detail: how the fight ended and which side's action
+  -- ended it (BattleSim3 `_finish`). Older readers ignore both; an older hub
+  -- omits them and the client falls back to `reason`. Present-and-unreadable is
+  -- dropped, not fatal (like payDay), so a future token cannot strand a fight.
+  if not older then
+    if type(raw.how) == "string" and M.BATTLE_HOW3[raw.how] then
+      out.how = raw.how
+    end
+    if raw.by == "a" or raw.by == "b" then out.by = raw.by end
   end
   -- Optional catch sheet: battleMon-shaped snapshot for clients that did not
   -- keep the wild mon locally. Absent is fine; present-and-bad refuses.

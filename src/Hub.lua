@@ -2652,6 +2652,8 @@ function M:settleMediated(record, outcome)
     payload.losers = outcome.losers
   end
   if outcome.reason then payload.reason = outcome.reason end
+  if outcome.how then payload.how = outcome.how end
+  if outcome.by then payload.by = outcome.by end
   if outcome.caught then payload.caught = outcome.caught end
   if outcome.catcher then payload.catcher = outcome.catcher end
   -- Pay Day coins: side a's total on a knockout win (BattleSim3 `_checkOver`;

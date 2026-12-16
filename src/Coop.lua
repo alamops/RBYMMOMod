@@ -3567,20 +3567,28 @@ function M:onBattleOver(result, game, state, toLearn)
     return
   end
 
-  -- An escape is no defeat.  A refereed Red / Gold fight that ended on a
-  -- `run` -- the party's own RUN, the wild monster's ROAR / WHIRLWIND sending
-  -- ours off (the referees name the target's side the runner and the loser:
-  -- BattleSim Turn `_concedeRun` since FX-R1, BattleSim2's), or the party's
-  -- sending the wild one off -- reads as a "loss" or a "win" off the outcome's
-  -- lists, and a "loss" is a blackout to `blacksOut`.  The carts end every one
-  -- of those on the move's or GotAwayText's line and nothing more (pokered
-  -- SwitchAndTeleportEffect / TryRunningFromBattle set wEscapedFromBattle or
-  -- wBattleResult 2, never HandlePlayerBlackOut; pokecrystal's ForceSwitch /
-  -- TryToRunAwayFromBattle a DRAW), so the rest of this ending reads it as the
-  -- engine's own "run", as src/SoloBattle.lua's `engineResult` does for a
-  -- solo fight.  Gen 3 keeps its reading.
+  -- An escape is no defeat.  A refereed fight that ended on a `run` -- the
+  -- party's own RUN, the wild monster's ROAR / WHIRLWIND sending ours off
+  -- (the referees name the target's side the runner and the loser: BattleSim
+  -- Turn `_concedeRun` since FX-R1, BattleSim2's, BattleSim3's), or the
+  -- party's sending the wild one off -- reads as a "loss" or a "win" off the
+  -- outcome's lists, and a "loss" is a blackout to `blacksOut`.  The carts
+  -- end every one of those on the move's or GotAwayText's line and nothing
+  -- more (pokered SwitchAndTeleportEffect / TryRunningFromBattle set
+  -- wEscapedFromBattle or wBattleResult 2, never HandlePlayerBlackOut;
+  -- pokecrystal's ForceSwitch / TryToRunAwayFromBattle a DRAW; Gen 3's
+  -- B_OUTCOME_RAN / B_OUTCOME_MON_FLED / B_OUTCOME_*_TELEPORTED, never
+  -- B_OUTCOME_LOST), so the rest of this ending reads it as the engine's own
+  -- escape word, as src/SoloBattle.lua's `engineResult` does for a solo fight.
+  -- On Gen 3 the referee's `how` / `by` pick the cart's exact done and
+  -- B_OUTCOME word (CoopField.escapeWord3) for Stand:finish instead of a loss.
   local outcome = result
-  if refereed and state.medEndReason == "run" and not state.gen3 then outcome = "run" end
+  local noDefeat = false
+  if refereed and state.medEndReason == "run" then
+    noDefeat = state.gen3 == true
+    outcome = state.gen3
+      and CoopField.escapeWord3(state.medEndHow, state.medEndBy, game) or "run"
+  end
 
   -- Asked here, first, and once.
   --
@@ -3590,12 +3598,20 @@ function M:onBattleOver(result, game, state, toLearn)
   -- both touch the same party. Asked later it would be answering about the
   -- world after the fix rather than the world that needed one.
   local blackout = M.blacksOut(outcome, game)
+  -- A Gen 3 escape is the referee's B_OUTCOME_RAN / B_OUTCOME_MON_FLED /
+  -- B_OUTCOME_*_TELEPORTED, and the cart returns to the field from that
+  -- outcome alone -- even when this player's own party was wiped while the
+  -- partner drove the wild monster off. The old win verdict was skipped by
+  -- both local completion paths (`finishBuriedBattle`'s `outcome ~= "win"` and
+  -- `owedBlackout`'s Gen 3 win guard); the escape word must keep that
+  -- no-defeat result so a wiped partner is not taxed and warped alone.
+  if noDefeat then blackout = false end
   -- A knockout draw is one decision for every client: the referee's sheets
   -- say both sides are down. Leftover HP on this save does not complete the
   -- trainer. A timeout, a disconnect and a forfeit stay draws, and halt
   -- when this party is still standing. Gen 3's rule (BattleSim3's knockout
-  -- draw, read off the outcome's `reason` -- the hub sends no `how`); Red and
-  -- Gold keep deciding a draw's blackout from this save alone.
+  -- draw, read off the outcome's `how` / `reason` -- an older hub sends no
+  -- `how`); Red and Gold keep deciding a draw's blackout from this save alone.
   if outcome == "draw" and state and state.gen3
      and CoopField.knockoutHow3(state.medEndHow, state.medEndReason) then
     blackout = true

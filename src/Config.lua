@@ -941,8 +941,9 @@ M.SOLO_REFUSED_BATTLE_TYPES = {
 -- over, unchanged.  Each of these is a fight the cart has no two-player shape
 -- for, so a co-op version would invent its rules -- and need the hub to
 -- referee them and a PROTOCOL bump to say so -- and co-op's own finish
--- (CoopField Stand:finish) speaks win / lose / draw only, not the caught /
--- fled / forfeited / out-of-balls words these fights end in:
+-- (CoopField Stand:finish) speaks only the standard wild/trainer endings
+-- (win / lose / draw and the plain escape words), not the caught / forfeited
+-- / out-of-balls / scripted words these fights end in:
 --
 --   * Not a standard wild: `safari` (BALL / BAIT / ROCK, a step budget),
 --     `roamer` (Raikou / Entei / Suicune, Latios / Latias -- flees on its own

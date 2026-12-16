@@ -943,6 +943,8 @@ do
   SESSION.party = { a, b }
   eq(EvolveFx.offerEvolutions(GAME, { [a] = true, [b] = true }, "loss", nil, {}), false,
      "offer: nothing after a loss (the cart evolves only after a win)")
+  eq(EvolveFx.offerEvolutions(GAME, { [a] = true, [b] = true }, "run", nil, {}), false,
+     "offer: nothing after an escape either")
   check(EvolveFx.offerEvolutions(GAME, { [a] = true, [b] = true }, "win", nil, {}),
         "offer: the cart's scene after a win")
   eq(#FakeScene.started, 2, "offer: both qualifying mons, one scene each")

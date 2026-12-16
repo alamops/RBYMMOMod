@@ -28,6 +28,16 @@ here must match `manifest.version`.
   emits `evolve`, updating the referee's monster and every partner's party
   copy, name and sprite for the rest of the fight instead of only on the
   original trainer's screen.
+- **Running from a co-op wild battle no longer counts as a faint.** Co-op wild
+  escapes end as runs, not losses: both players stay where they fought and keep
+  their money instead of half of it being taken and a warp to the last Pokémon
+  Center. On Gen 3 the outcome carries the cart's exact escape word and code —
+  `B_OUTCOME_RAN` for the player's RUN, `B_OUTCOME_MON_FLED` for a wild
+  monster's flight, and the cart's Teleport/Roar variant — and an escaped
+  trainer is halted rather than handed a win-like continuation. Gen 3 also
+  stops printing the runner's trainer name or a duplicate "Someone ran away!"
+  line behind its own escape narration; a party-versus-party run keeps its
+  link-run lines and the winner's fanfare.
 
 ## [1.5.0] - 2026-09-30
 
