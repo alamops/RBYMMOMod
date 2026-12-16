@@ -2010,15 +2010,291 @@ end
 -- be the referee's own unchanged (a level that taught nothing is as valid as
 -- a learn). Gen 3 carries the same growth fields from protocol 31.
 function M.sendMoveset(transport, battle, monIndex0, moves, generation, growth)
-  if not (transport and battle) then return false end
-  if type(moves) ~= "table" or #moves == 0 then return false end
+  if not (transport and battle) then return false, "invalid" end
+  if type(moves) ~= "table" or #moves == 0 then return false, "invalid" end
+  -- (reason tags let callers tell a transport drop from a deterministic
+  -- validation or local-referee refusal: only a transport failure is retried)
   local msg = { battle = battle, mon = monIndex0, moves = moves }
   local gen = generation or Gen.generation(nil)
   if type(growth) == "table" and (gen == 1 or gen == 2 or gen == 3) then
     msg.level, msg.stats, msg.maxHp = growth.level, growth.stats, growth.maxHp
   end
-  if not Wire.battleMoveset(msg, gen) then return false end
-  if transport:send(Wire.BATTLE_MOVESET, msg) == false then return false end
+  if not Wire.battleMoveset(msg, gen) then return false, "invalid" end
+  local ok, why = transport:send(Wire.BATTLE_MOVESET, msg)
+  if ok == false then
+    if why == "local-refusal" then return false, "declined" end
+    return false, "send-failed"
+  end
+  return true
+end
+
+-- Apply a Gen 3 evolution's sheet fields to an uploaded / fight sheet.
+function M.applyEvolveFields3(sheet, fields)
+  if type(sheet) ~= "table" or type(fields) ~= "table" then return false end
+  for _, key in ipairs({ "species", "speciesId", "speciesNum", "ability",
+      "abilityName", "weight" }) do
+    if fields[key] ~= nil then sheet[key] = fields[key] end
+  end
+  local function copyList(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for i, value in ipairs(list) do
+      if type(value) == "table" then
+        local row = {}
+        for k, v in pairs(value) do row[k] = v end
+        out[i] = row
+      else out[i] = value end
+    end
+    return out
+  end
+  local function copyMap(map)
+    if type(map) ~= "table" then return nil end
+    local out = {}
+    for k, value in pairs(map) do
+      if type(value) == "table" then
+        local row = {}
+        for rk, rv in pairs(value) do row[rk] = rv end
+        out[k] = row
+      else out[k] = value end
+    end
+    return out
+  end
+  if fields.types ~= nil then sheet.types = copyList(fields.types) end
+  if fields.beatUp ~= nil then sheet.beatUp = copyMap(fields.beatUp) end
+  if fields.stats ~= nil then sheet.stats = copyMap(fields.stats) end
+  if fields.level ~= nil then sheet.level = fields.level end
+  if fields.maxHp ~= nil then sheet.maxHp = fields.maxHp end
+  return true
+end
+
+-- Keep a failed evolution publication for a later reconnect: the local sheet
+-- and battler already evolved, so retrying must only resend the wire message,
+-- never re-run the local evolution.
+function M.copyEvolveFields3(fields)
+  if type(fields) ~= "table" then return nil end
+  local out = {}
+  for key, value in pairs(fields) do
+    if type(value) == "table" then
+      local sub = {}
+      for k, v in pairs(value) do
+        if type(v) == "table" then
+          local row = {}
+          for rk, rv in pairs(v) do row[rk] = rv end
+          sub[k] = row
+        else
+          sub[k] = v
+        end
+      end
+      out[key] = sub
+    else
+      out[key] = value
+    end
+  end
+  return out
+end
+
+function M.queueEvolve3(screen, monIndex0, fields)
+  if type(screen) ~= "table" or type(fields) ~= "table" then return false end
+  local pending = screen.pendingEvolve3
+  if type(pending) ~= "table" then
+    pending = {}
+    screen.pendingEvolve3 = pending
+  end
+  pending[monIndex0] = M.copyEvolveFields3(fields)
+  M.clearMoveset3(screen, monIndex0)
+  return true
+end
+
+function M.clearEvolve3(screen, monIndex0)
+  local pending = screen and screen.pendingEvolve3
+  if type(pending) ~= "table" then return end
+  pending[monIndex0] = nil
+  if next(pending) == nil then screen.pendingEvolve3 = nil end
+end
+
+local function warnDropPending3(kind, monIndex0, why)
+  mod.log:warn("a pending %s update for party slot %s could not be sent (%s), so it was dropped instead of holding reconnect -- report this with the monster that changed if its battle form or moves look wrong",
+    tostring(kind), tostring((tonumber(monIndex0) or -1) + 1), tostring(why))
+end
+M.warnDrop3 = function(kind, monIndex0, why) return warnDropPending3(kind, monIndex0, why) end
+
+local function copyMoveRows3(moves)
+  if type(moves) ~= "table" then return nil end
+  local out = {}
+  for i, value in ipairs(moves) do
+    if type(value) == "table" then
+      local row = {}
+      for k, v in pairs(value) do row[k] = v end
+      out[i] = row
+    else
+      out[i] = value
+    end
+  end
+  return out
+end
+
+local function copyStatsMap3(stats)
+  if type(stats) ~= "table" then return nil end
+  local out = {}
+  for k, v in pairs(stats) do
+    if type(v) == "table" then
+      local row = {}
+      for rk, rv in pairs(v) do row[rk] = rv end
+      out[k] = row
+    else
+      out[k] = v
+    end
+  end
+  return out
+end
+
+function M.flushEvolves3(screen, transport, battle)
+  local pending = screen and screen.pendingEvolve3
+  if type(pending) ~= "table" or type(transport) ~= "table" then return false end
+  local keys = {}
+  for key in pairs(pending) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local any = false
+  for _, key in ipairs(keys) do
+    local fields = pending[key]
+    local sent, why = M.sendEvolve(transport, battle, key, fields)
+    if sent then
+      pending[key] = nil
+      any = true
+    elseif why == "send-failed" then
+      -- keep for the next ready/tick
+    else
+      pending[key] = nil
+      any = true
+      warnDropPending3("evolution", key, why)
+    end
+  end
+  if next(pending) == nil then screen.pendingEvolve3 = nil end
+  return any
+end
+
+-- A failed moveset / level-up publication that has not reached the referee.
+-- Kept per sheet index so a later learn or level-up replaces it, and merged
+-- into a pending evolution so the evolution message never carries stale moves.
+function M.clearMoveset3(screen, monIndex0)
+  local pending = screen and screen.pendingMoveset3
+  if type(pending) ~= "table" then return end
+  pending[monIndex0] = nil
+  if next(pending) == nil then screen.pendingMoveset3 = nil end
+end
+
+function M.rememberEvolveMoves3(screen, monIndex0, moves, growth)
+  local pending = screen and screen.pendingEvolve3
+  local entry = type(pending) == "table" and pending[monIndex0] or nil
+  if type(entry) ~= "table" then return false end
+  if type(moves) == "table" then entry.moves = copyMoveRows3(moves) end
+  if type(growth) == "table" then
+    entry.level = growth.level
+    if type(growth.stats) == "table" then entry.stats = copyStatsMap3(growth.stats) end
+    entry.maxHp = growth.maxHp
+  end
+  return true
+end
+
+function M.queueMoveset3(screen, monIndex0, moves, generation, growth)
+  if type(screen) ~= "table" or type(moves) ~= "table" then return false end
+  if M.rememberEvolveMoves3(screen, monIndex0, moves, growth) then
+    M.clearMoveset3(screen, monIndex0)
+    return true
+  end
+  local pending = screen.pendingMoveset3
+  if type(pending) ~= "table" then
+    pending = {}
+    screen.pendingMoveset3 = pending
+  end
+  pending[monIndex0] = {
+    moves = copyMoveRows3(moves), generation = generation,
+    level = type(growth) == "table" and growth.level or nil,
+    stats = type(growth) == "table" and copyStatsMap3(growth.stats) or nil,
+    maxHp = type(growth) == "table" and growth.maxHp or nil,
+  }
+  return true
+end
+
+function M.flushMovesets3(screen, transport, battle)
+  local pending = screen and screen.pendingMoveset3
+  if type(pending) ~= "table" or type(transport) ~= "table" then return false end
+  local keys = {}
+  for key in pairs(pending) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local any = false
+  for _, key in ipairs(keys) do
+    local entry = pending[key]
+    if type(entry) == "table" then
+      local growth = nil
+      if entry.level ~= nil or entry.stats ~= nil or entry.maxHp ~= nil then
+        growth = { level = entry.level, stats = entry.stats, maxHp = entry.maxHp }
+      end
+      local sent, why = M.sendMoveset(transport, battle, key, entry.moves,
+        entry.generation or 3, growth)
+      if sent then
+        pending[key] = nil
+        any = true
+      elseif why == "send-failed" then
+        -- keep for the next ready/tick
+      else
+        pending[key] = nil
+        any = true
+        warnDropPending3("moveset", key, why)
+      end
+    else
+      pending[key] = nil
+      any = true
+    end
+  end
+  if next(pending) == nil then screen.pendingMoveset3 = nil end
+  return any
+end
+
+-- Is a locally initiated evolution still pending on this screen (its movie
+-- in flight or its queued evolve row not played yet)?  Used by the owned-seat
+-- evolve handlers to allow a live save's species to follow only an evolution
+-- this client itself started; a remote/echoed event must not rewrite the save.
+function M.localEvolutionPending3(screen, mon)
+  if type(screen) ~= "table" or mon == nil then return false end
+  local movie = screen.evolving
+  if type(movie) == "table" and movie.mon == mon then return true end
+  for _, key in ipairs({ "lines", "messages" }) do
+    local list = screen[key]
+    if type(list) == "table" then
+      for i = 1, #list do
+        local row = list[i]
+        if type(row) == "table" and row.evolve == mon then return true end
+      end
+    end
+  end
+  return false
+end
+
+-- PROTOCOL 32: tell the referee this party member evolved, on the same
+-- `battle_moveset` message as a learn / level-up.  The fields are
+-- Sheet3.evolveFields(mon): the evolved species identity and every
+-- species-derived value the referee's formulas read, with the current move
+-- list (the wire requires one).
+function M.sendEvolve(transport, battle, monIndex0, fields)
+  if not (transport and battle) or type(fields) ~= "table" then
+    return false, "invalid"
+  end
+  if type(fields.moves) ~= "table" or #fields.moves == 0 then
+    return false, "invalid"
+  end
+  local msg = { battle = battle, mon = monIndex0, moves = fields.moves }
+  for _, key in ipairs({ "species", "speciesId", "speciesNum", "types",
+      "ability", "abilityName", "weight", "beatUp", "level", "stats",
+      "maxHp" }) do
+    if fields[key] ~= nil then msg[key] = fields[key] end
+  end
+  if not Wire.battleMoveset(msg, 3) then return false, "invalid" end
+  local ok, why = transport:send(Wire.BATTLE_MOVESET, msg)
+  if ok == false then
+    if why == "local-refusal" then return false, "declined" end
+    return false, "send-failed"
+  end
   return true
 end
 
@@ -2801,6 +3077,8 @@ function M.new(opts)
     -- reconnect grace is running, and onTransportReady is what resumes it.
     awaitingReconnect = false,
     reconnectSent = false,
+    pendingEvolve3 = nil, -- failed evolution publications retried on reconnect
+    pendingMoveset3 = nil, -- failed moveset / growth publications retried on reconnect
     liveMoves   = nil,     -- Transform/Mimic overlay; PP-only syncs write mine[]
     disabledMove = nil,    -- our monster's disabled slot, off the referee's lines
     -- Gen1 Battlefield theatre (top-down arena). Unused when classicUi is
@@ -5338,6 +5616,16 @@ function M:onEvent(msg)
       speciesId = msg.speciesId,
     }
 
+  elseif kind == "evolve" then
+    -- A party member evolved mid-fight (PROTOCOL 32): applied at receipt
+    -- like `held` -- it arrives outside the turn batch (the OT sends it when
+    -- its own movie finishes), so waiting for the next turn's head of queue
+    -- would leave the other seat on the old form.
+    self:applyEvolveRow3({
+      slot = msg.slot, mon = msg.mon, speciesId = msg.speciesId,
+      name = msg.text, level = msg.level, hp = msg.hp, maxHp = msg.maxHp,
+    })
+
   elseif kind == "sub" then
     self.lines[#self.lines + 1] = { stateRow = "sub", slot = msg.slot, value = msg.amount == 1 }
 
@@ -6787,8 +7075,17 @@ function M:syncFightMoves(mon, grew)
     growth = M.growthOf(self.game, mon)
     if growth then sheet.stats, sheet.level = growth.stats, growth.level end
   end
-  local sent = M.sendMoveset(self.transport, self.battle, index - 1, moves,
-    self:generation(), growth)
+  local generation = self:generation()
+  local sent, why = M.sendMoveset(self.transport, self.battle, index - 1, moves,
+    generation, growth)
+  if sent then
+    M.clearMoveset3(self, index - 1)
+    M.rememberEvolveMoves3(self, index - 1, moves, growth)
+  elseif why == "send-failed" then
+    M.queueMoveset3(self, index - 1, moves, generation, growth)
+  elseif why == "invalid" then
+    M.warnDrop3("moveset", index - 1, why)
+  end
   if sent and growth then
     self.levelSent = self.levelSent or {}
     self.levelSent[mon] = true
@@ -7789,6 +8086,66 @@ function M:applyStateRow(row)
     slot._bfFrontSpecies = nil
     slot.sprite = nil
     self:refreshSlotSprite(row.slot, row.slot == self:mySlot())
+  elseif what == "evolve" then
+    return self:applyEvolveRow3(row)
+  end
+  return true
+end
+
+-- Apply the referee's `evolve` event to a 1v1 / solo screen: update the
+-- fight sheet and live save mon on our own seat, the seat's species/name/id
+-- (and the saved mon behind it), then rebuild the pic for the new form.
+function M:applyEvolveRow3(row)
+  if type(row) ~= "table" or row.slot == nil then return false end
+  local slot = self.slots and self.slots[row.slot]
+  if not slot then return false end
+  local sp = tonumber(row.speciesId) or tonumber(row.speciesNum)
+  if not sp then return false end
+  local isPlayer = row.slot == self:mySlot()
+  local standing = row.mon == nil or self:standsOn(row)
+  if isPlayer and type(self.mine) == "table" and #self.mine > 0 then
+    local raw = tonumber(row.mon)
+    local mineIndex = raw and (floor(raw) + 1) or (self.active or 1)
+    local sheet = self.mine[mineIndex]
+    if type(sheet) == "table" then
+      M.applyEvolveFields3(sheet, {
+        species = row.name, speciesId = tostring(sp), speciesNum = sp,
+        level = row.level, maxHp = row.maxHp,
+      })
+      if row.hp ~= nil then sheet.hp = row.hp end
+    end
+    local save = self:saveMon(mineIndex)
+    local pendingPub = type(self.pendingEvolve3) == "table"
+      and self.pendingEvolve3[mineIndex - 1] ~= nil
+    local localPending = pendingPub or M.localEvolutionPending3(self, save)
+      or M.localEvolutionPending3(self, sheet)
+    if type(save) == "table" and localPending then
+      save.species, save.speciesId = sp, sp
+    end
+  end
+  if standing then
+    slot.species = row.name or Gen3.speciesName(sp) or slot.species
+    slot.speciesId = tostring(sp)
+    if row.level then slot.level = row.level end
+    if row.maxHp then slot.maxHp = max(1, row.maxHp) end
+    if row.hp ~= nil then
+      slot.hp = row.hp
+      if slot.hp > slot.maxHp then slot.maxHp = slot.hp end
+    end
+    if isPlayer then slot.levelHpGrown, slot.levelHpRefereed = 0, nil end
+    slot._bfFront, slot._bfFrontSpecies = nil, nil
+    slot.sprite, slot.icon = nil, nil
+    -- A transformed seat keeps its copied form until Transform ends; an
+    -- untransformed seat's nil transformId already displays slot.speciesId.
+    self:refreshSlotSprite(row.slot, isPlayer)
+    if row.hp ~= nil then
+      local pendingNarration = self.shown ~= nil or self.anim ~= nil
+        or self.hitHold ~= nil or self.draining ~= nil or self.faintFx ~= nil
+        or self.expFilling ~= nil or self.evolving ~= nil
+        or self.phase == "messages"
+        or (type(self.lines) == "table" and #self.lines > 0)
+      if not pendingNarration then slot.shownHp = slot.hp end
+    end
   end
   return true
 end
@@ -9059,11 +9416,30 @@ end
 function M:onTransportReady()
   if self.finished or self.left then return false end
   if not (self.transport and self.battle) then return false end
-  if self.reconnectSent then return false end
-  self.reconnectSent = true
-  self.awaitingReconnect = false
-  self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battle })
-  return true
+  -- Pending evolutions must reach the referee before BATTLE_RECONNECT:
+  -- reconnect() calls _maybeResolve(), so a turn resolved by the hub during
+  -- its reconnect handling would otherwise use the pre-evolution sheet.
+  -- If the publication cannot go out, hold the reconnect (and therefore
+  -- turn resolution) rather than letting it proceed without the evolution.
+  local function pendingLeft()
+    return (type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil)
+      or (type(self.pendingMoveset3) == "table" and next(self.pendingMoveset3) ~= nil)
+  end
+  local flushed = false
+  if pendingLeft() then
+    local a = M.flushEvolves3(self, self.transport, self.battle)
+    local b = M.flushMovesets3(self, self.transport, self.battle)
+    flushed = a or b
+    if pendingLeft() then return false end
+  end
+  local resumed = false
+  if not self.reconnectSent then
+    self.reconnectSent = true
+    self.awaitingReconnect = false
+    self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battle })
+    resumed = true
+  end
+  return resumed or flushed
 end
 
 function M:notifyReconnect()
@@ -13110,8 +13486,9 @@ function M:stepExpFill(dt)
 end
 
 -- Mid-battle evolution movie. Twin of CoopBattle's: timing and apply in
--- EvolveFx, queue hold and seat FX here. Local only -- the hub keeps the
--- uploaded pre-evo sheet for the rest of this fight.
+-- EvolveFx, queue hold and seat FX here. Gen 1 / Gen 2 local only -- the hub
+-- keeps the uploaded pre-evo sheet; Gen 3 publishes the evolved sheet to the
+-- referee (PROTOCOL 32) and its `evolve` event updates the other seat.
 function M:evolveSlot(mon)
   if not mon then return nil end
   for i = 1, #(self.mine or {}) do
@@ -13233,9 +13610,13 @@ end
 
 function M:refreshAfterEvolve(mon, snapMax, snapHp)
   if not mon then return end
+  local gen3 = self:generation() == 3
   local data = self.game and self.game.data
   local def = data and data.pokemon and data.pokemon[mon.species]
-  if self:generation() == 3 then
+  local fields = nil
+  if gen3 then
+    local ok, got = pcall(Sheet3.evolveFields, mon)
+    if ok then fields = got end
     -- The evolved species' name as the plate prints it (a nickname stays),
     -- and its number as the seat's id: a stand-in for the species record the
     -- two lines below read on Gen 1 / Gen 2.
@@ -13243,11 +13624,12 @@ function M:refreshAfterEvolve(mon, snapMax, snapHp)
     def = { name = Sheet3.displayName(mon, sp) }
   end
   local saveMax = tonumber(mon.stats and mon.stats.hp) or tonumber(mon.maxHp)
-  if self:generation() == 3 then saveMax = tonumber(mon.maxHp) or saveMax end
+  if gen3 then saveMax = tonumber(mon.maxHp) or saveMax end
   if saveMax and saveMax == saveMax and saveMax > 0 then
     saveMax = floor(saveMax)
     mon.maxHp = saveMax
   end
+  local sent = false
   for i = 1, #(self.mine or {}) do
     if self:saveMon(i) == mon then
       local sheet = self.mine[i]
@@ -13257,7 +13639,8 @@ function M:refreshAfterEvolve(mon, snapMax, snapHp)
         or (type(sheet) == "table" and tonumber(sheet.hp))
       local grown, newMax, newHp = EvolveFx.hpGrowth(oldMax, saveMax, oldHp)
       if type(sheet) == "table" then
-        sheet.speciesId = (self:generation() == 3) and tostring(mon.species) or mon.species
+        if gen3 and fields then M.applyEvolveFields3(sheet, fields) end
+        sheet.speciesId = gen3 and tostring(mon.species) or mon.species
         if def and type(def.name) == "string" then
           sheet.species = def.name
         end
@@ -13265,11 +13648,26 @@ function M:refreshAfterEvolve(mon, snapMax, snapHp)
         if newMax then sheet.maxHp = newMax end
         if newHp then sheet.hp = newHp end
       end
+      if gen3 and fields and self.transport and self.battle
+          and not LINK_MODES[self.mode] then
+        fields.maxHp = newMax or saveMax
+        if mon.level ~= nil then fields.level = mon.level end
+        local okSend, why = M.sendEvolve(self.transport, self.battle, i - 1, fields)
+        if okSend then
+          sent = true
+          M.clearEvolve3(self, i - 1)
+          M.clearMoveset3(self, i - 1)
+        elseif why == "send-failed" then
+          M.queueEvolve3(self, i - 1, fields)
+        elseif why == "invalid" then
+          M.warnDrop3("evolution", i - 1, why)
+        end
+      end
       if i == (self.active or 1) then
         local index = self:mySlot()
         local slot = index and self.slots[index]
         if type(slot) == "table" then
-          slot.speciesId = (self:generation() == 3) and tostring(mon.species) or mon.species
+          slot.speciesId = gen3 and tostring(mon.species) or mon.species
           if def and type(def.name) == "string" then
             slot.species = def.name
           end
@@ -13277,10 +13675,20 @@ function M:refreshAfterEvolve(mon, snapMax, snapHp)
           slot._bfFrontSpecies = nil
           slot.sprite = nil
           slot.icon = nil
+          if gen3 then
+            slot.level = mon.level or slot.level
+            if newMax then slot.maxHp = newMax end
+            if newHp then slot.hp = newHp end
+          end
           if grown > 0 then
             slot.maxHp = newMax
             if newHp then slot.hp = newHp end
-            slot.levelHpGrown = (tonumber(slot.levelHpGrown) or 0) + grown
+            -- A sent evolution is refereed now (PROTOCOL 32): the hub's next
+            -- packet already carries the evolved ceiling and growth, so this
+            -- client must not count the delta a second time.
+            if not sent then
+              slot.levelHpGrown = (tonumber(slot.levelHpGrown) or 0) + grown
+            end
             if self:usesBattlefield() then
               self:queueDrain(index)
             else

@@ -940,7 +940,9 @@ function M:_transport(pending)
         -- here it is ours, or the monster would go on fighting with the move
         -- it just forgot and the stats it walked in with.
         if solo.generation == 3 then return solo:_applyMoveset3(payload) end
-        return solo:_applyMoveset12(payload)
+        local ok = solo:_applyMoveset12(payload)
+        if not ok then return false, "local-refusal" end
+        return true
       end
       -- Everything else -- a session leave on the way out, a reconnect nudge
       -- from a transport that never dropped -- is about a hub this fight does
@@ -4133,43 +4135,67 @@ end
 function M:_applyMoveset3(payload)
   local sim = self.sim
   local fighter = sim and sim.byId and sim.byId[PLAYER_SEAT]
-  if not (fighter and type(payload) == "table") then return false end
+  if not (fighter and type(payload) == "table") then return false, "local-refusal" end
   local raw = {}
   for key, value in pairs(payload) do raw[key] = value end
   raw.battle = raw.battle or sim.id
   payload = Wire.battleMoveset(raw, 3)
-  if not payload then return false end
+  if not payload then return false, "local-refusal" end
   local index = int3(payload.mon, nil)
   local mon = index and fighter.mons and fighter.mons[index + 1]
-  if not mon then return false end
+  if not mon then return false, "local-refusal" end
   local incoming = payload.moves
-  if type(incoming) ~= "table" or #incoming == 0 then return false end
+  if type(incoming) ~= "table" or #incoming == 0 then return false, "local-refusal" end
   local old = type(mon.moves) == "table" and mon.moves or {}
-  if not movesetDeltaOk(old, incoming) then return false end
-  local Turn = turnFor(3)
-  local nextMoves = {}
-  for i, nm in ipairs(incoming) do
-    local prev = old[i]
-    if prev and prev.id == nm.id then
-      nextMoves[i] = prev
-    else
-      nextMoves[i] = Turn.copyMove(nm)
+  local movesApplied = false
+  if movesetDeltaOk(old, incoming) then
+    local Turn = turnFor(3)
+    local nextMoves = {}
+    for i, nm in ipairs(incoming) do
+      local prev = old[i]
+      if prev and prev.id == nm.id then
+        nextMoves[i] = prev
+      else
+        nextMoves[i] = Turn.copyMove(nm)
+      end
     end
+    mon.moves = nextMoves
+    -- Whichever seat has it out: a double's two seats share the party, so the
+    -- monster that learned may be standing on either (`seatsOf`; a single is
+    -- its one seat).
+    local okS, seats = pcall(sim.seatsOf, sim, PLAYER_SEAT)
+    if not (okS and type(seats) == "table" and #seats > 0) then seats = { fighter } end
+    for _, seat in ipairs(seats) do
+      local b = seat.b
+      if b ~= nil and b.mon == mon and not b.overlay then b.moves = nextMoves end
+    end
+    movesApplied = true
   end
-  mon.moves = nextMoves
-  -- Whichever seat has it out: a double's two seats share the party, so the
-  -- monster that learned may be standing on either (`seatsOf`; a single is
-  -- its one seat).
-  local okS, seats = pcall(sim.seatsOf, sim, PLAYER_SEAT)
-  if not (okS and type(seats) == "table" and #seats > 0) then seats = { fighter } end
-  for _, seat in ipairs(seats) do
-    local b = seat.b
-    if b ~= nil and b.mon == mon and not b.overlay then b.moves = nextMoves end
+  local evolved = payload.speciesNum ~= nil or payload.species ~= nil
+    or payload.speciesId ~= nil or payload.types ~= nil or payload.ability ~= nil
+    or payload.abilityName ~= nil or payload.weight ~= nil or payload.beatUp ~= nil
+  local tookEvolution = nil
+  if evolved then
+    tookEvolution = type(sim.evolve) == "function"
+      and sim:evolve(PLAYER_SEAT, index + 1, payload) == true or false
   end
+  local grew = false
   if payload.level ~= nil and type(sim.levelUp) == "function" then
-    sim:levelUp(PLAYER_SEAT, index + 1, payload.level, payload.stats, payload.maxHp)
+    grew = sim:levelUp(PLAYER_SEAT, index + 1, payload.level, payload.stats, payload.maxHp) == true
   end
-  return true
+  if evolved then
+    if not tookEvolution then
+      if type(self.warn) == "function" then
+        self:warn("evolve-sync3", "a local Gen 3 evolution could not be applied to "
+          .. "the battle referee, so the battle continues on the old form until "
+          .. "it ends -- report this with the monster that evolved if its form looks wrong")
+      end
+      return false, "local-refusal"
+    end
+    return true
+  end
+  if movesApplied or grew then return true end
+  return false, "local-refusal"
 end
 
 -- The line a trapped RUN prints: the ability that holds the runner when one

@@ -11,10 +11,13 @@
 -- EvolutionState / Gen2EvolutionAnim onto a 640x360 arena is the catch-screen
 -- postage-stamp bug, so the movie stays in-place.
 --
--- **Local only.** Same contract as exp and levels: the save and this client's
--- sprite update; the hub and the other players keep the uploaded pre-evo
--- sheet for this fight. No PROTOCOL bump. If the screen pops mid-movie, do
--- not apply -- leave `leveledUp` so `Coop.offerEvolutions` still runs.
+-- **Gen 1 / Gen 2 local only.** Same contract as exp and levels there: the
+-- save and this client's sprite update, while the hub and the other players
+-- keep the uploaded pre-evo sheet for this fight. Gen 3 is PROTOCOL 32: the
+-- client also publishes the evolved sheet through `battle_moveset` and the
+-- referee emits `evolve`, so every player sees the evolved form for the rest
+-- of the fight. If the screen pops mid-movie, do not apply -- leave
+-- `leveledUp` so `Coop.offerEvolutions` still runs.
 --
 -- No love. Engine modules are pcall'd so a headless suite can assert the
 -- clock with no ROM and no Evolution.lua.
