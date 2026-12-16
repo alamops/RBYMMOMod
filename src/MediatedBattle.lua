@@ -2123,6 +2123,26 @@ function M.flushEvolves3(screen, transport, battle)
   return any
 end
 
+-- Is a locally initiated evolution still pending on this screen (its movie
+-- in flight or its queued evolve row not played yet)?  Used by the owned-seat
+-- evolve handlers to allow a live save's species to follow only an evolution
+-- this client itself started; a remote/echoed event must not rewrite the save.
+function M.localEvolutionPending3(screen, mon)
+  if type(screen) ~= "table" or mon == nil then return false end
+  local movie = screen.evolving
+  if type(movie) == "table" and movie.mon == mon then return true end
+  for _, key in ipairs({ "lines", "messages" }) do
+    local list = screen[key]
+    if type(list) == "table" then
+      for i = 1, #list do
+        local row = list[i]
+        if type(row) == "table" and row.evolve == mon then return true end
+      end
+    end
+  end
+  return false
+end
+
 -- PROTOCOL 32: tell the referee this party member evolved, on the same
 -- `battle_moveset` message as a learn / level-up.  The fields are
 -- Sheet3.evolveFields(mon): the evolved species identity and every
@@ -7949,7 +7969,11 @@ function M:applyEvolveRow3(row)
       if row.hp ~= nil then sheet.hp = row.hp end
     end
     local save = self:saveMon(mineIndex)
-    if type(save) == "table" then
+    local pendingPub = type(self.pendingEvolve3) == "table"
+      and self.pendingEvolve3[mineIndex - 1] ~= nil
+    local localPending = pendingPub or M.localEvolutionPending3(self, save)
+      or M.localEvolutionPending3(self, sheet)
+    if type(save) == "table" and localPending then
       save.species, save.speciesId = sp, sp
     end
   end
@@ -7965,7 +7989,8 @@ function M:applyEvolveRow3(row)
     if isPlayer then slot.levelHpGrown, slot.levelHpRefereed = 0, nil end
     slot._bfFront, slot._bfFrontSpecies = nil, nil
     slot.sprite, slot.icon = nil, nil
-    slot.transformId = nil
+    -- A transformed seat keeps its copied form until Transform ends; an
+    -- untransformed seat's nil transformId already displays slot.speciesId.
     self:refreshSlotSprite(row.slot, isPlayer)
   end
   return true

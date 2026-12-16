@@ -5327,10 +5327,10 @@ end
 -- disagree about the form standing on that seat.  `facePlayer` is the seat's
 -- existing viewer-relative facing: allies (including a co-op partner) show
 -- backs from our side, foes fronts.
-function M:updateEvolvedBattler3(slot, mon, nameOverride)
+function M:updateEvolvedBattler3(slot, mon, nameOverride, spOverride)
   local battler = slot and slot.battler
   if not (battler and battler.mon == mon) then return false end
-  local sp = tonumber(mon.species or mon.speciesId)
+  local sp = tonumber(spOverride) or tonumber(mon.species or mon.speciesId)
   local info = sp and Gen3.speciesInfo(sp) or nil
   battler.name = nameOverride or Sheet3.displayName(mon, sp)
   battler.def = battler.def or {}
@@ -5347,7 +5347,13 @@ function M:updateEvolvedBattler3(slot, mon, nameOverride)
   if maxHp and type(battler.curStats) == "table" then battler.curStats.hp = maxHp end
   slot._bfFront, slot._bfFrontSpecies = nil, nil
   slot._bfIcon, slot._bfIconSpecies = nil, nil
-  local ok, pic = pcall(battler.isPlayer and Battlefield.gen3Back or Battlefield.gen3Front, mon)
+  local picMon = mon
+  if sp and sp ~= tonumber(mon.species or mon.speciesId) then
+    picMon = {}
+    for key, value in pairs(mon) do picMon[key] = value end
+    picMon.species, picMon.speciesId, picMon.speciesNum = sp, tostring(sp), sp
+  end
+  local ok, pic = pcall(battler.isPlayer and Battlefield.gen3Back or Battlefield.gen3Front, picMon)
   if ok and pic then battler.sprite = pic end
   -- Rebuild an open CLASSIC BATTLE target picker's names (and any other
   -- cached list row) from the evolved battler without waiting for a cursor
@@ -14732,14 +14738,21 @@ function M:applyEvolveEvent3(row, slot)
     mon = at and slot.party[at]
   end
   if type(mon) ~= "table" then return false end
-  local old = tonumber(mon.species or mon.speciesId)
-  if old and old ~= sp and type(mon.nickname) == "string" and mon.nickname ~= "" then
-    local oldName = Gen3.speciesName(old)
-    if oldName and mon.nickname == oldName then
-      mon.nickname = Gen3.speciesName(sp) or mon.nickname
+  local own = self:isMine(row.slot)
+  local pendingPub = raw and raw == raw and type(self.pendingEvolve3) == "table"
+    and self.pendingEvolve3[math.floor(raw)] ~= nil
+  local localPending = own and (Mediated.localEvolutionPending3(self, mon)
+    or pendingPub == true)
+  if (not own) or localPending then
+    local old = tonumber(mon.species or mon.speciesId)
+    if old and old ~= sp and type(mon.nickname) == "string" and mon.nickname ~= "" then
+      local oldName = Gen3.speciesName(old)
+      if oldName and mon.nickname == oldName then
+        mon.nickname = Gen3.speciesName(sp) or mon.nickname
+      end
     end
+    mon.species, mon.speciesId = sp, sp
   end
-  mon.species, mon.speciesId = sp, sp
   if row.level then mon.level = row.level end
   if row.maxHp then
     mon.maxHp = row.maxHp
@@ -14747,7 +14760,7 @@ function M:applyEvolveEvent3(row, slot)
   end
   if row.hp ~= nil then mon.hp = row.hp end
   if slot.battler and slot.battler.mon == mon then
-    self:updateEvolvedBattler3(slot, mon, row.name)
+    self:updateEvolvedBattler3(slot, mon, row.name, sp)
     if row.hp ~= nil then
       local pendingNarration = self.shown ~= nil or self.anim ~= nil
         or self.draining ~= nil or self.faintFx ~= nil

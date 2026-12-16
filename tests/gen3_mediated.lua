@@ -1264,7 +1264,7 @@ do
        level = 20, mon = 0, hp = 45, maxHp = 45 })
   eq(f.mine[1].species, "CHARMELEON", "evolve: our fight sheet follows too")
   eq(f.mine[1].speciesId, "5", "evolve: ...through the species number")
-  eq(mine.species, 5, "evolve: ...and the save mon behind it")
+  eq(mine.species, 4, "evolve: an unsolicited echo leaves the owned save mon alone")
   eq(f.slots[0].speciesId, "5", "evolve: ...and the standing seat")
   ev({ t = "ball", slot = 0, side = "a", target = 3, amount = 2, text = "4" })
   local anims = {}
