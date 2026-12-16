@@ -4,7 +4,7 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
-## [Unreleased]
+## [1.5.2] - 2026-12-16
 
 ### Fixed
 
@@ -18,16 +18,6 @@ here must match `manifest.version`.
   The continuation survives a reload until it starts, rolls the trainer flag
   back with a warning if it cannot run, skips a trainer already beaten, and
   repairs earlier saves whose gym badge is missing when that map is entered.
-
-## [1.5.1] - 2026-12-15
-
-### Fixed
-
-- **Gen 3 evolutions during a battle show for every player.** A mid-fight
-  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
-  emits `evolve`, updating the referee's monster and every partner's party
-  copy, name and sprite for the rest of the fight instead of only on the
-  original trainer's screen.
 - **Running from a co-op wild battle no longer counts as a faint.** Co-op wild
   escapes end as runs, not losses: both players stay where they fought and keep
   their money instead of half of it being taken and a warp to the last Pokémon
@@ -38,6 +28,16 @@ here must match `manifest.version`.
   stops printing the runner's trainer name or a duplicate "Someone ran away!"
   line behind its own escape narration; a party-versus-party run keeps its
   link-run lines and the winner's fanfare.
+
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- **Gen 3 evolutions during a battle show for every player.** A mid-fight
+  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
+  emits `evolve`, updating the referee's monster and every partner's party
+  copy, name and sprite for the rest of the fight instead of only on the
+  original trainer's screen.
 
 ## [1.5.0] - 2026-09-30
 
