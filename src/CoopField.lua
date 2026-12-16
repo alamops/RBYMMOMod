@@ -1423,7 +1423,7 @@ end
 -- control flow so both the trainer-on-map bind and the victory continuation
 -- find the row where the cart's own script would.
 local SCRIPT_GRAPH_OPS = {
-  goto = true, ["goto_if"] = true, call = true, call_if = true,
+  ["goto"] = true, ["goto_if"] = true, call = true, call_if = true,
   vgoto = true, vgoto_if = true, vcall = true, vcall_if = true,
 }
 local SCRIPT_GRAPH_DEPTH = 16
@@ -1654,6 +1654,213 @@ local function badgeFlagOfJob3(scripts, job, badges)
   return found
 end
 
+local FRLG_BROCK_TRAINER_ID = 414
+local FRLG_TM39_ITEM_ID = 327
+local FLAG_GOT_TM39_FROM_BROCK = 0x254
+-- pret DIR_NORTH / Space.startScript's facing code for a player facing up.
+local BATTLE_FACING_NORTH = 2
+
+local function brockReceiptFlag3(session)
+  local Flags = g3("src.core.game3.scripting.flags")
+  local ids = nil
+  if Flags then
+    local active = type(Flags.active) == "function" and try3(Flags.active, session) or nil
+    if type(active) == "table" then ids = active.IDS end
+    if type(ids) ~= "table" then ids = Flags.IDS end
+  end
+  local id = type(ids) == "table" and tonumber(ids.FLAG_GOT_TM39_FROM_BROCK) or nil
+  return id or FLAG_GOT_TM39_FROM_BROCK
+end
+
+local function rowGrantsBrockTm3(row, receiptFlag)
+  if type(row) ~= "table" then return false end
+  if row.op == "setflag" then
+    local flag = row.flag or row[1]
+    if tonumber(flag) == receiptFlag then return true end
+    return flag == "FLAG_GOT_TM39_FROM_BROCK"
+  end
+  local op = type(row.op) == "string" and row.op or ""
+  if op == "additem" or op:find("giveitem", 1, true) then
+    local item = row.item or row[1]
+    return tonumber(item) == FRLG_TM39_ITEM_ID or item == "ITEM_TM39"
+  end
+  return false
+end
+
+local function brockReceiptSet3(receiptFlag)
+  local Flags = g3("src.core.game3.scripting.flags")
+  local Space = g3("src.core.game3.scripting.space")
+  local store = storeOf(Space)
+  if not (Flags and store and type(Flags.getFlag) == "function") then return false end
+  local ok, was = pcall(Flags.getFlag, store, nil, receiptFlag)
+  if ok and was == true then return true end
+  if ok then
+    local okName, named = pcall(Flags.getFlag, store, nil, "FLAG_GOT_TM39_FROM_BROCK")
+    if okName and named == true then return true end
+  end
+  return false
+end
+
+local function scriptHasBrockTm3(scripts, job, receiptFlag)
+  local from = job.kind == "inline" and job.index or 1
+  local found = false
+  walkScripts3(scripts, job.script, from, function(_, _, _, row)
+    if rowGrantsBrockTm3(row, receiptFlag) then
+      found = true
+      return true
+    end
+    return false
+  end)
+  return found
+end
+
+local function isBrockReplay3(job, scripts, session, receiptFlag)
+  if family3(session) ~= "frlg" then return false end
+  if tonumber(job.trainerId) == FRLG_BROCK_TRAINER_ID then return true end
+  if type(job.script) == "string" and job.script:find("Brock", 1, true) then return true end
+  return scriptHasBrockTm3(scripts, job, receiptFlag)
+end
+
+local function tempScriptVictory3(vm, scripts, key, list)
+  scripts[key] = list
+  if type(vm) == "table" and type(vm.scripts) == "table" and vm.scripts ~= scripts then
+    vm.scripts[key] = list
+  end
+end
+
+-- Brock's defeat label jumps straight into the TM39 grant, unlike the
+-- post-battle talk branch which checks FLAG_GOT_TM39_FROM_BROCK first.  A
+-- replayed victory (the 1.5.0 repair or a reloaded pending win) for a save
+-- that already holds the TM must still restore the badge and story flags but
+-- must not hand TM39 out a second time.
+local function brockReplayRows3(scripts, job, receiptFlag)
+  local from = job.kind == "inline" and job.index or 1
+  local rewardKey = nil
+  walkScripts3(scripts, job.script, from, function(key, _, _, row)
+    if rowGrantsBrockTm3(row, receiptFlag) then
+      rewardKey = key
+      return true
+    end
+    local target = scriptRowTarget3(row)
+    if type(target) == "string" and target:find("TM39", 1, true) then
+      rewardKey = target
+      return true
+    end
+    return false
+  end)
+  local list = scripts[job.script]
+  if rewardKey == nil or type(list) ~= "table" then return nil end
+  local rows = {}
+  if rewardKey == job.script then
+    for i = from, #list do
+      local row = list[i]
+      if rowGrantsBrockTm3(row, receiptFlag) then break end
+      rows[#rows + 1] = row
+    end
+  else
+    for i = from, #list do
+      local row = list[i]
+      local target = scriptRowTarget3(row)
+      if target == rewardKey then
+        local op = row.op
+        if op == "goto" or op == "vgoto" then break end
+        -- A conditional or call row into the grant is dropped: the story
+        -- rows before it still run and the grant is skipped.
+      else
+        rows[#rows + 1] = row
+      end
+    end
+  end
+  rows[#rows + 1] = { op = "end" }
+  return rows
+end
+
+local function objectForJob3(Objects, job)
+  if not Objects then return nil end
+  local byId = rawget(Objects, "_byId")
+  if type(byId) ~= "table" then return nil end
+  local lid = tonumber(job.localId)
+  if lid then
+    local eo = byId[lid]
+    if type(eo) == "table" then return eo end
+    for _, cand in pairs(byId) do
+      if type(cand) == "table" and localIdOf3(cand) == lid then return cand end
+    end
+  end
+  for _, cand in pairs(byId) do
+    if type(cand) == "table" and scriptRootOf3(cand) == job.script then return cand end
+  end
+  return nil
+end
+
+local function tileWalkableForJob3(tx, ty)
+  local Collision = g3("src.core.game3.collision")
+  if type(Collision) ~= "table" then return true end
+  if type(Collision.inBounds) == "function" and Collision._grid
+     and Collision._grid[1] ~= nil then
+    local okB, inside = pcall(Collision.inBounds, tx, ty)
+    if not (okB and inside) then return false end
+  end
+  if type(Collision.isWalkable) == "function" then
+    local okW, walk = pcall(Collision.isWalkable, tx, ty)
+    if okW then return walk == true end
+  end
+  return true
+end
+
+local function facePlayerForScene3(Player, facingName)
+  if type(Player) ~= "table" then return false end
+  if type(Player.scriptFace) == "function" then
+    local ok = pcall(Player.scriptFace, facingName)
+    if ok then return true end
+  end
+  local okSet = pcall(function() Player.facing = facingName end)
+  return okSet
+end
+
+-- Inline continuations (Emerald's Norman) are the cart's own battle scene:
+-- they read VAR_FACING and move the player relative to where a walk-in
+-- battle would have left them.  Start from a valid adjacent tile and facing,
+-- or at least force a non-south facing (the scene only handles three sides),
+-- rather than passing just the NPC id from wherever the joiner stands.
+local function inlineStartFacing3(job)
+  local Objects = g3("src.core.game3.objects")
+  local eo = objectForJob3(Objects, job)
+  local tx = eo and tonumber(eo.cellX) or nil
+  local ty = eo and tonumber(eo.cellY) or nil
+  local Player = g3("src.core.game3.player")
+  if tx and ty then
+    local cands = {
+      { x = tx, y = ty + 1, facing = "up", code = 2 },
+      { x = tx - 1, y = ty, facing = "right", code = 4 },
+      { x = tx + 1, y = ty, facing = "left", code = 3 },
+    }
+    for _, cand in ipairs(cands) do
+      if tileWalkableForJob3(cand.x, cand.y) then
+        local moved = false
+        if type(Player) == "table" and type(Player.reset) == "function" then
+          local okReset = pcall(Player.reset, cand.x, cand.y, cand.facing)
+          moved = okReset
+        elseif type(Player) == "table" then
+          local okSet = pcall(function()
+            Player.cellX, Player.cellY, Player.facing = cand.x, cand.y, cand.facing
+          end)
+          moved = okSet
+        end
+        if moved then
+          local session = Gen3.session()
+          if type(session) == "table" then
+            session.x, session.y, session.facing = cand.x, cand.y, cand.facing
+          end
+          return cand.code
+        end
+      end
+    end
+  end
+  facePlayerForScene3(Player, "up")
+  return BATTLE_FACING_NORTH
+end
+
 -- Run one captured victory job on the live field.  The plan is re-validated
 -- against this map's live objects/bundle (and the VM must be idle) so a stale
 -- queue can never clobber a script or mark a stranger; failure returns a
@@ -1682,28 +1889,52 @@ function M.startBeatenScript3(job)
     local okRun, running = pcall(vm.isRunning, vm)
     if okRun and running then return false, "the field script is still running" end
   end
-  local startKey, startLocal = job.script, job.localId
-  if job.kind == "inline" then
-    local scripts = (Space.bundle and Space.bundle.scripts)
-      or (type(vm) == "table" and vm.scripts) or nil
-    if type(scripts) ~= "table" then
-      return false, "the script bundle is unavailable"
+  local scripts = (Space.bundle and Space.bundle.scripts)
+    or (type(vm) == "table" and vm.scripts) or nil
+  local startKey, startLocal, facing = job.script, job.localId, nil
+  local session = Gen3.session()
+  local receiptFlag = brockReceiptFlag3(session)
+  local filteredBrock = false
+  if brockReceiptSet3(receiptFlag) and type(scripts) == "table"
+     and isBrockReplay3(job, scripts, session, receiptFlag) then
+    local rows = brockReplayRows3(scripts, job, receiptFlag)
+    if rows then
+      local tempKey = "__rby_mmo_victory:filtered:" .. tostring(job.kind)
+        .. ":" .. tostring(job.script) .. ":" .. tostring(job.index or 1)
+      tempScriptVictory3(vm, scripts, tempKey, rows)
+      startKey = tempKey
+      filteredBrock = true
     end
-    local list = scripts[job.script]
-    if type(list) ~= "table" or type(list[job.index]) ~= "table" then
-      return false, "the trainer's continuation script is missing"
-    end
-    local tempKey = "__rby_mmo_victory:" .. tostring(job.script)
-      .. ":" .. tostring(job.index)
-    local suffix = {}
-    for i = job.index, #list do suffix[#suffix + 1] = list[i] end
-    scripts[tempKey] = suffix
-    if type(vm) == "table" and type(vm.scripts) == "table" and vm.scripts ~= scripts then
-      vm.scripts[tempKey] = suffix
-    end
-    startKey = tempKey
   end
-  local ok, started = pcall(Space.startScript, startKey, startLocal)
+  if job.kind == "inline" then
+    if not filteredBrock then
+      if type(scripts) ~= "table" then
+        return false, "the script bundle is unavailable"
+      end
+      local list = scripts[job.script]
+      if type(list) ~= "table" or type(list[job.index]) ~= "table" then
+        return false, "the trainer's continuation script is missing"
+      end
+      local tempKey = "__rby_mmo_victory:inline:" .. tostring(job.script)
+        .. ":" .. tostring(job.index)
+      local suffix = {}
+      for i = job.index, #list do suffix[#suffix + 1] = list[i] end
+      tempScriptVictory3(vm, scripts, tempKey, suffix)
+      startKey = tempKey
+    end
+    facing = inlineStartFacing3(job)
+  end
+  local ok, started
+  if facing ~= nil then
+    local Flags = g3("src.core.game3.scripting.flags")
+    if Flags and Space.store and type(vm) == "table" and type(vm.ctx) == "table"
+       and type(Flags.setVar) == "function" then
+      pcall(Flags.setVar, Space.store, vm.ctx, 0x800C, facing)
+    end
+    ok, started = pcall(Space.startScript, startKey, startLocal, facing)
+  else
+    ok, started = pcall(Space.startScript, startKey, startLocal)
+  end
   if not ok then return false, tostring(started) end
   if started == false then return false, "the engine refused to start the script" end
   return true
@@ -1713,6 +1944,7 @@ local PENDING_KEY = "gen3VictoryPending"
 M.PENDING_VICTORY_KEY = PENDING_KEY
 local pendingCache = nil
 local legacyScan = nil
+local legacyFailureWarn = nil
 
 local function normalizePending3(raw)
   if type(raw) ~= "table" then return nil end
@@ -1721,45 +1953,110 @@ local function normalizePending3(raw)
   local mapId = type(raw.mapId) == "string" and raw.mapId ~= "" and raw.mapId or nil
   local npcId = type(raw.npcId) == "string" and raw.npcId ~= "" and raw.npcId or nil
   return { tid = math.floor(tid), flagId = math.floor(flagId),
-           mapId = mapId, npcId = npcId }
+           mapId = mapId, npcId = npcId, legacy = raw.legacy == true or nil }
+end
+
+local function normalizePendingList3(raw)
+  if type(raw) ~= "table" then return {} end
+  local out = {}
+  local function add(item)
+    local rec = normalizePending3(item)
+    if not rec then return end
+    for i, old in ipairs(out) do
+      if old.tid == rec.tid then
+        out[i] = rec
+        return
+      end
+    end
+    out[#out + 1] = rec
+  end
+  if raw.tid ~= nil then
+    add(raw)
+  else
+    for _, item in ipairs(raw) do add(item) end
+  end
+  return out
+end
+
+local function clonePendingList3(records)
+  local out = {}
+  for i, rec in ipairs(records or {}) do
+    out[i] = { tid = rec.tid, flagId = rec.flagId, mapId = rec.mapId,
+               npcId = rec.npcId, legacy = rec.legacy }
+  end
+  return out
 end
 
 local function readPending3()
   local save = mod and mod.save
-  if not (save and type(save.get) == "function") then return nil end
+  if not (save and type(save.get) == "function") then return {} end
   local ok, raw = pcall(save.get, save, PENDING_KEY)
-  if not ok then return nil end
-  return normalizePending3(raw)
+  if not ok then return {} end
+  return normalizePendingList3(raw)
+end
+
+local function pendingList3()
+  local session = Gen3.session()
+  if not session then return {} end
+  if pendingCache and pendingCache.session == session then
+    return pendingCache.records or {}
+  end
+  local recs = readPending3()
+  pendingCache = { session = session, records = recs }
+  return recs
+end
+
+local function savePendingList3(records)
+  local save = mod and mod.save
+  if not (save and type(save.set) == "function") then return false end
+  local raw = nil
+  if #records == 1 then
+    raw = clonePendingList3(records)[1]
+  elseif #records > 1 then
+    raw = clonePendingList3(records)
+  end
+  local ok = pcall(save.set, save, PENDING_KEY, raw)
+  if not ok then return false end
+  pendingCache = { session = Gen3.session(), records = clonePendingList3(records) }
+  return true
 end
 
 function M.writePendingVictory3(record)
   local clean = normalizePending3(record)
   if not clean then return false end
-  local save = mod and mod.save
-  if not (save and type(save.set) == "function") then return false end
-  local ok = pcall(save.set, save, PENDING_KEY, clean)
-  if not ok then return false end
-  pendingCache = { session = Gen3.session(), record = clean }
-  return true
+  local records = pendingList3()
+  local out, replaced = {}, false
+  for _, rec in ipairs(records) do
+    if rec.tid == clean.tid then
+      out[#out + 1] = clean
+      replaced = true
+    else
+      out[#out + 1] = rec
+    end
+  end
+  if not replaced then out[#out + 1] = clean end
+  return savePendingList3(out)
 end
 
-function M.clearPendingVictory3()
-  local save = mod and mod.save
-  if save and type(save.set) == "function" then
-    pcall(save.set, save, PENDING_KEY, nil)
-  end
-  pendingCache = { session = Gen3.session(), record = false }
+local function pendingMatches3(rec, match)
+  if match == nil then return true end
+  if type(match) == "number" then return rec.tid == match end
+  if type(match) ~= "table" then return false end
+  local tid = tonumber(match.tid) or tonumber(match.trainerId)
+  if tid and rec.tid == tid then return true end
+  local flagId = tonumber(match.flagId)
+  return flagId ~= nil and rec.flagId == flagId
 end
 
-local function pendingRecord3()
-  local session = Gen3.session()
-  if not session then return nil end
-  if pendingCache and pendingCache.session == session then
-    return pendingCache.record or nil
+function M.clearPendingVictory3(match)
+  local records = pendingList3()
+  local out = {}
+  for _, rec in ipairs(records) do
+    if not pendingMatches3(rec, match) then out[#out + 1] = rec end
   end
-  local rec = readPending3()
-  pendingCache = { session = session, record = rec or false }
-  return rec
+  if not savePendingList3(out) then
+    pendingCache = { session = Gen3.session(), records = clonePendingList3(out) }
+  end
 end
 
 local function rollbackTrainerFlag3(flagId)
@@ -1773,14 +2070,34 @@ local function rollbackTrainerFlag3(flagId)
   return ok
 end
 
-function M.runVictory3(job, flagId)
+function M.runVictory3(job, flagId, rec)
+  local legacy = type(rec) == "table" and rec.legacy == true
+  local match = rec
+  if type(match) ~= "table" then
+    match = { tid = job and job.trainerId or nil, flagId = flagId }
+  end
   local ok, why = M.startBeatenScript3(job)
   if ok then
-    M.clearPendingVictory3()
+    legacyFailureWarn = nil
+    M.clearPendingVictory3(match)
     return true
   end
+  if legacy then
+    -- A repaired earlier-session defeat stays recorded unbeaten; keep its
+    -- retry record instead of rolling the flag back like a fresh win.
+    local key = "start:" .. tostring(job and job.trainerId or "?")
+      .. ":" .. tostring(why)
+    if legacyFailureWarn ~= key then
+      legacyFailureWarn = key
+      mod.log:warn("the saved gym victory for trainer %s could not be replayed "
+        .. "(%s); the trainer stays beaten and the missing reward will be "
+        .. "retried -- reload if it does not appear",
+        tostring(job and job.trainerId or "?"), tostring(why))
+    end
+    return false
+  end
   rollbackTrainerFlag3(flagId)
-  M.clearPendingVictory3()
+  M.clearPendingVictory3(match)
   mod.log:warn("co-op victory script could not run for trainer %s (%s); the "
     .. "trainer was left unbeaten -- speak to them again to re-fight them",
     tostring(job and job.trainerId or "?"), tostring(why))
@@ -1844,8 +2161,10 @@ local function legacyVictoryRepair3()
         cand.job.mapId = mapId
         mod.log:info("repairing a missing Gen 3 gym victory for trainer %s",
           tostring(cand.tid))
-        M.writePendingVictory3({ tid = cand.tid, flagId = cand.flagId, mapId = mapId })
-        M.runVictory3(cand.job, cand.flagId)
+        local rec = { tid = cand.tid, flagId = cand.flagId, mapId = mapId,
+                      legacy = true }
+        M.writePendingVictory3(rec)
+        M.runVictory3(cand.job, cand.flagId, rec)
         return true
       end
     end
@@ -1947,28 +2266,45 @@ function M.pump3(dt)
 
   -- No queued step: retry a victory script whose record was saved before the
   -- world could run it (a reload between the win and the field freeing up).
-  local rec = pendingRecord3()
+  if not Gen3.inField() then return false end
+  local records = pendingList3()
+  local mapNow = currentMapId3()
+  local rec = nil
+  for _, candidate in ipairs(records) do
+    if not candidate.mapId or (mapNow ~= nil and candidate.mapId == mapNow) then
+      rec = candidate
+      break
+    end
+  end
   if rec then
-    if not Gen3.inField() then return false end
-    local mapNow = currentMapId3()
-    if rec.mapId and mapNow ~= rec.mapId then return false end
     if not M.free3(true) then return false end
     local job = M.trainerBeatenScript3(rec.tid)
     if job then
       job.mapId = mapNow or job.mapId
       if rec.mapId and job.mapId and rec.mapId ~= job.mapId then return false end
-      M.runVictory3(job, rec.flagId)
-    else
-      rollbackTrainerFlag3(rec.flagId)
-      M.clearPendingVictory3()
-      mod.log:warn("saved co-op victory script for trainer %s is no longer on "
-        .. "this map; the trainer was left unbeaten -- speak to them again to "
-        .. "re-fight them", tostring(rec.tid))
+      M.runVictory3(job, rec.flagId, rec)
+      return true
     end
+    if rec.legacy then
+      local key = "missing:" .. tostring(rec.tid)
+      if legacyFailureWarn ~= key then
+        legacyFailureWarn = key
+        mod.log:warn("the saved gym victory for trainer %s has no victory "
+          .. "script on this map; the trainer stays beaten and the missing "
+          .. "reward was not replayed", tostring(rec.tid))
+      end
+      return true
+    end
+    rollbackTrainerFlag3(rec.flagId)
+    M.clearPendingVictory3(rec)
+    mod.log:warn("saved co-op victory script for trainer %s is no longer on "
+      .. "this map; the trainer was left unbeaten -- speak to them again to "
+      .. "re-fight them", tostring(rec.tid))
     return true
   end
 
-  if Gen3.inField() and M.free3(true) and legacyVictoryRepair3() then return true end
+  -- A pending job for another map must not block repairing this map.
+  if M.free3(true) and legacyVictoryRepair3() then return true end
   return false
 end
 
@@ -1979,6 +2315,7 @@ function M.resetDeferred3()
   for i = #deferred3, 1, -1 do deferred3[i] = nil end
   pendingCache = nil
   legacyScan = nil
+  legacyFailureWarn = nil
 end
 
 -- The cart's whiteout, in two halves: the money now (FRLG's level x badge

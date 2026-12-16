@@ -3126,10 +3126,10 @@ function M:syntheticFinish3(game, npcId, coopState)
   if victory then
     if flagSet then
       CoopField.defer3(function()
-        CoopField.runVictory3(victory, flagId)
+        CoopField.runVictory3(victory, flagId, { tid = tid, flagId = flagId })
       end, "the beaten trainer's script", { strict = true })
     else
-      CoopField.clearPendingVictory3()
+      CoopField.clearPendingVictory3({ tid = tid, flagId = flagId })
     end
   end
   return true
