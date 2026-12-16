@@ -448,7 +448,7 @@ end
 local STORE = { flags = {} }
 local FakeFlags = {}
 function FakeFlags.trainerFlagId(id) return 0x500 + tonumber(id) end
-function FakeFlags.setFlag(store, _, id, on) store.flags[id] = on end
+function FakeFlags.setFlag(store, _, id, on) store.flags[id] = on and true or nil end
 function FakeFlags.getFlag(store, _, id) return store.flags[id] end
 -- FireRed / LeafGreen's badge test (pret FLAG_BADGE01_GET is 0x820 there): the
 -- flag store answers one badge by its number.  Emerald's is the battle
@@ -456,9 +456,91 @@ function FakeFlags.getFlag(store, _, id) return store.flags[id] end
 -- (battle/engine.lua Engine.hasBadge).
 local FRLG_BADGE1, RSE_BADGE1 = 0x820, 0x867
 function FakeFlags.hasBadge(store, n) return store.flags[FRLG_BADGE1 + n - 1] == true end
-local FakeSpace = { store = STORE }
+function FakeFlags.active(session)
+  local base = session and session.version == "emerald" and RSE_BADGE1 or FRLG_BADGE1
+  local badges = {}
+  for n = 1, 8 do badges[n] = { num = n, flag = base + n - 1 } end
+  return { BADGES = badges }
+end
+local FakeSpace = { store = STORE, startedScripts = {} }
 function FakeSpace.getStore() return STORE end
 function FakeSpace.returnToField() note("returnToField") end
+function FakeSpace.startScript(key, localId, facing)
+  FakeSpace.startedScripts[#FakeSpace.startedScripts + 1] = {
+    key = key, localId = localId, facing = facing,
+  }
+  note("startScript", key, localId, facing)
+  STORE.vars = STORE.vars or {}
+  if facing ~= nil then STORE.vars[0x800C] = facing end
+  local scripts = FakeSpace.bundle and FakeSpace.bundle.scripts or nil
+  local list = scripts and scripts[key] or nil
+  if type(list) ~= "table" then return false end
+  local idx, comparison = 1, nil
+  local steps = 0
+  -- Mini script runner for the victory fixtures: set/clear flags and vars,
+  -- goto/goto_if + compare_var_to_value so a defeat label can jump into a TM
+  -- grant and the Norman post-battle VAR_FACING switch can choose its branch,
+  -- with the same start-at-row-1 semantics Space's runner gives a real key.
+  while type(list) == "table" and idx <= #list do
+    steps = steps + 1
+    if steps > 10000 then break end
+    local row = list[idx]
+    idx = idx + 1
+    if type(row) == "table" then
+      local op = row.op
+      if op == "setflag" then
+        local fid = row.flag or row[1]
+        STORE.flags[tonumber(fid) or fid] = true
+      elseif op == "clearflag" then
+        local fid = row.flag or row[1]
+        STORE.flags[tonumber(fid) or fid] = nil
+      elseif op == "giveitem" then
+        FakeSpace.givenItems = FakeSpace.givenItems or {}
+        FakeSpace.givenItems[#FakeSpace.givenItems + 1] = row.item or row[1]
+      elseif op == "setvar" then
+        local vid = row.var or row[1]
+        STORE.vars[tonumber(vid) or vid] = row.value or row[2]
+      elseif op == "copyvar" then
+        local dest = tonumber(row.var or row[1])
+        local src = row.src
+        if src == nil then src = row[2] end
+        if row.value ~= nil and src == nil then
+          STORE.vars[dest] = row.value
+        elseif src ~= nil then
+          local sid = tonumber(src) or src
+          STORE.vars[dest] = STORE.vars[sid] or 0
+        end
+      elseif op == "compare_var_to_value" then
+        local vid = row.var or row[1]
+        local v = STORE.vars[tonumber(vid) or vid] or 0
+        local n = tonumber(row.value or row[2]) or 0
+        comparison = v < n and 0 or (v == n and 1 or 2)
+      elseif op == "goto" then
+        local target = row.target or row[1]
+        list = scripts and scripts[target] or nil
+        idx = 1
+      elseif op == "goto_if" then
+        local cond = tonumber(row.cond or row[1]) or 0
+        local taken = false
+        if cond == 0 then taken = comparison == 0
+        elseif cond == 1 then taken = comparison == 1
+        elseif cond == 2 then taken = comparison == 2
+        elseif cond == 3 then taken = comparison ~= 2
+        elseif cond == 4 then taken = comparison ~= 0
+        elseif cond == 5 then taken = comparison ~= 1
+        end
+        if taken then
+          local target = row.target or row[2]
+          list = scripts and scripts[target] or nil
+          idx = 1
+        end
+      elseif op == "end" or op == "return" then
+        break
+      end
+    end
+  end
+  return true
+end
 -- The script VM a trainerbattle command waits in (Space.vm): `running` is
 -- what Vm:isRunning answers (true while the opcode waits -- the engine counts
 -- "waiting"), `halted` counts Vm:halt.
@@ -605,7 +687,9 @@ local function installStubs()
   stub("src.core.game3.encounters", FakeEncounters)
   stub("src.core.game3.safari", FakeSafari)
   stub("src.core.game3.capabilities", { gate = function() return false end })
-  stub("src.core.game3.evolution", { levelTarget = function() return nil end })
+  stub("src.core.game3.evolution", { levelTarget = function() return nil end,
+    -- Current engine dev's progression seeds EVO_* checks once at registry load.
+    nativeCheck = function() return function() return false end end })
   stub("src.ui.game3.evolution_scene", { start = function() return false end })
   stub("src.core.game3.storage", { sendMonToPC = function(session, mon)
     session.pc = session.pc or {}
@@ -660,9 +744,12 @@ local function newGame(sessionExtra)
   Stack.clear()
   rec = {}
   STORE.flags = {}
+  STORE.vars = {}
   FakeVm.running, FakeVm.halted, FakeVm.aborted = false, 0, nil
   FakeObjects._byId = {}
   FakeVsSeeker.rematch = {}
+  FakeSpace.bundle, FakeSpace.startedScripts, FakeSpace.givenItems = nil, {}, {}
+  SAVED[CoopField.PENDING_VICTORY_KEY or "gen3VictoryPending"] = nil
   CoopField.resetDeferred3()
   return GAME
 end
@@ -2558,6 +2645,509 @@ do
   eq(#FakeLearn.begun, 2, "both leftovers reach the cart's learn-move exchange")
   eq(FakeLearn.begun[1].moveId, 52, "in order")
   eq(FakeLearn.begun[1].battleText, false, "in its field wording")
+end
+
+do
+  -- Issue #109: a co-op partner who joined a gym leader's fight without
+  -- walking into them got only the trainer flag and prize.  Talking to the
+  -- leader then ran the fall-through TM branch with no badge, leaving the
+  -- story flags unset (and Pewter's exit blocked).  The partner now runs the
+  -- same continuation the leader's trainerbattle row names or falls through
+  -- to (continue-script or inline), with pending recovery and rollback.
+  local VAR_FACING = 0x800C
+  local VAR_PETALBURG_CITY_STATE = 0x4057
+  local BROCK_RECEIPT = 0x254
+  local BROCK_DEFEATED = 0x4B0
+  local BROCK_HIDE_GUIDE = 0x8A2
+  local SECOND_VICTORY_FLAG = 0x8A3
+  local scripts = {
+    EventScript_GymLeader = {
+      { op = "trainerbattle", type = 2, trainer = 326, eventScript = "EventScript_BrockDefeated" },
+      { op = "goto", target = "EventScript_GymLeaderTM" },
+      { op = "end" },
+    },
+    EventScript_BrockDefeated = {
+      { op = "setflag", flag = FRLG_BADGE1 },
+      { op = "end" },
+    },
+    EventScript_GymLeaderTM = { { op = "end" } },
+    EventScript_PlainTrainer = {
+      { op = "trainerbattle", type = 0, trainer = 400 },
+      { op = "end" },
+    },
+    -- Emerald Norman shape: switch dispatcher (compiled to compare + goto_if
+    -- by the assembler), battle in a separate label as trainerbattle_no_intro
+    -- (type 3), badge and story flags inline after the battle row.
+    EventScript_Norman = {
+      { op = "copyvar", var = 0x8000, value = 0x4000 },
+      { op = "compare_var_to_value", var = 0x8000, value = 6 },
+      { op = "goto_if", cond = 1, target = "EventScript_NormanBattle" },
+      { op = "compare_var_to_value", var = 0x8000, value = 8 },
+      { op = "goto_if", cond = 1, target = "EventScript_NormanRematch" },
+      { op = "end" },
+    },
+    EventScript_NormanBattle = {
+      { op = "message", ptr = "NormanIntro" },
+      { op = "trainerbattle", type = 3, trainer = 326, localId = 0 },
+      { op = "message", ptr = "ReceivedBalanceBadge" },
+      { op = "setflag", flag = RSE_BADGE1 + 4 },
+      { op = "copyvar", var = 0x8000, src = VAR_FACING },
+      { op = "compare_var_to_value", var = 0x8000, value = 2 },
+      { op = "goto_if", cond = 1, target = "EventScript_WallysDadNorth" },
+      { op = "compare_var_to_value", var = 0x8000, value = 3 },
+      { op = "goto_if", cond = 1, target = "EventScript_WallysDadWest" },
+      { op = "compare_var_to_value", var = 0x8000, value = 4 },
+      { op = "goto_if", cond = 1, target = "EventScript_WallysDadEast" },
+      { op = "end" },
+    },
+    EventScript_NormanRematch = {
+      { op = "trainerbattle", type = 7, trainer = 326, localId = 0 },
+      { op = "end" },
+    },
+    EventScript_WallysDadNorth = {
+      { op = "goto", target = "EventScript_WallysDadArrives" },
+      { op = "end" },
+    },
+    EventScript_WallysDadWest = {
+      { op = "goto", target = "EventScript_WallysDadArrives" },
+      { op = "end" },
+    },
+    EventScript_WallysDadEast = {
+      { op = "goto", target = "EventScript_WallysDadArrives" },
+      { op = "end" },
+    },
+    EventScript_WallysDadArrives = {
+      { op = "setvar", var = VAR_PETALBURG_CITY_STATE, value = 4 },
+      { op = "end" },
+    },
+    -- Brock's defeat label jumps straight into the TM39 grant; replaying it
+    -- when the receipt flag is already set must skip that jump.
+    PewterCity_Gym_EventScript_Brock = {
+      { op = "trainerbattle", type = 2, trainer = 414,
+        eventScript = "PewterCity_Gym_EventScript_DefeatedBrock" },
+      { op = "end" },
+    },
+    PewterCity_Gym_EventScript_DefeatedBrock = {
+      { op = "setflag", flag = BROCK_DEFEATED },
+      { op = "setflag", flag = FRLG_BADGE1 },
+      { op = "setflag", flag = BROCK_HIDE_GUIDE },
+      { op = "goto", target = "PewterCity_Gym_EventScript_GiveTM39" },
+      { op = "end" },
+    },
+    PewterCity_Gym_EventScript_GiveTM39 = {
+      { op = "giveitem", item = 327 },
+      { op = "setflag", flag = BROCK_RECEIPT },
+      { op = "end" },
+    },
+    EventScript_SecondGym = {
+      { op = "trainerbattle", type = 2, trainer = 401,
+        eventScript = "EventScript_SecondDefeated" },
+      { op = "end" },
+    },
+    EventScript_SecondDefeated = {
+      { op = "setflag", flag = SECOND_VICTORY_FLAG },
+      { op = "end" },
+    },
+  }
+  local pendingKey = CoopField.PENDING_VICTORY_KEY
+  local function newCoop()
+    return Coop.new({ isReady = function() return true end, send = function() end },
+      { say = function() return {} end }, nil, nil, nil)
+  end
+  local function gymWorld()
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    SESSION.map = "FR_PEWTER_GYM"
+    STORE.flags = {}
+    FakeSpace.bundle = { scripts = scripts }
+    FakeObjects._byId = {
+      [3] = { localId = 3, trainerId = 326, scriptKey = "EventScript_GymLeader" },
+      [4] = { localId = 4, trainerId = 400, scriptKey = "EventScript_PlainTrainer" },
+    }
+    local coop = newCoop()
+    coop.party = { count = function() return 2 end }
+    return coop
+  end
+  local function normanWorld()
+    newGame({ version = "emerald" })
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    SESSION.map = "EM_PETALBURG_GYM"
+    STORE.flags = {}
+    STORE.vars = {}
+    FakeSpace.bundle = { scripts = scripts }
+    FakeObjects._byId = {
+      [5] = { localId = 5, scriptKey = "EventScript_Norman" },
+    }
+    local coop = newCoop()
+    coop.party = { count = function() return 2 end }
+    return coop
+  end
+  local function brockWorld()
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    SESSION.map = "FR_PEWTER_GYM"
+    STORE.flags = {}
+    STORE.vars = {}
+    FakeSpace.bundle = { scripts = scripts }
+    FakeSpace.givenItems = {}
+    FakeObjects._byId = {
+      [3] = { localId = 3, trainerId = 414,
+              scriptKey = "PewterCity_Gym_EventScript_Brock" },
+    }
+    local coop = newCoop()
+    coop.party = { count = function() return 2 end }
+    return coop
+  end
+
+  local coop = gymWorld()
+  local beaten = CoopField.trainerBeatenScript3(326)
+  eq(beaten and beaten.kind, "script", "beaten script: the gym leader's eventScript is found")
+  eq(beaten and beaten.script, "EventScript_BrockDefeated",
+     "beaten script: the row's own eventScript")
+  eq(beaten and beaten.localId, 3, "beaten script: from the object standing on this map")
+  eq(CoopField.trainerBeatenScript3(400), nil,
+     "beaten script: an ordinary single battle has no victory script")
+  eq(CoopField.trainerBeatenScript3(999), nil,
+     "beaten script: a trainer not on this map has none")
+
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "gym finish: the invite joiner's finish runs")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], true, "gym finish: the trainer flag is set")
+  eq(#FakeSpace.startedScripts, 1, "gym finish: the leader's beaten script runs once")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].key,
+     "EventScript_BrockDefeated", "gym finish: ...the row's own eventScript")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].localId, 3,
+     "gym finish: ...with the leader's localId for LAST_TALKED")
+  eq(STORE.flags[FRLG_BADGE1], true, "gym finish: the badge flag is set on the partner")
+  eq(SESSION.money, 1200, "gym finish: and the prize is still paid")
+  eq(CoopField.pending3(), 0, "gym finish: no deferred script remains")
+  eq(SAVED[pendingKey], nil, "gym finish: the pending record is cleared once it starts")
+
+  -- The script waits for a post-battle prompt / evolution screen to leave,
+  -- and a strict entry never runs over a VM that is still busy, even past the
+  -- normal wait bound.
+  coop = gymWorld()
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "gym finish (prompt): the finish runs")
+  eq(#FakeSpace.startedScripts, 0, "gym finish (prompt): the victory script waits")
+  eq(CoopField.pending3(), 1, "gym finish (prompt): it is queued for the free field")
+  eq(STORE.flags[FRLG_BADGE1], nil, "gym finish (prompt): no badge script has run yet")
+  check(SAVED[pendingKey] ~= nil, "gym finish (prompt): the continuation is recorded as pending")
+  FakeVm.running = true
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(CoopField.DEFER3_WAIT + 100)
+  eq(#FakeSpace.startedScripts, 0, "gym finish (busy): a strict entry waits past its bound")
+  eq(CoopField.pending3(), 1, "gym finish (busy): it stays queued while the VM runs")
+  eq(SAVED[pendingKey] ~= nil, true, "gym finish (busy): the pending record is kept")
+  FakeVm.running = false
+  CoopField.pump3(0.1)
+  eq(#FakeSpace.startedScripts, 1, "gym finish (prompt): it runs once the field is free")
+  eq(STORE.flags[FRLG_BADGE1], true, "gym finish (prompt): and sets the badge")
+  eq(SAVED[pendingKey], nil, "gym finish (prompt): pending clears after the start")
+
+  -- A reload between the win and the script starting resumes the pending
+  -- continuation from the save instead of silently dropping it.
+  coop = gymWorld()
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  local pending = SAVED[pendingKey]
+  check(pending ~= nil, "reload: the pending record was saved")
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  SAVED[pendingKey] = pending
+  CoopField.pump3(0.1)
+  eq(#FakeSpace.startedScripts, 1, "reload: the saved pending victory script resumes")
+  eq(STORE.flags[FRLG_BADGE1], true, "reload: and sets the badge")
+  eq(SAVED[pendingKey], nil, "reload: the pending record clears after it runs")
+
+  -- A save that already beat the leader does not rerun the victory branch
+  -- (which would hand the same TM out twice).
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  eq(#FakeSpace.startedScripts, 0,
+     "gym finish (already beaten): no second victory script runs")
+  eq(CoopField.pending3(), 0, "gym finish (already beaten): nothing is queued")
+  eq(SAVED[pendingKey], nil, "gym finish (already beaten): no pending record is written")
+
+  -- The flag read fails closed: an unreadable store never grants a script
+  -- twice or marks the trainer beaten blindly.
+  coop = gymWorld()
+  local originalGet = FakeFlags.getFlag
+  FakeFlags.getFlag = function() error("flag store unreadable") end
+  local okGet, finished = pcall(function()
+    return coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  end)
+  FakeFlags.getFlag = originalGet
+  check(okGet, "flag read failure: the finish does not throw")
+  eq(finished, false, "flag read failure: the finish is refused")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], nil, "flag read failure: no trainer flag")
+  eq(STORE.flags[FRLG_BADGE1], nil, "flag read failure: no victory script")
+  eq(#FakeSpace.startedScripts, 0, "flag read failure: no script started")
+  eq(SESSION.money, 1000, "flag read failure: no prize paid")
+
+  -- A script that will not start rolls the trainer flag back (so the leader
+  -- can be challenged again) and warns instead of leaving the soft-lock.
+  for _, mode in ipairs({ "false", "throw" }) do
+    coop = gymWorld()
+    local originalStart = FakeSpace.startScript
+    FakeSpace.startScript = function()
+      if mode == "throw" then error("script runner exploded") end
+      return false
+    end
+    local warnCount = #warns
+    local finishedStart = coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+    FakeSpace.startScript = originalStart
+    eq(finishedStart, true, "start failure (" .. mode .. "): the finish ran")
+    eq(#FakeSpace.startedScripts, 0, "start failure (" .. mode .. "): no script started")
+    eq(STORE.flags[FakeFlags.trainerFlagId(326)], nil,
+       "start failure (" .. mode .. "): the trainer flag is rolled back")
+    eq(STORE.flags[FRLG_BADGE1], nil,
+       "start failure (" .. mode .. "): no badge was granted")
+    eq(SAVED[pendingKey], nil,
+       "start failure (" .. mode .. "): the pending record is cleared")
+    check(#warns > warnCount and warns[#warns]:find("left unbeaten", 1, true) ~= nil,
+          "start failure (" .. mode .. "): the warning says the trainer is left unbeaten")
+  end
+
+  -- If the object or map is gone before the deferred script runs, the job is
+  -- refused with a warning and the trainer flag rolled back, never silently
+  -- dropped.
+  coop = gymWorld()
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  FakeObjects._byId[3].hidden = true
+  Gen3Ui.pop(GAME)
+  local staleWarnCount = #warns
+  CoopField.pump3(0.1)
+  eq(#FakeSpace.startedScripts, 0, "stale object: no victory script starts")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], nil,
+     "stale object: the trainer flag is rolled back")
+  eq(SAVED[pendingKey], nil, "stale object: the pending record is cleared")
+  check(#warns > staleWarnCount
+        and warns[#warns]:find("left unbeaten", 1, true) ~= nil,
+        "stale object: the warning names the rolled-back trainer")
+
+  coop = gymWorld()
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil)
+  SESSION.map = "FR_ROUTE_1"
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(#FakeSpace.startedScripts, 0, "changed map: no victory script starts")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], nil,
+     "changed map: the trainer flag is rolled back")
+  eq(SAVED[pendingKey], nil, "changed map: the pending record is cleared")
+
+  -- Inline continuation: Emerald Norman's switch-dispatched, no-intro battle.
+  -- The object has no direct trainerbattle row and its row has no eventScript;
+  -- the continuation is the rows after the row in the battle label.
+  coop = normanWorld()
+  eq(CoopField.trainerOnMap3(326), true,
+     "inline gym: a trainer behind a switch dispatcher is on this map")
+  local inlineJob = CoopField.trainerBeatenScript3(326)
+  eq(inlineJob and inlineJob.kind, "inline", "inline gym: the continuation is inline")
+  eq(inlineJob and inlineJob.script, "EventScript_NormanBattle",
+     "inline gym: ...in the battle label")
+  eq(inlineJob and inlineJob.index, 3,
+     "inline gym: ...starting at the row after trainerbattle_no_intro")
+  eq(inlineJob and inlineJob.localId, 5, "inline gym: ...with Norman's localId")
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "inline gym: the finish runs")
+  eq(#FakeSpace.startedScripts, 1, "inline gym: the continuation starts once")
+  local inlineKey = FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].key
+  local suffix = inlineKey and FakeSpace.bundle.scripts[inlineKey]
+  eq(type(suffix), "table", "inline gym: a continuation list is installed")
+  eq(suffix and suffix[1] and suffix[1].ptr, "ReceivedBalanceBadge",
+     "inline gym: it begins with the badge line, not the battle row")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].localId, 5,
+     "inline gym: ...with Norman's localId")
+  eq(STORE.flags[RSE_BADGE1 + 4], true,
+     "inline gym: the Balance Badge is set on the partner")
+
+  -- A 1.5.0 save with the trainer flag set and its gym badge still missing is
+  -- repaired on entering the map; a completed gym is not replayed.
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  eq(CoopField.pump3(0.1), true,
+     "legacy save: entering the map repairs the missing gym victory")
+  eq(#FakeSpace.startedScripts, 1, "legacy save: the leader's script runs once")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].key,
+     "EventScript_BrockDefeated", "legacy save: ...the leader's eventScript")
+  eq(STORE.flags[FRLG_BADGE1], true, "legacy save: the badge flag is restored")
+  eq(SAVED[pendingKey], nil, "legacy save: the repair leaves no pending record")
+
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  STORE.flags[FRLG_BADGE1] = true
+  eq(CoopField.pump3(0.1), false, "legacy save: a completed gym victory is not replayed")
+  eq(#FakeSpace.startedScripts, 0, "legacy save: no script starts for a held badge")
+
+  -- A joiner whose current facing is south must still complete Norman's
+  -- post-battle scene (the cart's switch has no south branch; only the
+  -- north/west/east cases reach Wally's dad and VAR_PETALBURG_CITY_STATE 4).
+  coop = normanWorld()
+  STORE.vars[VAR_FACING] = 1 -- south
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "inline gym (south-facing): the finish runs")
+  eq(FakeSpace.startedScripts[1] and FakeSpace.startedScripts[1].facing, 2,
+     "inline gym (south-facing): the continuation starts facing a valid side")
+  eq(STORE.flags[RSE_BADGE1 + 4], true,
+     "inline gym (south-facing): the Balance Badge is still granted")
+  eq(STORE.vars[VAR_PETALBURG_CITY_STATE], 4,
+     "inline gym (south-facing): the Wally's dad scene sets PETALBURG_CITY_STATE=4")
+  eq(SAVED[pendingKey], nil,
+     "inline gym (south-facing): the pending record clears after it starts")
+
+  -- Brock's defeat label jumps into the TM39 grant.  Replaying it for a save
+  -- that already has FLAG_GOT_TM39_FROM_BROCK restores the badge/story flags
+  -- without handing TM39 out twice; a first win still grants it normally.
+  local savedBrock = TRAINERS[414]
+  TRAINERS[414] = { class = 14, className = "LEADER", name = "BROCK", pic = 1,
+    items = { 0, 0, 0, 0 }, lastLevel = 14, doubleBattle = false,
+    party = { { species = 4, level = 12, iv = 0 }, { species = 4, level = 14, iv = 0 } } }
+  coop = brockWorld()
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t414" }, nil), true,
+     "Brock first win: the finish runs")
+  eq(STORE.flags[FRLG_BADGE1], true, "Brock first win: the Boulder Badge is set")
+  eq(STORE.flags[BROCK_DEFEATED], true, "Brock first win: the story flag is set")
+  eq(STORE.flags[BROCK_HIDE_GUIDE], true, "Brock first win: the hide flag is set")
+  eq(STORE.flags[BROCK_RECEIPT], true, "Brock first win: the TM39 receipt flag is set")
+  eq(#FakeSpace.givenItems, 1, "Brock first win: TM39 is granted once")
+  eq(FakeSpace.givenItems[1], 327, "Brock first win: ...as the TM39 item")
+
+  coop = brockWorld()
+  STORE.flags[FakeFlags.trainerFlagId(414)] = true
+  STORE.flags[BROCK_RECEIPT] = true
+  FakeSpace.givenItems = {}
+  eq(CoopField.pump3(0.1), true,
+     "Brock legacy repair: a held TM receipt still repairs the missing badge")
+  eq(STORE.flags[FRLG_BADGE1], true,
+     "Brock legacy repair: the Boulder Badge is restored")
+  eq(STORE.flags[BROCK_DEFEATED], true,
+     "Brock legacy repair: the story flag is restored")
+  eq(STORE.flags[BROCK_HIDE_GUIDE], true,
+     "Brock legacy repair: the hide flag is restored")
+  eq(#FakeSpace.givenItems, 0,
+     "Brock legacy repair: TM39 is not granted a second time")
+  eq(STORE.flags[FakeFlags.trainerFlagId(414)], true,
+     "Brock legacy repair: the trainer stays beaten")
+  eq(SAVED[pendingKey], nil,
+     "Brock legacy repair: the repair leaves no pending record")
+  TRAINERS[414] = savedBrock
+
+  -- Independent pending victories keep their own records, and a queued
+  -- callback clears only its own trainer.  A failed flag write for the second
+  -- win must not erase the first win's pending continuation either.
+  local savedSecond = TRAINERS[401]
+  TRAINERS[401] = { class = 44, className = "PKMN TRAINER", name = "TWINS", pic = 9,
+    items = { 0, 0, 0, 0 }, lastLevel = 5, doubleBattle = false,
+    party = { { species = 4, level = 5, iv = 0 } } }
+  coop = gymWorld()
+  FakeObjects._byId[6] = { localId = 6, trainerId = 401, scriptKey = "EventScript_SecondGym" }
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "two pending: the first finish runs")
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t401" }, nil), true,
+     "two pending: the second finish runs")
+  local savedPending = SAVED[pendingKey]
+  check(type(savedPending) == "table" and type(savedPending[1]) == "table",
+        "two pending: both pending records are stored")
+  local pendingTids = {}
+  if type(savedPending) == "table" and type(savedPending[1]) == "table" then
+    for _, rec in ipairs(savedPending) do pendingTids[rec.tid] = true end
+  end
+  check(pendingTids[326] and pendingTids[401],
+        "two pending: neither record overwrote the other")
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(STORE.flags[FRLG_BADGE1], true, "two pending: the first continuation ran")
+  check(SAVED[pendingKey] ~= nil,
+        "two pending: the first callback clears only its own record")
+  CoopField.pump3(0.1)
+  eq(STORE.flags[SECOND_VICTORY_FLAG], true,
+     "two pending: the second continuation also ran")
+  eq(SAVED[pendingKey], nil, "two pending: both pending records clear once run")
+
+  coop = gymWorld()
+  FakeObjects._byId[6] = { localId = 6, trainerId = 401, scriptKey = "EventScript_SecondGym" }
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t326" }, nil), true,
+     "failed second flag: the first finish runs")
+  local originalSetFlag = FakeFlags.setFlag
+  FakeFlags.setFlag = function(store, ctx, id, on)
+    if tonumber(id) == FakeFlags.trainerFlagId(401) and on then
+      error("flag write failed")
+    end
+    return originalSetFlag(store, ctx, id, on)
+  end
+  eq(coop:syntheticFinish(GAME, { npcId = "g3t401" }, nil), true,
+     "failed second flag: the second finish still answers")
+  FakeFlags.setFlag = originalSetFlag
+  eq(STORE.flags[FakeFlags.trainerFlagId(401)], nil,
+     "failed second flag: the second trainer is not marked beaten")
+  local keptPending = SAVED[pendingKey]
+  check(type(keptPending) == "table" and keptPending.tid == 326,
+        "failed second flag: the first trainer's pending record is kept")
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(STORE.flags[FRLG_BADGE1], true,
+     "failed second flag: the first trainer's victory script still runs")
+  eq(SAVED[pendingKey], nil,
+     "failed second flag: the first record clears after its script starts")
+  TRAINERS[401] = savedSecond
+
+  -- A pending job saved for another map must not block the current map's
+  -- legacy badge repair.
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  SAVED[pendingKey] = { tid = 999, flagId = FakeFlags.trainerFlagId(999),
+                        mapId = "FR_ROUTE_1" }
+  eq(CoopField.pump3(0.1), true,
+     "other-map pending: the current map's legacy repair still runs")
+  eq(STORE.flags[FRLG_BADGE1], true,
+     "other-map pending: the badge is restored on this map")
+  local otherPending = SAVED[pendingKey]
+  check(type(otherPending) == "table" and otherPending.tid == 999,
+        "other-map pending: the other map's record is preserved")
+
+  -- If a legacy repair cannot start this frame, the earlier defeat flag stays
+  -- set and the retry record stays saved for the next free field.
+  coop = gymWorld()
+  STORE.flags[FakeFlags.trainerFlagId(326)] = true
+  local originalStartLegacy = FakeSpace.startScript
+  FakeSpace.startScript = function() return false end
+  local legacyWarnCount = #warns
+  eq(CoopField.pump3(0.1), true,
+     "legacy failure: the repair attempt is handled")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], true,
+     "legacy failure: the earlier defeat flag is not rolled back")
+  eq(STORE.flags[FRLG_BADGE1], nil,
+     "legacy failure: no badge has been granted yet")
+  check(SAVED[pendingKey] ~= nil,
+        "legacy failure: the retry record is kept")
+  check(#warns > legacyWarnCount
+        and warns[#warns]:find("stays beaten", 1, true) ~= nil,
+        "legacy failure: the warning says the trainer stays beaten")
+  FakeSpace.startScript = originalStartLegacy
+  eq(CoopField.pump3(0.1), true,
+     "legacy retry: the pending repair runs once the runner works")
+  eq(STORE.flags[FRLG_BADGE1], true,
+     "legacy retry: the badge is restored")
+  eq(STORE.flags[FakeFlags.trainerFlagId(326)], true,
+     "legacy retry: the trainer remains beaten")
+  eq(SAVED[pendingKey], nil,
+     "legacy retry: the pending record clears after success")
+
+  -- An ordinary trainer has no eventScript: only the flag and prize, as before.
+  coop = gymWorld()
+  coop:syntheticFinish(GAME, { npcId = "g3t400" }, nil)
+  eq(#FakeSpace.startedScripts, 0, "plain trainer: no victory script is started")
+  eq(STORE.flags[FakeFlags.trainerFlagId(400)], true, "plain trainer: its flag is still set")
 end
 
 -- ------- Coop's two doors with a stand-in in them
