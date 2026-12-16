@@ -721,6 +721,8 @@ function M.new(game, opts)
     medGaps = 0,       -- events that arrived out of order
     awaitingReconnect = false,
     reconnectSent = false,
+    pendingEvolve3 = nil, -- failed evolution publications retried on reconnect
+    pendingMoveset3 = nil, -- failed moveset / growth publications retried on reconnect
     -- Gen 2: shell is replay-only; host-sim resolve must not run.
     gen2Mediated = gen2Mediated or nil,
     -- Gen 3: the same, plus every Gen 3 arm below keys off this.
@@ -5175,8 +5177,9 @@ end
 
 -- Mid-battle evolution movie. Timing and apply live in EvolveFx; this is the
 -- queue hold, the seat FX, and the line the box keeps up while they run.
--- Local only: the save and this client's pic update; the hub keeps the
--- uploaded pre-evo sheet for the rest of this fight.
+-- Gen 1 / Gen 2 local only: the save and this client's pic update; the hub
+-- keeps the uploaded pre-evo sheet. Gen 3 publishes the evolved sheet to the
+-- referee (PROTOCOL 32) and its `evolve` event updates every client's copy.
 function M:evolveSlot(mon)
   if not (self.sim and mon) then return nil end
   for _, slot in ipairs(self.sim.slots or {}) do
@@ -5262,33 +5265,108 @@ end
 
 function M:refreshAfterEvolve(mon)
   if not mon then return end
-  if not self.sim then return end
-  for _, slot in ipairs(self.sim.slots or {}) do
-    local battler = slot.battler
-    if battler and battler.mon == mon then
-      slot._bfFront = nil
-      slot._bfFrontSpecies = nil
-      -- Gen 3: the plate's name follows a nickname-less species, the back pic
-      -- and the FIGHT rows follow the evolved mon.
-      if self.gen3 then
-        battler.name = Sheet3.displayName(mon, tonumber(mon.species))
-        local ok, back = pcall(Battlefield.gen3Back, mon)
-        if ok and back then battler.sprite = back end
-        battler.curMoves = Sheet3.moves(mon)
-      end
-      local newMax = tonumber(mon.stats and mon.stats.hp) or tonumber(mon.maxHp)
-      if newMax and newMax == newMax and newMax > 0 then
-        newMax = math.floor(newMax)
-        mon.maxHp = newMax
-        battler.mon.maxHp = newMax
-        local hp = tonumber(mon.hp)
-        if hp then
-          hp = math.max(1, math.min(newMax, math.floor(hp)))
-          mon.hp = hp
+  self.list3Memo = nil
+  local gen3 = self.gen3 or Gen.generation(self.game) == 3
+  local fields = nil
+  if gen3 then
+    local ok, got = pcall(Sheet3.evolveFields, mon)
+    if ok then fields = got end
+  end
+  if self.sim then
+    for _, slot in ipairs(self.sim.slots or {}) do
+      local battler = slot.battler
+      if battler and battler.mon == mon then
+        slot._bfFront = nil
+        slot._bfFrontSpecies = nil
+        -- Gen 3: the plate's name follows a nickname-less species, the pic
+        -- (back for our side, front for a partner or foe) and the FIGHT rows
+        -- follow the evolved mon.
+        if gen3 then
+          self:updateEvolvedBattler3(slot, mon)
+        end
+        local newMax = tonumber(mon.stats and mon.stats.hp) or tonumber(mon.maxHp)
+        if newMax and newMax == newMax and newMax > 0 then
+          newMax = math.floor(newMax)
+          mon.maxHp = newMax
+          battler.mon.maxHp = newMax
+          local hp = tonumber(mon.hp)
+          if hp then
+            hp = math.max(1, math.min(newMax, math.floor(hp)))
+            mon.hp = hp
+          end
         end
       end
     end
   end
+  if gen3 and fields then
+    local index = nil
+    if self.sim and type(self.sim.slot) == "function" then
+      local okIndex, found = pcall(self.sheetIndexFor, self, mon)
+      if okIndex then index = found end
+    end
+    if index and self.medMine and self.medMine[index] then
+      fields.maxHp = tonumber(mon.maxHp) or fields.maxHp
+      if mon.level ~= nil then fields.level = mon.level end
+      Mediated.applyEvolveFields3(self.medMine[index], fields)
+      if fields.maxHp then self.medMine[index].maxHp = fields.maxHp end
+      if tonumber(mon.hp) then self.medMine[index].hp = tonumber(mon.hp) end
+    end
+    if index and self.mediated and self.transport and self.battleId
+        and not Mediated.LINK_MODES[self.mode] then
+      fields.maxHp = tonumber(mon.maxHp) or fields.maxHp
+      if mon.level ~= nil then fields.level = mon.level end
+      local okSend, why = Mediated.sendEvolve(self.transport, self.battleId, index - 1, fields)
+      if okSend then
+        Mediated.clearEvolve3(self, index - 1)
+        Mediated.clearMoveset3(self, index - 1)
+      elseif why == "send-failed" then
+        Mediated.queueEvolve3(self, index - 1, fields)
+      elseif why == "invalid" then
+        Mediated.warnDrop3("evolution", index - 1, why)
+      end
+    end
+  end
+end
+
+-- Re-derive a Gen 3 battler's display from the (possibly evolved) mon it
+-- holds.  Shared by the evolving client's own refresh and the referee's
+-- `evolve` event on every other client, so the name, types and pic never
+-- disagree about the form standing on that seat.  `facePlayer` is the seat's
+-- existing viewer-relative facing: allies (including a co-op partner) show
+-- backs from our side, foes fronts.
+function M:updateEvolvedBattler3(slot, mon, nameOverride, spOverride)
+  local battler = slot and slot.battler
+  if not (battler and battler.mon == mon) then return false end
+  local sp = tonumber(spOverride) or tonumber(mon.species or mon.speciesId)
+  local info = sp and Gen3.speciesInfo(sp) or nil
+  battler.name = nameOverride or Sheet3.displayName(mon, sp)
+  battler.def = battler.def or {}
+  battler.def.name = (sp and Gen3.speciesName(sp)) or battler.name
+  local transformed = battler.transformed == true or slot.transformId ~= nil
+  if not transformed then
+    if info then
+      battler.def.types = info.types
+      battler.curTypes = info.types
+    end
+    if type(mon.moves) == "table" then battler.curMoves = Sheet3.moves(mon) end
+  end
+  local maxHp = tonumber(mon.maxHp)
+  if maxHp and type(battler.curStats) == "table" then battler.curStats.hp = maxHp end
+  slot._bfFront, slot._bfFrontSpecies = nil, nil
+  slot._bfIcon, slot._bfIconSpecies = nil, nil
+  local picMon = mon
+  if sp and sp ~= tonumber(mon.species or mon.speciesId) then
+    picMon = {}
+    for key, value in pairs(mon) do picMon[key] = value end
+    picMon.species, picMon.speciesId, picMon.speciesNum = sp, tostring(sp), sp
+  end
+  local ok, pic = pcall(battler.isPlayer and Battlefield.gen3Back or Battlefield.gen3Front, picMon)
+  if ok and pic then battler.sprite = pic end
+  -- Rebuild an open CLASSIC BATTLE target picker's names (and any other
+  -- cached list row) from the evolved battler without waiting for a cursor
+  -- move or phase change.
+  self.list3Memo = nil
+  return true
 end
 
 -- The fall. The flag goes up *before* the text, which is the engine's order
@@ -10502,8 +10580,16 @@ function M:syncFightMoves(mon, grew)
     end
   end
   local generation = Gen.generation(self.game)
-  local sent = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
+  local sent, why = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
     generation, growth)
+  if sent then
+    Mediated.clearMoveset3(self, index - 1)
+    Mediated.rememberEvolveMoves3(self, index - 1, moves, growth)
+  elseif why == "send-failed" then
+    Mediated.queueMoveset3(self, index - 1, moves, generation, growth)
+  elseif why == "invalid" then
+    Mediated.warnDrop3("moveset", index - 1, why)
+  end
   if sent and learned and generation == 1 and self.medMoveList
      and battler and battler.mon == mon then
     self.medMoveList = nil
@@ -13254,11 +13340,27 @@ end
 function M:onTransportReady()
   if self.result or not self.mediated then return false end
   if not (self.transport and self.battleId) then return false end
-  if self.reconnectSent then return false end
-  self.reconnectSent = true
-  self.awaitingReconnect = false
-  self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battleId })
-  return true
+  -- Pending evolutions and movesets go before BATTLE_RECONNECT so the
+  -- referee's reconnect() cannot resolve a pending turn on the old sheet.
+  local function pendingLeft()
+    return (type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil)
+      or (type(self.pendingMoveset3) == "table" and next(self.pendingMoveset3) ~= nil)
+  end
+  local flushed = false
+  if pendingLeft() then
+    local a = Mediated.flushEvolves3(self, self.transport, self.battleId)
+    local b = Mediated.flushMovesets3(self, self.transport, self.battleId)
+    flushed = a or b
+    if pendingLeft() then return false end
+  end
+  local resumed = false
+  if not self.reconnectSent then
+    self.reconnectSent = true
+    self.awaitingReconnect = false
+    self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battleId })
+    resumed = true
+  end
+  return resumed or flushed
 end
 
 function M:notifyReconnect()
@@ -14205,6 +14307,20 @@ function M:medRows3(msg, rows, index, slot, say)
     end
     return true
   end
+  if kind == "evolve" then
+    -- A party member evolved mid-fight (PROTOCOL 32): applied at receipt like
+    -- `held` -- it arrives outside the turn batch (the OT sends it when its
+    -- own movie finishes), so queueing it behind the next `turn` would leave
+    -- the partner on the old form until then.  Every client updates the
+    -- party copy and, if it is standing, the name and pic; no movie on a
+    -- viewer who is not its OT.
+    if index then
+      self:applyEvolveEvent3({ slot = index, mon = msg.mon,
+        speciesId = msg.speciesId, speciesNum = msg.speciesNum,
+        name = msg.text, level = msg.level, hp = msg.hp, maxHp = msg.maxHp }, slot)
+    end
+    return true
+  end
   if kind == "held" then
     self:applyHeld3(msg, index)
     local look = self:itemVfx(msg.amount and tostring(msg.amount) or nil)
@@ -14624,6 +14740,67 @@ function M:applyState3(row)
       slot.form = tonumber(row.form)
     end
     slot._bfFront, slot._bfFrontSpecies = nil, nil
+  elseif row.what == "evolve" then
+    return self:applyEvolveEvent3(row, slot)
+  end
+  return true
+end
+
+-- The referee's `evolve` event on a co-op screen: update the seat's local
+-- party copy (the live save mon on our own seat, an unpacked copy on the
+-- partner's / foe's) and the battler if that copy is standing.  Idempotent on
+-- the OT's own screen, where the local movie already applied the change.
+function M:applyEvolveEvent3(row, slot)
+  if not (slot and type(slot.party) == "table") then return false end
+  local sp = tonumber(row.speciesId) or tonumber(row.speciesNum)
+  if not sp then return false end
+  self.list3Memo = nil
+  local at
+  local raw = tonumber(row.mon)
+  if raw and raw == raw then
+    at = math.floor(raw) + 1
+    if self:isMine(row.slot) then at = self:medPartySlot(at) end
+  else
+    at = slot.active
+  end
+  local mon = at and slot.party[at]
+  if type(mon) ~= "table" then
+    at = slot.active
+    mon = at and slot.party[at]
+  end
+  if type(mon) ~= "table" then return false end
+  local own = self:isMine(row.slot)
+  local pendingPub = raw and raw == raw and type(self.pendingEvolve3) == "table"
+    and self.pendingEvolve3[math.floor(raw)] ~= nil
+  local localPending = own and (Mediated.localEvolutionPending3(self, mon)
+    or pendingPub == true)
+  if (not own) or localPending then
+    local old = tonumber(mon.species or mon.speciesId)
+    if old and old ~= sp and type(mon.nickname) == "string" and mon.nickname ~= "" then
+      local oldName = Gen3.speciesName(old)
+      if oldName and mon.nickname == oldName then
+        mon.nickname = Gen3.speciesName(sp) or mon.nickname
+      end
+    end
+    mon.species, mon.speciesId = sp, sp
+  end
+  if row.level then mon.level = row.level end
+  if row.maxHp then
+    mon.maxHp = row.maxHp
+    if type(mon.stats) == "table" then mon.stats.hp = row.maxHp end
+  end
+  if row.hp ~= nil then mon.hp = row.hp end
+  if slot.battler and slot.battler.mon == mon then
+    self:updateEvolvedBattler3(slot, mon, row.name, sp)
+    if row.hp ~= nil then
+      local pendingNarration = self.shown ~= nil or self.anim ~= nil
+        or self.draining ~= nil or self.faintFx ~= nil
+        or self.expFilling ~= nil or self.evolving ~= nil
+        or self.phase == "messages"
+        or (type(self.messages) == "table" and #self.messages > 0)
+        or (type(self.medPending) == "table" and #self.medPending > 0)
+      if not pendingNarration then slot.battler.shownHP = mon.hp end
+    end
   end
   return true
 end
@@ -14894,8 +15071,18 @@ function M:syncFightMoves3(mon, grew)
     local sheet = self.medMine[index]
     sheet.level, sheet.stats, sheet.maxHp = growth.level, growth.stats, growth.maxHp
   end
-  return Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
-    Gen.generation(self.game), growth)
+  local generation = Gen.generation(self.game)
+  local sent, why = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
+    generation, growth)
+  if sent then
+    Mediated.clearMoveset3(self, index - 1)
+    Mediated.rememberEvolveMoves3(self, index - 1, moves, growth)
+  elseif why == "send-failed" then
+    Mediated.queueMoveset3(self, index - 1, moves, generation, growth)
+  elseif why == "invalid" then
+    Mediated.warnDrop3("moveset", index - 1, why)
+  end
+  return sent
 end
 
 -- The party index belongs to the uploaded sheets, not the currently selected

@@ -4,10 +4,30 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [Unreleased]
+
+### Fixed
+
+- **Gen 3 co-op gym badges go to both players.** A partner who joined a gym
+  leader battle without walking into the leader received only the trainer flag
+  and prize money; talking to the leader afterward gave the TM without the
+  badge or story flags, which could block progression. The partner's cart now
+  runs the leader's victory continuation -- badge, story flags, NPC visibility
+  and TM -- once the fight's prompts are clear, whether the fight script is a
+  separate defeat label or inline after a no-intro battle (Emerald's Norman).
+  The continuation survives a reload until it starts, rolls the trainer flag
+  back with a warning if it cannot run, skips a trainer already beaten, and
+  repairs earlier saves whose gym badge is missing when that map is entered.
+
 ## [1.5.1] - 2026-12-15
 
 ### Fixed
 
+- **Gen 3 evolutions during a battle show for every player.** A mid-fight
+  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
+  emits `evolve`, updating the referee's monster and every partner's party
+  copy, name and sprite for the rest of the fight instead of only on the
+  original trainer's screen.
 - **Running from a co-op wild battle no longer counts as a faint.** Co-op wild
   escapes end as runs, not losses: both players stay where they fought and keep
   their money instead of half of it being taken and a warp to the last Pokémon
