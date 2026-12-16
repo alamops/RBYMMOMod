@@ -9237,6 +9237,18 @@ end
 function M:onTransportReady()
   if self.finished or self.left then return false end
   if not (self.transport and self.battle) then return false end
+  -- Pending evolutions must reach the referee before BATTLE_RECONNECT:
+  -- reconnect() calls _maybeResolve(), so a turn resolved by the hub during
+  -- its reconnect handling would otherwise use the pre-evolution sheet.
+  -- If the publication cannot go out, hold the reconnect (and therefore
+  -- turn resolution) rather than letting it proceed without the evolution.
+  local flushed = false
+  if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
+    flushed = M.flushEvolves3(self, self.transport, self.battle)
+    if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
+      return false
+    end
+  end
   local resumed = false
   if not self.reconnectSent then
     self.reconnectSent = true
@@ -9244,7 +9256,6 @@ function M:onTransportReady()
     self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battle })
     resumed = true
   end
-  local flushed = M.flushEvolves3(self, self.transport, self.battle)
   return resumed or flushed
 end
 

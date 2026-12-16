@@ -5349,6 +5349,10 @@ function M:updateEvolvedBattler3(slot, mon, nameOverride)
   slot._bfIcon, slot._bfIconSpecies = nil, nil
   local ok, pic = pcall(battler.isPlayer and Battlefield.gen3Back or Battlefield.gen3Front, mon)
   if ok and pic then battler.sprite = pic end
+  -- Rebuild an open CLASSIC BATTLE target picker's names (and any other
+  -- cached list row) from the evolved battler without waiting for a cursor
+  -- move or phase change.
+  self.list3Memo = nil
   return true
 end
 
@@ -13304,6 +13308,15 @@ end
 function M:onTransportReady()
   if self.result or not self.mediated then return false end
   if not (self.transport and self.battleId) then return false end
+  -- Pending evolutions go before BATTLE_RECONNECT so the referee's
+  -- reconnect() cannot resolve a pending turn on the pre-evolution sheet.
+  local flushed = false
+  if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
+    flushed = Mediated.flushEvolves3(self, self.transport, self.battleId)
+    if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
+      return false
+    end
+  end
   local resumed = false
   if not self.reconnectSent then
     self.reconnectSent = true
@@ -13311,7 +13324,6 @@ function M:onTransportReady()
     self.transport:send(Wire.BATTLE_RECONNECT, { battle = self.battleId })
     resumed = true
   end
-  local flushed = Mediated.flushEvolves3(self, self.transport, self.battleId)
   return resumed or flushed
 end
 
