@@ -3939,11 +3939,17 @@ function M.battleMoveset(raw, generation)
       out.speciesNum = M.int(raw.speciesNum, 1, Config.GEN3_SPECIES_MAX)
       if out.speciesNum == nil then return nil end
     end
+    if out.speciesId ~= nil then
+      if not out.speciesId:match("^%d+$") then return nil end
+      local n = tonumber(out.speciesId)
+      if not n or n < 1 or n > Config.GEN3_SPECIES_MAX then return nil end
+      if out.speciesNum ~= nil and n ~= out.speciesNum then return nil end
+    end
     if raw.types ~= nil then
       if type(raw.types) ~= "table" then return nil end
       local types = {}
       for _, entry in ipairs(raw.types) do
-        if #types >= 2 then break end
+        if #types >= 2 then return nil end
         local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
         if t == nil then return nil end
         types[#types + 1] = t

@@ -722,6 +722,7 @@ function M.new(game, opts)
     awaitingReconnect = false,
     reconnectSent = false,
     pendingEvolve3 = nil, -- failed evolution publications retried on reconnect
+    pendingMoveset3 = nil, -- failed moveset / growth publications retried on reconnect
     -- Gen 2: shell is replay-only; host-sim resolve must not run.
     gen2Mediated = gen2Mediated or nil,
     -- Gen 3: the same, plus every Gen 3 arm below keys off this.
@@ -5263,6 +5264,7 @@ end
 
 function M:refreshAfterEvolve(mon)
   if not mon then return end
+  self.list3Memo = nil
   local gen3 = self.gen3 or Gen.generation(self.game) == 3
   local fields = nil
   if gen3 then
@@ -5312,10 +5314,14 @@ function M:refreshAfterEvolve(mon)
         and not Mediated.LINK_MODES[self.mode] then
       fields.maxHp = tonumber(mon.maxHp) or fields.maxHp
       if mon.level ~= nil then fields.level = mon.level end
-      if Mediated.sendEvolve(self.transport, self.battleId, index - 1, fields) then
+      local okSend, why = Mediated.sendEvolve(self.transport, self.battleId, index - 1, fields)
+      if okSend then
         Mediated.clearEvolve3(self, index - 1)
-      else
+        Mediated.clearMoveset3(self, index - 1)
+      elseif why == "send-failed" then
         Mediated.queueEvolve3(self, index - 1, fields)
+      elseif why == "invalid" then
+        Mediated.warnDrop3("evolution", index - 1, why)
       end
     end
   end
@@ -10573,8 +10579,16 @@ function M:syncFightMoves(mon, grew)
     end
   end
   local generation = Gen.generation(self.game)
-  local sent = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
+  local sent, why = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
     generation, growth)
+  if sent then
+    Mediated.clearMoveset3(self, index - 1)
+    Mediated.rememberEvolveMoves3(self, index - 1, moves, growth)
+  elseif why == "send-failed" then
+    Mediated.queueMoveset3(self, index - 1, moves, generation, growth)
+  elseif why == "invalid" then
+    Mediated.warnDrop3("moveset", index - 1, why)
+  end
   if sent and learned and generation == 1 and self.medMoveList
      and battler and battler.mon == mon then
     self.medMoveList = nil
@@ -13314,14 +13328,18 @@ end
 function M:onTransportReady()
   if self.result or not self.mediated then return false end
   if not (self.transport and self.battleId) then return false end
-  -- Pending evolutions go before BATTLE_RECONNECT so the referee's
-  -- reconnect() cannot resolve a pending turn on the pre-evolution sheet.
+  -- Pending evolutions and movesets go before BATTLE_RECONNECT so the
+  -- referee's reconnect() cannot resolve a pending turn on the old sheet.
+  local function pendingLeft()
+    return (type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil)
+      or (type(self.pendingMoveset3) == "table" and next(self.pendingMoveset3) ~= nil)
+  end
   local flushed = false
-  if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
-    flushed = Mediated.flushEvolves3(self, self.transport, self.battleId)
-    if type(self.pendingEvolve3) == "table" and next(self.pendingEvolve3) ~= nil then
-      return false
-    end
+  if pendingLeft() then
+    local a = Mediated.flushEvolves3(self, self.transport, self.battleId)
+    local b = Mediated.flushMovesets3(self, self.transport, self.battleId)
+    flushed = a or b
+    if pendingLeft() then return false end
   end
   local resumed = false
   if not self.reconnectSent then
@@ -14724,6 +14742,7 @@ function M:applyEvolveEvent3(row, slot)
   if not (slot and type(slot.party) == "table") then return false end
   local sp = tonumber(row.speciesId) or tonumber(row.speciesNum)
   if not sp then return false end
+  self.list3Memo = nil
   local at
   local raw = tonumber(row.mon)
   if raw and raw == raw then
@@ -15040,8 +15059,18 @@ function M:syncFightMoves3(mon, grew)
     local sheet = self.medMine[index]
     sheet.level, sheet.stats, sheet.maxHp = growth.level, growth.stats, growth.maxHp
   end
-  return Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
-    Gen.generation(self.game), growth)
+  local generation = Gen.generation(self.game)
+  local sent, why = Mediated.sendMoveset(self.transport, self.battleId, index - 1, moves,
+    generation, growth)
+  if sent then
+    Mediated.clearMoveset3(self, index - 1)
+    Mediated.rememberEvolveMoves3(self, index - 1, moves, growth)
+  elseif why == "send-failed" then
+    Mediated.queueMoveset3(self, index - 1, moves, generation, growth)
+  elseif why == "invalid" then
+    Mediated.warnDrop3("moveset", index - 1, why)
+  end
+  return sent
 end
 
 -- The party index belongs to the uploaded sheets, not the currently selected

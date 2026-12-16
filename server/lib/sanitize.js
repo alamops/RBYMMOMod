@@ -3180,12 +3180,18 @@ function cleanBattleMoveset(raw, generation) {
       if (speciesNum === null) return null;
       out.speciesNum = speciesNum;
     }
+    if (out.speciesId !== undefined) {
+      if (!/^\d+$/.test(out.speciesId)) return null;
+      const n = Number(out.speciesId);
+      if (!Number.isInteger(n) || n < 1 || n > GEN3_SPECIES_MAX) return null;
+      if (out.speciesNum !== undefined && n !== out.speciesNum) return null;
+    }
     if (raw.types !== undefined && raw.types !== null) {
       const typeList = luaList(raw.types);
       if (!typeList) return null;
       const types = [];
       for (const entry of typeList) {
-        if (types.length >= 2) break;
+        if (types.length >= 2) return null;
         const t = luaInt(entry, 0, BATTLE_TYPE_MAX - 1);
         if (t === null) return null;
         types.push(t);

@@ -582,8 +582,19 @@ Battle.prototype.evolve = function evolve(playerId, monIndex, fields) {
   if (!mon || !(mon.hp > 0) || !isTable(fields)) return false;
   const species = int(fields.speciesNum, null);
   if (species == null || species < 1 || species > 411) return false;
-  if (fields.types != null && !isTable(fields.types)) return false;
-  const types = fields.types != null ? copyTypes(fields.types) : mon.types;
+  let types = mon.types;
+  if (fields.types != null) {
+    if (!isTable(fields.types)) return false;
+    const n = len(fields.types);
+    if (n < 1 || n > 2) return false;
+    types = [];
+    for (let i = 0; i < n; i += 1) {
+      const t = int(fields.types[i], null);
+      if (t == null || t < 0 || t > 31) return false;
+      types.push(t);
+    }
+    if (types.length === 2 && types[1] === types[0]) types.pop();
+  }
   if (!isTable(types) || len(types) === 0) return false;
   let stats = null;
   if (fields.stats != null) {
@@ -616,7 +627,7 @@ Battle.prototype.evolve = function evolve(playerId, monIndex, fields) {
   const oldMax = mon.maxHp;
   mon.species = name;
   mon.speciesNum = species;
-  mon.speciesId = str(fields.speciesId) || String(species);
+  mon.speciesId = String(species);
   mon.types = types;
   if (ability != null) mon.ability = ability;
   if (abilityName !== null) mon.abilityName = abilityName;

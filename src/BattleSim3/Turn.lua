@@ -726,8 +726,19 @@ function Battle:evolve(playerId, monIndex, fields)
   if not (mon and mon.hp > 0 and type(fields) == "table") then return false end
   local species = int(fields.speciesNum, nil)
   if not species or species < 1 or species > 411 then return false end
-  if fields.types ~= nil and type(fields.types) ~= "table" then return false end
-  local types = fields.types ~= nil and copyTypes(fields.types) or mon.types
+  local types = mon.types
+  if fields.types ~= nil then
+    if type(fields.types) ~= "table" then return false end
+    local n = #fields.types
+    if n < 1 or n > 2 then return false end
+    types = {}
+    for i = 1, n do
+      local t = int(fields.types[i], nil)
+      if not t or t < 0 or t > 31 then return false end
+      types[i] = t
+    end
+    if types[2] == types[1] then types[2] = nil end
+  end
   if type(types) ~= "table" or #types == 0 then return false end
   local stats = nil
   if fields.stats ~= nil then
@@ -768,7 +779,7 @@ function Battle:evolve(playerId, monIndex, fields)
   local oldMax = mon.maxHp
   mon.species = name
   mon.speciesNum = species
-  mon.speciesId = str(fields.speciesId) or tostring(species)
+  mon.speciesId = tostring(species)
   mon.types = types
   if ability ~= nil then mon.ability = ability end
   if abilityName then mon.abilityName = abilityName end
