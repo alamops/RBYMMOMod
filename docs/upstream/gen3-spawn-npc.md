@@ -341,8 +341,8 @@ such moment: battles are module-driven (`battle_bridge.lua` →
     leader ran only the fall-through TM branch, leaving the badge unset). The
     continuation is recorded as pending until it starts; a failed or stale
     start rolls the trainer flag back and warns, and a saved pending record is
-    retried after reload. Existing 1.5.0 saves whose trainer flag is set but
-    whose gym badge is missing are repaired on entering that map. A proposed
+    retried after reload. Earlier saves whose trainer flag is set but whose gym
+    badge is missing are repaired on entering that map. A proposed
     `battle.intercept` finish should carry the same continuation for a taker
     that never entered the VM;
   - nothing in production takes the wrap off: the loader has no unload

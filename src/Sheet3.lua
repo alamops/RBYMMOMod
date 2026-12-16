@@ -772,6 +772,47 @@ function M.party(game, opts)
   return M.mons(game, party, mine)
 end
 
+-- The live fields a mid-battle Gen 3 evolution tells the referee (PROTOCOL 32
+-- `battle_moveset`): the evolved species identity and every species-derived
+-- value the referee's formulas read (the hub holds no ROM tables), plus the
+-- level/stats/maxHp that ride the same message.  The client applies the same
+-- fields to its own fight sheet; `Mediated.sendEvolve` puts them on the wire.
+-- nil when the mon cannot be described (no species or no moves this cart can
+-- state) -- a partial message would be refused whole and lose the evolution.
+function M.evolveFields(mon)
+  if type(mon) ~= "table" then return nil end
+  local sp = speciesOf(mon)
+  if not sp or sp < 1 or sp > (Config.GEN3_SPECIES_MAX or 411) then return nil end
+  local moves = M.moves(mon)
+  if #moves == 0 then return nil end
+  local out = {
+    species = displayName(mon, sp),
+    speciesId = tostring(sp),
+    speciesNum = sp,
+    moves = moves,
+  }
+  local growth = M.growth(mon)
+  if growth then
+    out.level, out.stats, out.maxHp = growth.level, growth.stats, growth.maxHp
+  end
+  local info = Gen3.speciesInfo(sp)
+  if info then
+    local types = { clamp(int(info.types[1], 0), 0, 17) }
+    local t2 = clamp(int(info.types[2], types[1]), 0, 17)
+    if t2 ~= types[1] then types[2] = t2 end
+    out.types = types
+    local ability = clamp(int(abilityOf(mon, sp, info), 0), 0, Config.GEN3_ABILITY_MAX or 77)
+    out.ability = ability
+    local abilityName = Gen3.abilityName(ability)
+    if type(abilityName) == "string" and abilityName ~= "" then
+      out.abilityName = M.wireName(abilityName, "move") or nil
+    end
+    out.weight = clamp(int(info.weight, 0), 0, 9999)
+    out.beatUp = beatUpOf(sp, info) or { atk = 1, def = 1 }
+  end
+  return out
+end
+
 -- Write a referee's numbers onto a party mon (a solo or co-op fight's
 -- writeback; T12 / T11).  `sheet` is a sheet or a seat: hp, status, the
 -- sleep counter (`sleepTurns`, a sleeping monster's turns left) and each

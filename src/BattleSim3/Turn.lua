@@ -711,6 +711,106 @@ function Battle:levelUp(playerId, monIndex, level, stats, maxHp)
   return true
 end
 
+-- A mid-fight Gen 3 evolution (PROTOCOL 32).  The client that ran the cart's
+-- Evolution.apply is the only party that knows the new form, so it states the
+-- evolved sheet's species identity and fields the referee's formulas read.
+-- The referee applies it to the party mon and any untransformed seat standing
+-- on it, raises current HP by the maximum's step as levelUp does, and emits
+-- `evolve` so every client (and the evolving client's own later replay)
+-- draws the same form for the rest of the fight.  Link modes and no-EXP
+-- rules refuse it exactly as they refuse levelUp.
+function Battle:evolve(playerId, monIndex, fields)
+  if self.result or not M.BADGE_MODES[self.mode] or self.rules.noExp then return false end
+  local fighter = self.byId[str(playerId) or ""]
+  local mon = fighter and fighter.side == "a" and fighter.mons[int(monIndex, 0)] or nil
+  if not (mon and mon.hp > 0 and type(fields) == "table") then return false end
+  local species = int(fields.speciesNum, nil)
+  if not species or species < 1 or species > 411 then return false end
+  local types = mon.types
+  if fields.types ~= nil then
+    if type(fields.types) ~= "table" then return false end
+    local n = #fields.types
+    if n < 1 or n > 2 then return false end
+    types = {}
+    for i = 1, n do
+      local t = int(fields.types[i], nil)
+      if not t or t < 0 or t > 31 then return false end
+      types[i] = t
+    end
+    if types[2] == types[1] then types[2] = nil end
+  end
+  if type(types) ~= "table" or #types == 0 then return false end
+  local stats = nil
+  if fields.stats ~= nil then
+    if type(fields.stats) ~= "table" then return false end
+    stats = {}
+    for _, key in ipairs({ "atk", "def", "spe", "spa", "spd" }) do
+      local value = int(fields.stats[key], nil)
+      if not value or value < 1 or value > 999 then return false end
+      stats[key] = value
+    end
+  end
+  local maxHp = mon.maxHp
+  if fields.maxHp ~= nil then
+    maxHp = int(fields.maxHp, nil)
+    if not maxHp then return false end
+  end
+  if not maxHp or maxHp < 1 or maxHp > 999 then return false end
+  local level = mon.level
+  if fields.level ~= nil then
+    level = int(fields.level, nil)
+    if not level then return false end
+  end
+  if not level or level < mon.level or level > 100 then return false end
+  local ability = fields.ability ~= nil and int(fields.ability, nil) or nil
+  if fields.ability ~= nil and (not ability or ability < 0 or ability > 255) then return false end
+  local weight = fields.weight ~= nil and int(fields.weight, nil) or nil
+  if fields.weight ~= nil and (not weight or weight < 0 or weight > 9999) then return false end
+  local beatUp = nil
+  if fields.beatUp ~= nil then
+    if type(fields.beatUp) ~= "table" then return false end
+    local atk = int(fields.beatUp.atk, nil)
+    local def = int(fields.beatUp.def, nil)
+    if not atk or atk < 1 or atk > 255 or not def or def < 1 or def > 255 then return false end
+    beatUp = { atk = atk, def = def }
+  end
+  local name = str(fields.species) or mon.species
+  local abilityName = str(fields.abilityName)
+  local oldMax = mon.maxHp
+  mon.species = name
+  mon.speciesNum = species
+  mon.speciesId = tostring(species)
+  mon.types = types
+  if ability ~= nil then mon.ability = ability end
+  if abilityName then mon.abilityName = abilityName end
+  if weight ~= nil then mon.weight = weight end
+  if beatUp ~= nil then mon.beatUp = beatUp end
+  mon.level = level
+  if stats ~= nil then mon.stats = stats end
+  mon.maxHp = maxHp
+  mon.hp = max(1, min(maxHp, mon.hp + max(0, maxHp - oldMax)))
+  for _, seat in ipairs(fighter.seats or { fighter }) do
+    local b = seat.b
+    if b and b.mon == mon then
+      if not b.transformed then
+        b.speciesNum = species
+        local t1, t2 = types[1], types[2]
+        b.type1 = t1
+        b.type2 = (t2 ~= nil and t2 ~= t1) and t2 or nil
+        if ability ~= nil then b.ability = Abilities.nameOf(ability) end
+        if abilityName then b.abilityName = mon.abilityName end
+        if stats ~= nil then b.stats = stats end
+      end
+    end
+  end
+  self:_emit("evolve", {
+    slot = fighter.slot, side = fighter.side, text = mon.species,
+    speciesId = mon.speciesId, level = mon.level, mon = int(monIndex, 0) - 1,
+    hp = mon.hp, maxHp = mon.maxHp,
+  })
+  return true
+end
+
 function Battle:_sendEvent(fighter)
   local b = fighter.b
   local mon = b.mon

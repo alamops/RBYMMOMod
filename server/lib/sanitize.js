@@ -1139,9 +1139,11 @@ const BATTLE_EVENT_TYPES = new Set([
 // src/battle_util.c HandleAction_WallyBallThrow), `slot` / `side` naming
 // WALLY's field slot (side a's first seat, the only one that may throw) --
 // Emerald's catching tutorial, which only solo's local referee seats, so no
-// PROTOCOL bump either.
+// PROTOCOL bump either. Protocol 32 adds `evolve`: a party member evolved
+// mid-fight (`text` = display name, `speciesId`, `mon` = party index, `level`,
+// `hp`, `maxHp`) so every client and the referee draw the new form.
 const BATTLE_EVENT_TYPES3 = new Set(['ability', 'weather', 'held', 'form', 'sub', 'ball', 'obey', 'lesson',
-  'palace', 'arena', 'wallyThrow']);
+  'palace', 'arena', 'wallyThrow', 'evolve']);
 
 // Gold's one kind of its own (contract K3 of docs/plans/gen12-referee-fidelity.md),
 // read by a generation 2 reader only. Wire.lua spells this M.BATTLE_EVENTS2.
@@ -3155,6 +3157,69 @@ function cleanBattleMoveset(raw, generation) {
       const maxHp = luaInt(raw.maxHp, 1, HP_MAX);
       if (maxHp === null) return null;
       out.maxHp = maxHp;
+    }
+  }
+  // Gen 3 evolution rides the same live-party update as a level-up
+  // (PROTOCOL 32). The evolved species' sheet identity rides with the moves
+  // because the referee holds no species table. Optional and each
+  // present-and-unreadable refuses the message like a mangled move. Twin of
+  // Wire.battleMoveset.
+  if (gen === 3) {
+    if (raw.species !== undefined && raw.species !== null) {
+      const species = cleanText(raw.species, NAME_MAX);
+      if (!species) return null;
+      out.species = species;
+    }
+    if (raw.speciesId !== undefined && raw.speciesId !== null) {
+      const speciesId = cleanId(raw.speciesId);
+      if (!speciesId) return null;
+      out.speciesId = speciesId;
+    }
+    if (raw.speciesNum !== undefined && raw.speciesNum !== null) {
+      const speciesNum = luaInt(raw.speciesNum, 1, GEN3_SPECIES_MAX);
+      if (speciesNum === null) return null;
+      out.speciesNum = speciesNum;
+    }
+    if (out.speciesId !== undefined) {
+      if (!/^\d+$/.test(out.speciesId)) return null;
+      const n = Number(out.speciesId);
+      if (!Number.isInteger(n) || n < 1 || n > GEN3_SPECIES_MAX) return null;
+      if (out.speciesNum !== undefined && n !== out.speciesNum) return null;
+    }
+    if (raw.types !== undefined && raw.types !== null) {
+      const typeList = luaList(raw.types);
+      if (!typeList) return null;
+      const types = [];
+      for (const entry of typeList) {
+        if (types.length >= 2) return null;
+        const t = luaInt(entry, 0, BATTLE_TYPE_MAX - 1);
+        if (t === null) return null;
+        types.push(t);
+      }
+      if (!types.length) return null;
+      out.types = types;
+    }
+    if (raw.ability !== undefined && raw.ability !== null) {
+      const ability = luaInt(raw.ability, 0, GEN3_ABILITY_MAX);
+      if (ability === null) return null;
+      out.ability = ability;
+    }
+    if (raw.abilityName !== undefined && raw.abilityName !== null) {
+      const abilityName = cleanMoveName(raw.abilityName);
+      if (!abilityName) return null;
+      out.abilityName = abilityName;
+    }
+    if (raw.weight !== undefined && raw.weight !== null) {
+      const weight = luaInt(raw.weight, 0, WEIGHT3_MAX);
+      if (weight === null) return null;
+      out.weight = weight;
+    }
+    if (raw.beatUp !== undefined && raw.beatUp !== null) {
+      if (typeof raw.beatUp !== 'object') return null;
+      const atk = luaInt(raw.beatUp.atk, 1, 255);
+      const def = luaInt(raw.beatUp.def, 1, 255);
+      if (atk === null || def === null) return null;
+      out.beatUp = { atk, def };
     }
   }
   return out;

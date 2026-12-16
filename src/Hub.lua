@@ -2048,6 +2048,14 @@ function M:applyBattleMoveset(record, client, payload)
   local applied
   if self.generation == 3 then applied = applyBattleMoveset3(fighter, payload)
   else applied = learnTo(self.generation, mon, payload.moves) end
+  local evolved = self.generation == 3 and (
+    payload.speciesNum ~= nil or payload.species ~= nil or payload.speciesId ~= nil
+    or payload.types ~= nil or payload.ability ~= nil or payload.abilityName ~= nil
+    or payload.weight ~= nil or payload.beatUp ~= nil)
+  if evolved and type(record.sim.evolve) == "function" then
+    local taken = record.sim:evolve(client.id, payload.mon + 1, payload)
+    applied = taken == true or applied
+  end
   local grew = payload.level ~= nil or payload.stats ~= nil or payload.maxHp ~= nil
   if grew and type(record.sim.levelUp) == "function" then
     local taken = record.sim:levelUp(client.id, payload.mon + 1, payload.level, payload.stats, payload.maxHp)
@@ -3848,7 +3856,7 @@ handlers[Wire.BATTLE_MOVESET] = function(self, client, msg)
   if not record or not record.sim then return end
   local payload = Wire.battleMoveset(msg, self.generation)
   if not payload or payload.battle ~= record.id then return end
-  self:applyBattleMoveset(record, client, payload)
+  if self:applyBattleMoveset(record, client, payload) then self:flushBattle(record) end
 end
 
 handlers[Wire.BATTLE_RECONNECT] = function(self, client, msg)

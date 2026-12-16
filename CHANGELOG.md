@@ -4,7 +4,7 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
-## [1.5.1] - 2026-12-15
+## [1.5.2] - 2026-12-15
 
 ### Fixed
 
@@ -17,7 +17,17 @@ here must match `manifest.version`.
   separate defeat label or inline after a no-intro battle (Emerald's Norman).
   The continuation survives a reload until it starts, rolls the trainer flag
   back with a warning if it cannot run, skips a trainer already beaten, and
-  repairs 1.5.0 saves whose gym badge is missing when that map is entered.
+  repairs earlier saves whose gym badge is missing when that map is entered.
+
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- **Gen 3 evolutions during a battle show for every player.** A mid-fight
+  evolution now rides the referee's `battle_moveset` (Protocol **32**) and
+  emits `evolve`, updating the referee's monster and every partner's party
+  copy, name and sprite for the rest of the fight instead of only on the
+  original trainer's screen.
 
 ## [1.5.0] - 2026-09-30
 

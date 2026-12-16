@@ -21,7 +21,7 @@
 
 const { toNumber, isTable, own } = require('./lua.js');
 
-// BattleSim2's twenty, then Gen 3's eleven (see the Lua twin for the prose).
+// BattleSim2's twenty, then Gen 3's twelve (see the Lua twin for the prose).
 const KINDS = {
   msg: true,
   anim: true,
@@ -54,6 +54,7 @@ const KINDS = {
   palace: true,
   arena: true,
   wallyThrow: true,
+  evolve: true,
 };
 
 // The closed token sets of the two facility kinds (the Lua twin's
@@ -201,6 +202,16 @@ const SHAPES = {
     amount: 'mind / skill / body: the points awarded, 2 / 1 / 0',
   },
   wallyThrow: { slot: "WALLY's field slot", side: 'a' },
+  evolve: {
+    slot: true,
+    side: true,
+    text: 'the evolved display name',
+    speciesId: 'the evolved species id',
+    level: true,
+    mon: 'party index',
+    hp: true,
+    maxHp: true,
+  },
 };
 
 // ------------------------------------------------------------------

@@ -991,6 +991,82 @@ do
   eq(#gen1Asked, 0, "still nothing of Gen 1's was asked for")
 end
 
+-- ------- a Gen 3 mid-battle evolution reaches the referee and the partner
+--
+-- Issue #108: only the OT's client used to draw the evolved form; the
+-- partner (and the referee's own narration) kept the uploaded pre-evo sheet
+-- until the next fight.  The evolution now rides PROTOCOL 32's
+-- battle_moveset, the referee emits `evolve`, and every screen updates its
+-- local party copy and active battler.
+do
+  newGame()
+  local mine = monOf(4, 16, { moves = { 10, 45 }, pp = { 35, 40 }, maxPp = { 35, 40 } })
+  SESSION.party = { mine }
+  local unpack = function(party)
+    return assert(CoopBattle.unpackParty(GAME, assert(CoopBattle.packParty(party, GAME))))
+  end
+  local hostCopy = unpack({
+    monOf(4, 16, { moves = { 10, 45 }, pp = { 35, 40 }, maxPp = { 35, 40 } }) })
+  local partnerParty = unpack({
+    monOf(16, 16, { moves = { 33 }, pp = { 35 }, maxPp = { 35 } }) })
+  local b1, b2, trainer = npcSeats(GAME, 400)
+  local hub = Hub.new({ maxPlayers = 4, generation = 3 })
+  hub.forceBattleSeed = 5
+  local ann, annPeer = join3(hub, "ANN", "firered")
+  local bob, bobPeer = join3(hub, "BOB", "emerald")
+  hub:openCoopBattle("evo1", { ann.id, bob.id }, { mode = "coop_npc", hostId = ann.id })
+  local record = hub.battles["evo1"]
+  local function slotsFor(party)
+    return {
+      { side = "a", owner = ann.id, name = "ANN", party = party },
+      { side = "a", owner = bob.id, name = "BOB", party = partnerParty },
+      { side = "b", name = "DUO", party = b1 },
+      { side = "b", name = "DUO", party = b2 },
+    }
+  end
+  local hostT, guestT = transportFor(hub, ann), transportFor(hub, bob)
+  local host = assert(CoopBattle.new(GAME, { slots = slotsFor(SESSION.party), mine = 1, host = true,
+    mode = "coop_npc", trainer = trainer, transport = hostT,
+    battleId = "evo1", selfId = ann.id }))
+  local guest = assert(CoopBattle.new(GAME, { slots = slotsFor(hostCopy), mine = 2, host = false,
+    mode = "coop_npc", trainer = trainer, transport = guestT,
+    battleId = "evo1", selfId = bob.id }))
+  host:enter()
+  guest:enter()
+  deliver(annPeer, host)
+  deliver(bobPeer, guest)
+  settle(host)
+  settle(guest)
+  check(record and record.sim, "evolution: the Gen 3 hub referees the fight")
+  local oldName = Sheet3.displayName(mine, 4)
+  local newName = Sheet3.displayName({ nickname = "" }, 5)
+  eq(guest.sim:slot(1).battler.name, oldName,
+     "evolution: the partner starts with the unevolved name")
+  eq(guest.sim:slot(1).battler.sprite and guest.sim:slot(1).battler.sprite.tag,
+     "back4", "evolution: ...and its unevolved sprite")
+  -- The OT's local movie applied the species change (the evolution module
+  -- itself is stubbed in this suite, so state the post-apply party mon).
+  mine.species, mine.speciesId = 5, 5
+  FakePokemon.applyStats(mine)
+  host:refreshAfterEvolve(mine)
+  local remote = record.sim.byId[ann.id].mons[1]
+  eq(remote.speciesNum, 5, "evolution: the referee holds the evolved species")
+  eq(remote.speciesId, "5", "evolution: ...its species id")
+  eq(remote.species, newName, "evolution: ...and its evolved display name")
+  deliver(annPeer, host)
+  deliver(bobPeer, guest)
+  settle(host)
+  settle(guest)
+  local seat = guest.sim:slot(1)
+  eq(seat.party[1].species, 5, "evolution: the partner's party copy evolves")
+  eq(seat.battler.mon.species, 5, "evolution: the partner's standing battler evolves")
+  eq(seat.battler.name, newName, "evolution: ...and its name follows")
+  eq(seat.battler.sprite and seat.battler.sprite.tag, "back5",
+     "evolution: ...and its sprite follows")
+  eq(host.sim:slot(1).battler.name, newName,
+     "evolution: the OT's own replay stays settled on the evolved form")
+end
+
 
 -- ------- party against party: four players, two sides, one Gen 3 hub
 
