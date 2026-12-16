@@ -3583,7 +3583,9 @@ function M:onBattleOver(result, game, state, toLearn)
   -- On Gen 3 the referee's `how` / `by` pick the cart's exact done and
   -- B_OUTCOME word (CoopField.escapeWord3) for Stand:finish instead of a loss.
   local outcome = result
+  local noDefeat = false
   if refereed and state.medEndReason == "run" then
+    noDefeat = state.gen3 == true
     outcome = state.gen3
       and CoopField.escapeWord3(state.medEndHow, state.medEndBy, game) or "run"
   end
@@ -3596,6 +3598,14 @@ function M:onBattleOver(result, game, state, toLearn)
   -- both touch the same party. Asked later it would be answering about the
   -- world after the fix rather than the world that needed one.
   local blackout = M.blacksOut(outcome, game)
+  -- A Gen 3 escape is the referee's B_OUTCOME_RAN / B_OUTCOME_MON_FLED /
+  -- B_OUTCOME_*_TELEPORTED, and the cart returns to the field from that
+  -- outcome alone -- even when this player's own party was wiped while the
+  -- partner drove the wild monster off. The old win verdict was skipped by
+  -- both local completion paths (`finishBuriedBattle`'s `outcome ~= "win"` and
+  -- `owedBlackout`'s Gen 3 win guard); the escape word must keep that
+  -- no-defeat result so a wiped partner is not taxed and warped alone.
+  if noDefeat then blackout = false end
   -- A knockout draw is one decision for every client: the referee's sheets
   -- say both sides are down. Leftover HP on this save does not complete the
   -- trainer. A timeout, a disconnect and a forfeit stay draws, and halt

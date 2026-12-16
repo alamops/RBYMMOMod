@@ -1756,6 +1756,48 @@ do
   eq(SESSION.battleOutcome, 10, "Gen 3 Emerald foe teleport: B_OUTCOME_MON_TELEPORTED")
 end
 
+-- A wiped partner must not be singled out when the referee confirms an escape:
+-- the human side is in the winners list with reason `run` because the partner
+-- drove the wild monster off, and both the held-battle finisher and the
+-- joiner's fallback blackout must preserve that no-defeat result.
+do
+  local function wipedEscape(withEngine)
+    newGame()
+    SESSION.party = { monOf(4, 10, { hp = 0 }) }
+    SESSION.money = 1000
+    local results = {}
+    local coop = Coop.new({ isReady = function() return true end, send = function() end },
+      { say = function() return {} end }, nil, nil, nil)
+    coop.party = { count = function() return 2 end }
+    coop.battle = { plan = { kind = "wild", allies = { { id = "ann" }, { id = "bob" } } } }
+    if withEngine then
+      coop.engineBattle = CoopField.stand3({
+        kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
+        done = function(r) results[#results + 1] = r end,
+      })
+    end
+    coop:onBattleOver("win", GAME, {
+      gen3 = true, mode = "coop_wild", mediated = true, medEndReason = "run",
+      medEndHow = "flee", medEndBy = "b",
+    }, nil)
+    CoopField.pump3(0.1)
+    return results
+  end
+  for _, withEngine in ipairs({ true, false }) do
+    local tag = withEngine and "held battle" or "joiner without a held battle"
+    local results = wipedEscape(withEngine)
+    eq(recorded("moneyLoss"), 0, "wiped partner escape (" .. tag .. "): no money is taken")
+    eq(recorded("respawn"), 0, "wiped partner escape (" .. tag .. "): no whiteout")
+    eq(SESSION.money, 1000, "wiped partner escape (" .. tag .. "): wallet untouched")
+    if withEngine then
+      eq(results[1], "mon_fled",
+         "wiped partner escape (held battle): continuation keeps the escape word")
+      eq(SESSION.battleOutcome, 6,
+         "wiped partner escape (held battle): B_OUTCOME_MON_FLED, not LOST")
+    end
+  end
+end
+
 -- The actual message queue for a Gen 3 coop_wild escape: the referee's
 -- "Got away safely!" once, no runner's trainer name, no duplicate generic
 -- line, and no victory fanfare.

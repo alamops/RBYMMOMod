@@ -1951,7 +1951,7 @@ fight.
 
 ## 🚧 Known jank — read this bit
 
-It's `1.5.1` (`experimental: false` — on by default when installed). The full
+It's `1.5.1` (`experimental: false` - on by default when installed). The full
 list lives in `mod.card` under `differences.known`. The ones that'll actually
 bite you:
 
