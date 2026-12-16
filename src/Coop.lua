@@ -3536,13 +3536,16 @@ function M:onBattleOver(result, game, state, toLearn)
   -- more (pokered SwitchAndTeleportEffect / TryRunningFromBattle set
   -- wEscapedFromBattle or wBattleResult 2, never HandlePlayerBlackOut;
   -- pokecrystal's ForceSwitch / TryToRunAwayFromBattle a DRAW; Gen 3's
-  -- B_OUTCOME_RAN / B_OUTCOME_MON_FLED, never B_OUTCOME_LOST), so the rest of
-  -- this ending reads it as the engine's own "run", as src/SoloBattle.lua's
-  -- `engineResult` does for a solo fight.  On Gen 3 the word reaches
-  -- CoopField's Stand:finish, which maps it to the cart's done word and
-  -- B_OUTCOME_RAN instead of a loss.
+  -- B_OUTCOME_RAN / B_OUTCOME_MON_FLED / B_OUTCOME_*_TELEPORTED, never
+  -- B_OUTCOME_LOST), so the rest of this ending reads it as the engine's own
+  -- escape word, as src/SoloBattle.lua's `engineResult` does for a solo fight.
+  -- On Gen 3 the referee's `how` / `by` pick the cart's exact done and
+  -- B_OUTCOME word (CoopField.escapeWord3) for Stand:finish instead of a loss.
   local outcome = result
-  if refereed and state.medEndReason == "run" then outcome = "run" end
+  if refereed and state.medEndReason == "run" then
+    outcome = state.gen3
+      and CoopField.escapeWord3(state.medEndHow, state.medEndBy, game) or "run"
+  end
 
   -- Asked here, first, and once.
   --
@@ -3556,8 +3559,8 @@ function M:onBattleOver(result, game, state, toLearn)
   -- say both sides are down. Leftover HP on this save does not complete the
   -- trainer. A timeout, a disconnect and a forfeit stay draws, and halt
   -- when this party is still standing. Gen 3's rule (BattleSim3's knockout
-  -- draw, read off the outcome's `reason` -- the hub sends no `how`); Red and
-  -- Gold keep deciding a draw's blackout from this save alone.
+  -- draw, read off the outcome's `how` / `reason` -- an older hub sends no
+  -- `how`); Red and Gold keep deciding a draw's blackout from this save alone.
   if outcome == "draw" and state and state.gen3
      and CoopField.knockoutHow3(state.medEndHow, state.medEndReason) then
     blackout = true

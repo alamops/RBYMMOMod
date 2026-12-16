@@ -1472,57 +1472,225 @@ do
   eq(h.guest.result, "loss", "co-op wild RUN: ...on both players' screens")
   eq(h.host.medEndReason, "run", "co-op wild RUN: the screen keeps why it ended")
   eq(h.guest.medEndReason, "run", "co-op wild RUN: ...on the partner's too")
+  eq(h.host.medEndHow, "run", "co-op wild RUN: the referee's how rides the outcome")
+  eq(h.host.medEndBy, "a", "co-op wild RUN: ...with the acting side")
   eq(h.host.escapeSaid, true, "co-op wild RUN: the referee's escape line was read")
   check(h.host.medRan and h.host.medRan.a and h.host.medRan.a.me,
         "co-op wild RUN: the runner's own seat is remembered")
 end
 
--- The Gen 3 stand-in tells the cart the same thing: the fight did not end in
--- a loss, so there is no whiteout and the continuation hears "run".
+-- Gen 3's escape outcome vocabulary: the referee's `how` / `by` select the
+-- cart's exact done word and B_OUTCOME code, and the hub keeps both fields.
 do
+  local wire = Wire.battleOutcome({
+    battle = "b3esc", outcome = "win", reason = "run", how = "flee", by = "b",
+    winners = { "wild" }, losers = { "p1", "p2" },
+  }, 3)
+  check(wire ~= nil, "escape outcome: the hub's run passes the sanitiser")
+  eq(wire and wire.how, "flee", "escape outcome: how survives")
+  eq(wire and wire.by, "b", "escape outcome: by survives")
+  local old = Wire.battleOutcome({
+    battle = "b3esc", outcome = "win", reason = "run", how = "flee", by = "b",
+  }, 2)
+  eq(old and old.how, nil, "escape outcome: a Gen 2 reader ignores Gen 3 how")
+  eq(old and old.by, nil, "escape outcome: ...and by")
+  local bad = Wire.battleOutcome({
+    battle = "b3esc", outcome = "win", reason = "run", how = "bogus", by = "z",
+  }, 3)
+  check(bad ~= nil, "escape outcome: a bad how is dropped, not fatal")
+  eq(bad and bad.how, nil, "escape outcome: ...the unknown token is gone")
+  eq(bad and bad.by, nil, "escape outcome: ...and so is a bad side")
+
   newGame()
   SESSION.party = { monOf(4, 10) }
-  SESSION.money = 1000
-  local results = {}
-  local stand = CoopField.stand3({
-    kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
-    done = function(r) results[#results + 1] = r end,
-  })
-  local handled, ritual = Coop.finishBuriedBattle(stand, GAME, "run", false)
-  eq(handled, true, "Gen 3 RUN: the stand-in is finished")
-  eq(ritual, false, "Gen 3 RUN: ...without the whiteout ritual")
-  CoopField.pump3(0.1)
-  eq(results[1], "run", "Gen 3 RUN: the continuation hears run, not lose")
-  eq(SESSION.battleOutcome, 4, "Gen 3 RUN: B_OUTCOME_RAN, not B_OUTCOME_LOST")
-  eq(recorded("moneyLoss"), 0, "Gen 3 RUN: no money is taken")
-  eq(recorded("respawn"), 0, "Gen 3 RUN: nobody is sent to a POKeMON CENTER")
-  eq(SESSION.money, 1000, "Gen 3 RUN: the wallet is untouched")
+  eq(CoopField.escapeWord3("run", "a", GAME), "run", "escape word: the player's RUN")
+  eq(CoopField.escapeWord3(nil, nil, GAME), "run", "escape word: older hub falls back to run")
+  eq(CoopField.escapeWord3("flee", "b", GAME), "mon_fled", "escape word: a wild seat's flight")
+  eq(CoopField.escapeWord3("teleport", "a", GAME), "teleport_player",
+     "escape word: FireRed/LG TELEPORT")
+  eq(CoopField.escapeWord3("roar", "b", GAME), "teleport_player",
+     "escape word: FireRed/LG ROAR still words by the player")
+  newGame({ version = "emerald" })
+  eq(CoopField.escapeWord3("roar", "a", GAME), "teleport_player",
+     "escape word: Emerald's own roar")
+  eq(CoopField.escapeWord3("teleport", "b", GAME), "mon_teleported",
+     "escape word: Emerald's foe-side TELEPORT")
+  eq(CoopField.escapeWord3("roar", "b", GAME), "mon_teleported",
+     "escape word: Emerald's foe-side ROAR")
+
+  local codes = { run = 4, mon_fled = 6, teleport_player = 5, mon_teleported = 10 }
+  for word, code in pairs(codes) do
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    local results = {}
+    local stand = CoopField.stand3({
+      kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
+      done = function(r) results[#results + 1] = r end,
+    })
+    local handled, ritual = Coop.finishBuriedBattle(stand, GAME, word, false)
+    eq(handled, true, "Gen 3 escape word (" .. word .. "): the stand-in is finished")
+    eq(ritual, false, "Gen 3 escape word (" .. word .. "): ...without a whiteout")
+    CoopField.pump3(0.1)
+    eq(results[1], word, "Gen 3 escape word (" .. word .. "): the continuation hears it")
+    eq(SESSION.battleOutcome, code, "Gen 3 escape word (" .. word .. "): the cart's code")
+    eq(recorded("moneyLoss"), 0, "Gen 3 escape word (" .. word .. "): no money is taken")
+    eq(recorded("respawn"), 0, "Gen 3 escape word (" .. word .. "): nobody blacks out")
+    eq(SESSION.money, 1000, "Gen 3 escape word (" .. word .. "): the wallet is untouched")
+  end
 end
 
 -- The ending Coop runs after the co-op screen pops: a Gen 3 refereed wild
--- escape must not black either player out.
+-- escape must not black either player out, and must hand the stand-in the
+-- cart's escape word, not a loss.  A win with reason `run` (Poké Doll / wild
+-- monster sent off) is still an escape.
 do
-  newGame()
-  SESSION.money = 1000
-  local results = {}
-  local stand = CoopField.stand3({
-    kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
-    done = function(r) results[#results + 1] = r end,
-  })
-  local coop = Coop.new({ isReady = function() return true end, send = function() end },
-    { say = function() return {} end }, nil, nil, nil)
-  coop.party = { count = function() return 2 end }
-  coop.battle = { plan = { kind = "wild", allies = { { id = "ann" }, { id = "bob" } } } }
-  coop.engineBattle = stand
-  coop:onBattleOver("loss", GAME, {
-    gen3 = true, mode = "coop_wild", mediated = true, medEndReason = "run",
-  }, nil)
-  CoopField.pump3(0.1)
+  local function runEnding(result, how, by, version)
+    newGame(version and { version = version } or nil)
+    SESSION.party = { monOf(4, 10) }
+    SESSION.money = 1000
+    local results = {}
+    local stand = CoopField.stand3({
+      kind = "wild", party = { monOf(16, 5) }, game = GAME, mapId = "FR_ROUTE_1",
+      done = function(r) results[#results + 1] = r end,
+    })
+    local coop = Coop.new({ isReady = function() return true end, send = function() end },
+      { say = function() return {} end }, nil, nil, nil)
+    coop.party = { count = function() return 2 end }
+    coop.battle = { plan = { kind = "wild", allies = { { id = "ann" }, { id = "bob" } } } }
+    coop.engineBattle = stand
+    coop:onBattleOver(result, GAME, {
+      gen3 = true, mode = "coop_wild", mediated = true, medEndReason = "run",
+      medEndHow = how, medEndBy = by,
+    }, nil)
+    CoopField.pump3(0.1)
+    return results, coop
+  end
+  local results, _ = runEnding("loss", "run", "a")
   eq(recorded("moneyLoss"), 0, "Gen 3 co-op RUN ending: no money is taken")
   eq(recorded("respawn"), 0, "Gen 3 co-op RUN ending: nobody blacks out")
   eq(SESSION.money, 1000, "Gen 3 co-op RUN ending: the wallet is untouched")
   eq(results[1], "run", "Gen 3 co-op RUN ending: the continuation hears run")
   eq(SESSION.battleOutcome, 4, "Gen 3 co-op RUN ending: B_OUTCOME_RAN")
+
+  local winResults = runEnding("win", "run", "a")
+  eq(winResults[1], "run", "Gen 3 escape on a win-shaped outcome: still run")
+  eq(SESSION.battleOutcome, 4, "Gen 3 escape on a win-shaped outcome: B_OUTCOME_RAN")
+  eq(recorded("moneyLoss"), 0, "Gen 3 win-shaped escape: no money is taken")
+  eq(recorded("respawn"), 0, "Gen 3 win-shaped escape: nobody blacks out")
+
+  local fleeResults = runEnding("win", "flee", "b")
+  eq(fleeResults[1], "mon_fled", "Gen 3 wild flee: continuation hears mon_fled")
+  eq(SESSION.battleOutcome, 6, "Gen 3 wild flee: B_OUTCOME_MON_FLED")
+  eq(recorded("moneyLoss"), 0, "Gen 3 wild flee: no money is taken")
+  eq(recorded("respawn"), 0, "Gen 3 wild flee: nobody blacks out")
+
+  local roarResults = runEnding("win", "roar", "a", "emerald")
+  eq(roarResults[1], "teleport_player", "Gen 3 Emerald roar by us: teleport_player")
+  eq(SESSION.battleOutcome, 5, "Gen 3 Emerald roar by us: B_OUTCOME_PLAYER_TELEPORTED")
+  local wildRoarResults = runEnding("loss", "teleport", "b", "emerald")
+  eq(wildRoarResults[1], "mon_teleported", "Gen 3 Emerald foe teleport: mon_teleported")
+  eq(SESSION.battleOutcome, 10, "Gen 3 Emerald foe teleport: B_OUTCOME_MON_TELEPORTED")
+end
+
+-- The actual message queue for a Gen 3 coop_wild escape: the referee's
+-- "Got away safely!" once, no runner's trainer name, no duplicate generic
+-- line, and no victory fanfare.
+do
+  newGame()
+  SESSION.party = { monOf(4, 20) }
+  local screen = assert(CoopBattle.new(GAME, {
+    slots = {
+      { side = "a", owner = "ann", name = "ANN", party = SESSION.party },
+      { side = "a", owner = "bob", name = "BOB", party = { monOf(16, 20) } },
+      { side = "b", name = "PIDGEY", party = { monOf(16, 5) } },
+    },
+    mine = 1, host = true, mode = "coop_wild", selfId = "ann", battleId = "cw-msg",
+  }))
+  screen:onBattleReady({ battle = "cw-msg", mode = "coop_wild",
+    sides = { a = { "ann", "bob" }, b = { "npc" } } })
+  local function feed(msg)
+    for _, row in ipairs(screen:medRows(msg)) do
+      screen.medPending[#screen.medPending + 1] = row
+    end
+  end
+  feed({ battle = "cw-msg", t = "run", slot = 0, side = "a", text = "SOMEONE" })
+  feed({ battle = "cw-msg", t = "msg", text = "Got away safely!" })
+  screen:onBattleOutcome({ battle = "cw-msg", outcome = "win", winners = { "npc" },
+    losers = { "ann", "bob" }, reason = "run", how = "run", by = "a" })
+  local said, acts = {}, 0
+  for _, row in ipairs(screen.messages or {}) do
+    if type(row) == "table" then
+      if type(row.text) == "string" then said[#said + 1] = row.text end
+      if type(row.act) == "function" then acts = acts + 1 end
+    elseif type(row) == "string" then
+      said[#said + 1] = row
+    end
+  end
+  eq(#said, 1, "co-op wild escape queue: one line")
+  eq(said[1], "Got away safely!", "co-op wild escape queue: the referee's line")
+  check(not said[1]:find("SOMEONE", 1, true), "co-op wild escape queue: no trainer name")
+  check(not said[1]:find("Someone ran away!", 1, true),
+        "co-op wild escape queue: no duplicate generic line")
+  eq(acts, 0, "co-op wild escape queue: no victory fanfare")
+end
+
+-- Gen 3 coop_pvp run narration: link-run lines per viewer, and the winner
+-- keeps the fanfare (MediatedBattle:finish does not suppress it on Gen 3).
+do
+  local function pvpRunScreen(mine, selfId)
+    newGame()
+    local slots = {
+      { side = "a", owner = "ann", name = "ANN", party = { monOf(4, 20) } },
+      { side = "a", owner = "bob", name = "BOB", party = { monOf(16, 20) } },
+      { side = "b", owner = "cal", name = "CAL", party = { monOf(29, 20) } },
+      { side = "b", owner = "dee", name = "DEE", party = { monOf(151, 20) } },
+    }
+    local screen = assert(CoopBattle.new(GAME, {
+      slots = slots, mine = mine, host = mine == 1, mode = "coop_pvp",
+      selfId = selfId, battleId = "pv-run",
+    }))
+    screen:onBattleReady({ battle = "pv-run", mode = "coop_pvp",
+      sides = { a = { "ann", "bob" }, b = { "cal", "dee" } } })
+    screen:medRows({ battle = "pv-run", t = "run", slot = 0, side = "a", text = "SOMEONE" })
+    return screen
+  end
+  local function saidAndActs(screen)
+    local said, acts = {}, 0
+    for _, row in ipairs(screen.messages or {}) do
+      if type(row) == "table" then
+        if type(row.text) == "string" then said[#said + 1] = row.text end
+        if type(row.act) == "function" then acts = acts + 1 end
+      elseif type(row) == "string" then
+        said[#said + 1] = row
+      end
+    end
+    return said, acts
+  end
+  local runner = pvpRunScreen(1, "ann")
+  runner:onBattleOutcome({ battle = "pv-run", winners = { "cal", "dee" },
+    losers = { "ann", "bob" }, reason = "run", how = "run", by = "a" })
+  local runnerSaid = saidAndActs(runner)
+  check(runnerSaid[1] == "Got away safely!", "Gen 3 pvp run (runner): Got away safely!")
+  local function hasLine(lines, text)
+    for _, line in ipairs(lines) do if line == text then return true end end
+    return false
+  end
+  local partner = pvpRunScreen(2, "bob")
+  partner:onBattleOutcome({ battle = "pv-run", winners = { "cal", "dee" },
+    losers = { "ann", "bob" }, reason = "run", how = "run", by = "a" })
+  local partnerSaid = saidAndActs(partner)
+  check(hasLine(partnerSaid, "CHARMANDER\nran!"),
+        "Gen 3 pvp run (partner): the runner's line without Enemy")
+  local foe = pvpRunScreen(3, "cal")
+  foe:onBattleOutcome({ battle = "pv-run", winners = { "ann", "bob" },
+    losers = { "cal", "dee" }, reason = "run", how = "run", by = "a" })
+  local foeSaid, foeActs = saidAndActs(foe)
+  check(hasLine(foeSaid, "Enemy CHARMANDER\nran!"),
+        "Gen 3 pvp run (foe): the enemy's run line")
+  check(not hasLine(foeSaid, "Someone ran away!"),
+        "Gen 3 pvp run (foe): no generic line")
+  eq(foeActs, 1, "Gen 3 pvp run (foe): the winner keeps the victory fanfare")
 end
 
 
@@ -2312,6 +2480,25 @@ do
 end
 
 do
+  -- An escaped trainer is still an unfinished fight: Gen 3's trainerbattle
+  -- continuation treats anything but "lose" as a win, so the script must be
+  -- halted rather than handed "run".
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  SESSION.money = 1000
+  local stand, results = trainerStand(326)
+  FakeVm.running = true
+  local handled, ritual = Coop.finishBuriedBattle(stand, GAME, "run", false)
+  eq(handled and ritual, false, "escaped trainer: handled without the whiteout ritual")
+  CoopField.pump3(0.1)
+  eq(#results, 0, "escaped trainer: the opcode is not told a win-like word")
+  eq(FakeVm.halted, 1, "escaped trainer: the waiting trainer script is halted")
+  eq(recorded("moneyLoss"), 0, "escaped trainer: no money is taken")
+  eq(recorded("respawn"), 0, "escaped trainer: nobody blacks out")
+  eq(SESSION.battleOutcome, 4, "escaped trainer: the save still records B_OUTCOME_RAN")
+end
+
+do
   -- A standing timeout draw halts the trainer script and pays nothing.
   newGame()
   SESSION.party = { monOf(4, 10) }
@@ -2376,16 +2563,16 @@ do
   -- The same knockout, decided once: leftover HP on this client whites out
   -- with everybody else, and does not set the flag.  The outcome as the hub
   -- sends it, through the real sanitiser (Wire.battleOutcome): `reason` "ko"
-  -- survives and `how` does not -- a hub's outcome never carries it, even
-  -- from a hub that tried -- and the screen files the two the way
-  -- CoopBattle:onBattleOutcome does (medEndReason / medEndHow).
+  -- and `how` / `by` survive, and the screen files them the way
+  -- CoopBattle:onBattleOutcome does (medEndReason / medEndHow / medEndBy).
   local wire = Wire.battleOutcome({
-    battle = "b3ko", outcome = "draw", reason = "ko", how = "ko",
+    battle = "b3ko", outcome = "draw", reason = "ko", how = "ko", by = "b",
     losers = { "p1", "p2" },
   }, 3)
   check(wire ~= nil, "the hub's knockout draw passes the sanitiser")
   eq(wire and wire.reason, "ko", "...with its reason")
-  eq(wire and wire.how, nil, "...and no how")
+  eq(wire and wire.how, "ko", "...and its how")
+  eq(wire and wire.by, "b", "...and its by")
   newGame()
   SESSION.party = { monOf(4, 10) }
   SESSION.money = 1000
@@ -2395,7 +2582,8 @@ do
   wiped.battle = { plan = { kind = "npc", npcId = "g3t327" } }
   wiped:onBattleOver("draw", GAME, {
     gen3 = true, mode = "coop_npc",
-    medEndHow = wire and wire.how, medEndReason = wire and wire.reason,
+    medEndHow = wire and wire.how, medEndBy = wire and wire.by,
+    medEndReason = wire and wire.reason,
     trainer = { trainerId = 327 },
   })
   CoopField.pump3(0.1)

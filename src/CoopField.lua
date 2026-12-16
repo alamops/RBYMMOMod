@@ -490,15 +490,47 @@ function M.isEgg3(mon)
 end
 
 -- The referee's how, when this draw is a knockout. "ko" and an Arena
--- "judge" count, and so does a knockout that arrived with no how -- which is
--- every co-op one: a hub's outcome carries `reason` and never `how`
--- (Wire.battleOutcome / the hub's Relay.settleMediated name their fields), so
--- `reason == "ko"` is how co-op tells a knockout draw.  A timeout, a
--- disconnect and a forfeit do not.
+-- "judge" count, and so does a knockout that arrived with no how -- an older
+-- hub's outcome carries `reason` and not `how`, so `reason == "ko"` is the
+-- fallback for telling a knockout draw from a timeout or forfeit.  A timeout,
+-- a disconnect and a forfeit do not.
 function M.knockoutHow3(how, reason)
   if how == "ko" or how == "judge" then return how end
   if how == nil and reason == "ko" then return "ko" end
   return nil
+end
+
+-- The cart's outcome word for a Gen 3 fight that ended on reason `run`
+-- (SoloBattle.gen3Words, contract C5): the player's RUN / Smoke Ball / Run
+-- Away / Poke Doll / link concession is "run" (B_OUTCOME_RAN); a wild seat's
+-- own flight is "mon_fled" (B_OUTCOME_MON_FLED); TELEPORT and ROAR / WHIRLWIND
+-- are "teleport_player" (B_OUTCOME_PLAYER_TELEPORTED), except where the cart
+-- words them by the acting side (Emerald's teleportOutcome = "side",
+-- pokeemerald battle_script_commands.c:6487): a foe-side action is
+-- "mon_teleported" (B_OUTCOME_MON_TELEPORTED). An outcome with no `how` (an
+-- older hub) falls back to the player's run.
+function M.escapeWord3(how, by, game)
+  if how == "flee" then return "mon_fled" end
+  if how == "teleport" or how == "roar" then
+    local Profile = g3("src.core.game3.battle.profile")
+    local session = Gen3.session()
+      or (type(game) == "table" and type(game.session) == "table" and game.session) or nil
+    local bp = Profile and try3(Profile.get, session) or nil
+    local rule = type(bp) == "table" and type(bp.rules) == "table"
+      and bp.rules.teleportOutcome or nil
+    local bySide
+    if rule ~= nil then
+      bySide = rule == "side"
+    else
+      local family = (type(bp) == "table" and bp.family) or Gen3.family()
+      bySide = family == "rse"
+    end
+    return (bySide and by == "b") and "mon_teleported" or "teleport_player"
+  end
+  if how == "forfeit" then return "forfeited" end
+  if how == "balls" then return "no_safari_balls" end
+  if how == "catch" then return "caught" end
+  return "run"
 end
 
 -- A draw is a win only when the caller has already decided, once for the
@@ -2024,13 +2056,19 @@ local function lostResult(outcome)
 end
 
 -- A fight the player left rather than lost: the cart's own escape words
--- (B_OUTCOME_RAN / MON_FLED / PLAYER_TELEPORTED / MON_TELEPORTED).  They end
--- the fight and return to the field with no whiteout, no money lost, and the
--- engine's own continuation given that word, not "lose".
-local function escapedResult(outcome)
-  return outcome == "run" or outcome == "ran" or outcome == "mon_fled"
-    or outcome == "fled" or outcome == "teleport_player"
-    or outcome == "player_teleported" or outcome == "mon_teleported"
+-- (B_OUTCOME_RAN / MON_FLED / PLAYER_TELEPORTED / MON_TELEPORTED), with the
+-- legacy aliases folded onto the canonical word the engine's `done` and
+-- outcome_to_code expect.  They end the fight and return to the field with no
+-- whiteout, no money lost, and the engine's own continuation given that word,
+-- not "lose".
+local ESCAPED_WORDS = {
+  run = "run", ran = "run", fled_player = "run",
+  mon_fled = "mon_fled", fled = "mon_fled",
+  teleport_player = "teleport_player", player_teleported = "teleport_player",
+  mon_teleported = "mon_teleported",
+}
+local function escapedWord(outcome)
+  return ESCAPED_WORDS[outcome]
 end
 
 -- The trainer's script, halted where it waits: the cart's own ending for a
@@ -2055,7 +2093,8 @@ end
 
 -- The ritual.  `outcome` is what Coop.finishBuriedBattle / SoloBattle hand
 -- over: "win", "lose" (a whiteout is owed and the engine takes it), "loss",
--- "draw".
+-- "draw", and the Gen 3 escape words ("run", "mon_fled", "teleport_player",
+-- "mon_teleported").
 function Stand:finish(outcome)
   if self.finished then return false end
   self.finished = true
@@ -2071,11 +2110,11 @@ function Stand:finish(outcome)
   local session = Gen3.session() or (type(self.game) == "table" and self.game.session) or nil
   local lost = lostResult(outcome)
   local won = outcome == "win"
-  local escaped = escapedResult(outcome)
-  local engineResult = won and "win" or (escaped and outcome or "lose")
+  local escaped = escapedWord(outcome)
+  local engineResult = won and "win" or (escaped or "lose")
   local Natives = g3("src.core.game3.scripting.natives")
   if session and Natives and type(Natives.outcome_to_code) == "function" then
-    local word = lost and "lose" or (won and "win" or (escaped and outcome or "draw"))
+    local word = lost and "lose" or (won and "win" or (escaped or "draw"))
     local code = try3(Natives.outcome_to_code, word)
     if code then session.battleOutcome = code end
   end
@@ -2118,10 +2157,12 @@ function Stand:finish(outcome)
     if not M.whiteout3(self.game, carryOn) then carryOn() end
     return true
   end
-  if not won and not escaped and self.kind == "trainer" then
+  if not won and self.kind == "trainer" then
     -- Unfinished: the clock, a disconnect, a forfeit, or a knockout the
     -- referee already settled. Stop the script instead of running a
-    -- beaten-trainer branch.
+    -- beaten-trainer branch. An escaped trainer word would also land here:
+    -- Gen 3's trainerbattle continuation treats anything but "lose" as a win,
+    -- and the co-op trainer menu refuses RUN anyway.
     haltScript3()
     M.defer3(backToField, "the field after an unfinished battle")
     return true

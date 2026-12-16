@@ -4166,6 +4166,8 @@ class Relay {
       payload.losers = outcome.losers;
     }
     if (outcome.reason) payload.reason = outcome.reason;
+    if (outcome.how) payload.how = outcome.how;
+    if (outcome.by) payload.by = outcome.by;
     if (outcome.caught) payload.caught = outcome.caught;
     if (outcome.catcher) payload.catcher = outcome.catcher;
     /*

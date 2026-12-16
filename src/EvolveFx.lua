@@ -623,7 +623,10 @@ function M.offerEvolutions(game, leveledUp, result, evoResolved, opts)
   end
 
   if isGen3(game) then
-    if result == "loss" or result == "lose" or result == "draw" then
+    -- The cart evolves only after a won fight (pokefirered/src/battle_main.c
+    -- FreeResetData_ReturnToOvOrDoEvolutions); a loss, draw, escape or other
+    -- non-win ending offers nothing.
+    if result ~= "win" then
       settle()
       return false
     end

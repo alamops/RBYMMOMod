@@ -1203,6 +1203,14 @@ const BATTLE_REASONS = new Set([
   'timeout', 'disconnect', 'run', 'ko', 'agree', 'forfeit', 'catch',
 ]);
 
+// Gen 3's outcome vocabulary for how the fight ended (BattleSim3 M.HOW). A
+// closed set: an unknown token is dropped rather than refused, because `how`
+// only refines the outcome word and refusing the whole outcome would strand a
+// finished fight on a screen with no way out. Twin of Wire.lua BATTLE_HOW3.
+const BATTLE_HOW3 = new Set([
+  'ko', 'run', 'flee', 'teleport', 'roar', 'catch', 'forfeit', 'balls', 'judge',
+]);
+
 // The shapes a mediated fight comes in: two players with one monster each, a
 // pair against a trainer somebody walked into, two pairs against each other,
 // one player against a wild NPC seat, or two humans against one wild NPC seat
@@ -3060,6 +3068,15 @@ function cleanBattleOutcome(raw, generation) {
     const reason = cleanBattleReason(raw.reason);
     if (!reason) return null;
     result.reason = reason;
+  }
+  // Optional Gen 3 outcome detail: how the fight ended and which side's action
+  // ended it (BattleSim3 _finish). Older readers ignore both; an older hub
+  // omits them and the client falls back to `reason`. Present-and-unreadable is
+  // dropped, not fatal (like payDay), so a future token cannot strand a fight.
+  // Twin of Wire.battleOutcome.
+  if (!older) {
+    if (typeof raw.how === 'string' && BATTLE_HOW3.has(raw.how)) result.how = raw.how;
+    if (raw.by === 'a' || raw.by === 'b') result.by = raw.by;
   }
   if (raw.caught !== undefined && raw.caught !== null) {
     const caught = cleanBattleMon(raw.caught);
