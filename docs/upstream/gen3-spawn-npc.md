@@ -332,12 +332,17 @@ such moment: battles are module-driven (`battle_bridge.lua` →
     result is delivered — the old fight is never started in the new file;
   - a co-op partner who joined without a local `trainerbattle` VM has no
     `opts.done` to answer. `Coop.syntheticFinish3` sets the trainer flag and
-    pays the prize; for a CONTINUE_SCRIPT row (`trainerbattle_single` with a
-    defeat label: gym leaders, rivals) it also reads the object's row from
-    `Space.bundle.scripts` and starts its `eventScript` through
-    `Space.startScript` once the field is free, so the partner's own cart runs
-    the badge, story flags and TM branch (without it, talking to the leader ran
-    only the fall-through TM branch, leaving the badge unset). A proposed
+    pays the prize; walking the object script's reachable labels
+    (`Space.bundle.scripts` through goto/switch/call targets) finds the fight's
+    CONTINUE_SCRIPT `eventScript` (gym leaders, rivals) or the inline rows after
+    a no-intro/early-rival row (Emerald Norman), then starts that continuation
+    through `Space.startScript` once the field is free, so the partner's own
+    cart runs the badge, story flags and TM branch (without it, talking to the
+    leader ran only the fall-through TM branch, leaving the badge unset). The
+    continuation is recorded as pending until it starts; a failed or stale
+    start rolls the trainer flag back and warns, and a saved pending record is
+    retried after reload. Existing 1.5.0 saves whose trainer flag is set but
+    whose gym badge is missing are repaired on entering that map. A proposed
     `battle.intercept` finish should carry the same continuation for a taker
     that never entered the VM;
   - nothing in production takes the wrap off: the loader has no unload

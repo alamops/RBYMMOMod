@@ -12,9 +12,12 @@ here must match `manifest.version`.
   leader battle without walking into the leader received only the trainer flag
   and prize money; talking to the leader afterward gave the TM without the
   badge or story flags, which could block progression. The partner's cart now
-  runs the leader's beaten script -- badge, story flags, NPC visibility and
-  TM -- once the fight's prompts are clear, and skips it if that trainer was
-  already beaten.
+  runs the leader's victory continuation -- badge, story flags, NPC visibility
+  and TM -- once the fight's prompts are clear, whether the fight script is a
+  separate defeat label or inline after a no-intro battle (Emerald's Norman).
+  The continuation survives a reload until it starts, rolls the trainer flag
+  back with a warning if it cannot run, skips a trainer already beaten, and
+  repairs 1.5.0 saves whose gym badge is missing when that map is entered.
 
 ## [1.5.0] - 2026-09-30
 

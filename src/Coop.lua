@@ -3074,16 +3074,34 @@ function M:syntheticFinish3(game, npcId, coopState)
   local store = Space and ((type(Space.getStore) == "function" and Space.getStore())
     or Space.store) or nil
   local flagId
-  local alreadyBeaten = false
-  if Flags and store and type(Flags.trainerFlagId) == "function" then
+  local flagKnown, alreadyBeaten = false, false
+  if Flags and store and type(Flags.trainerFlagId) == "function"
+     and type(Flags.getFlag) == "function" then
     flagId = Flags.trainerFlagId(tid)
-    if type(Flags.getFlag) == "function" then
-      local okGet, was = pcall(Flags.getFlag, store, nil, flagId)
-      alreadyBeaten = okGet and was == true
+    local okGet, was = pcall(Flags.getFlag, store, nil, flagId)
+    if okGet then
+      alreadyBeaten = was == true
+      flagKnown = true
     end
   end
+  if not flagKnown then
+    -- Fail closed: if the defeat flag cannot be read we cannot tell a first
+    -- win from a repeat, and guessing "not beaten" would run a TM script twice.
+    mod.log:warn("co-op win could not read trainer %s's defeat flag; the finish "
+      .. "was skipped so nothing is marked or granted twice -- reload if the "
+      .. "game is misbehaving", tostring(tid))
+    return false
+  end
+  local victory = not alreadyBeaten and CoopField.trainerBeatenScript3(tid) or nil
+  if victory then
+    CoopField.writePendingVictory3({
+      tid = tid, flagId = flagId, mapId = victory.mapId, npcId = npcId,
+    })
+  end
+  local flagSet = false
   if flagId and type(Flags.setFlag) == "function" then
     local ok, err = pcall(Flags.setFlag, store, nil, flagId, true)
+    flagSet = ok
     if not ok then
       mod.log:warn("co-op win could not mark trainer %s beaten (%s); reload "
         .. "near the trainer if they challenge you again", tostring(tid),
@@ -3098,32 +3116,20 @@ function M:syntheticFinish3(game, npcId, coopState)
   M.offerEvolutions(game, coopState and coopState.leveledUp or nil, "win",
     coopState and coopState.evoResolved or nil)
   -- Gen 3: the trainer flag is only half of a win.  A gym leader's (or other
-  -- story trainer's) script branches on a beaten script -- trainerbattle_single's
-  -- CONTINUE_SCRIPT `eventScript`, which sets the badge and story flags and
-  -- hands over the TM.  A walk-in ran it through its own trainerbattle opcode;
-  -- a joiner who never held one got only the flag, so talking to the leader
-  -- later fell past the battle to the TM branch with no badge (and no story
-  -- flags, leaving them unable to leave Pewter).  Run the same beaten script
-  -- on this player's cart once the field is free again, unless this save had
-  -- already beaten the trainer.
-  if not alreadyBeaten then
-    local beaten = CoopField.trainerBeatenScript3(tid)
-    if beaten then
+  -- story trainer's) script runs a continuation -- a CONTINUE_SCRIPT
+  -- `eventScript` (most leaders) or the rows after an inline no-intro battle
+  -- (Emerald Norman, the early rival) -- which sets the badges, story flags
+  -- and TM.  A walk-in ran it through its own trainerbattle opcode; a joiner
+  -- who never held one got only the flag.  Run the same continuation on this
+  -- cart once the field is free, with the pending record surviving a reload
+  -- and the trainer flag rolled back if the script cannot start.
+  if victory then
+    if flagSet then
       CoopField.defer3(function()
-        local Current = Gen3.engine("src.core.game3.scripting.space")
-        local now = CoopField.trainerBeatenScript3(tid)
-        if not (now and Current and type(Current.startScript) == "function") then return end
-        local ok, started = pcall(Current.startScript, now.script, now.localId)
-        if not ok then
-          mod.log:warn("co-op win could not run the beaten script for trainer %s "
-            .. "(%s); reload near the trainer if its badge or story flags are "
-            .. "missing", tostring(tid), tostring(started))
-        elseif started == false then
-          mod.log:warn("co-op win could not start the beaten script for trainer %s; "
-            .. "reload near the trainer if its badge or story flags are missing",
-            tostring(tid))
-        end
+        CoopField.runVictory3(victory, flagId)
       end, "the beaten trainer's script", { strict = true })
+    else
+      CoopField.clearPendingVictory3()
     end
   end
   return true
