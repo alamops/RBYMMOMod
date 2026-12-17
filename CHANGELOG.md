@@ -15,9 +15,9 @@ here must match `manifest.version`.
   it again. The replay now skips any item grant whose receipt flag is already
   set, on every gym and every cart.
 - **A waiting Gen 3 post-battle step no longer holds the queue forever.** A
-  whiteout warp or victory script that waits for the field to be free lets the
-  steps behind it run, and after five minutes on the field runs anyway (a
-  victory that still finds a script running is rolled back with a warning).
+  whiteout warp or victory script that waits for the field to be free now lets
+  the steps behind it run instead of blocking them; it still never runs over a
+  script or prompt that is in progress.
 
 ## [1.5.2] - 2026-12-16
 

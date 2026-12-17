@@ -2203,12 +2203,6 @@ local deferred3 = {}
 -- cart menus to be clear, and does not hold the steps queued behind it while
 -- it waits (M.pump3).
 M.DEFER3_WAIT = 60
--- The strict step's own bound: long enough that no script the player is
--- reading is cut off, but finite, so a field that never frees cannot hold a
--- whiteout or a victory forever.  A victory that reaches it over a busy VM is
--- refused by startBeatenScript3 and rolled back with a warning (runVictory3);
--- a whiteout warps.
-M.DEFER3_STRICT_WAIT = 300
 
 -- The cart is talking: its message box or a YES / NO is open.  Read off the
 -- engine's own modules, the way Gen3Ui.occupied reads them.
@@ -2280,16 +2274,13 @@ function M.pump3(dt)
     -- order behind it; a strict one still waiting lets the steps behind it
     -- through, because one of them can be what the busy VM is waiting on (a
     -- later stand-in's own continuation answering its trainerbattle) and
-    -- holding it would wait forever on itself.
+    -- holding it would wait forever on itself.  A strict step itself never
+    -- runs over an occupied field: forced, a whiteout warp could halt a
+    -- victory script partway (its pending record already cleared) and a
+    -- victory could start over an open prompt.
     for i, e in ipairs(deferred3) do
       e.clock = e.clock + (tonumber(dt) or 0)
-      local bound = e.strict and M.DEFER3_STRICT_WAIT or M.DEFER3_WAIT
-      if M.free3(e.strict) or e.clock >= bound then
-        if e.strict and not M.free3(true) then
-          mod.log:warn("%s waited %d seconds for the field to be free and ran "
-            .. "anyway; if the world seems stuck, reload from your last save",
-            tostring(e.what), math.floor(e.clock))
-        end
+      if M.free3(e.strict) or (not e.strict and e.clock >= M.DEFER3_WAIT) then
         table.remove(deferred3, i)
         local ok, err = pcall(e.fn)
         if not ok then

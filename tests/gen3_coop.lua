@@ -3188,9 +3188,8 @@ do
   eq(SAVED[pendingKey], nil, "gym finish (prompt): pending clears after the start")
 
   -- A strict step that is still waiting does not hold the steps behind it:
-  -- one of them can be what the busy VM waits on.  And it is not held
-  -- forever: past its own bound it runs (and a victory over a busy VM is
-  -- refused and rolled back rather than started).
+  -- one of them can be what the busy VM waits on.  It never runs over a
+  -- busy field itself, however long it waits.
   coop = gymWorld()
   local behind = 0
   FakeVm.running = true
@@ -3199,8 +3198,11 @@ do
   CoopField.pump3(0.1)
   eq(behind, 1, "strict wait: a free step behind a waiting strict one runs")
   eq(CoopField.pending3(), 1, "strict wait: the strict step stays queued")
-  CoopField.pump3(CoopField.DEFER3_STRICT_WAIT + 1)
-  eq(CoopField.pending3(), 0, "strict wait: past its own bound it runs anyway")
+  CoopField.pump3(CoopField.DEFER3_WAIT * 10)
+  eq(CoopField.pending3(), 1, "strict wait: it is never forced over a busy VM")
+  FakeVm.running = false
+  CoopField.pump3(0.1)
+  eq(CoopField.pending3(), 0, "strict wait: it runs once the field is free")
   FakeVm.running = false
 
   -- A reload between the win and the script starting resumes the pending
