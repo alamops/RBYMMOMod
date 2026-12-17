@@ -1028,6 +1028,7 @@ function M:spawn3(player)
     mapId = player.map, ox = 0, oy = 0,
     x = player.x, y = player.y, facing = eo.facing,
     gfx = gfx, gfxName = gfxName, sprite = player.sprite,
+    still = Gen3.lookStill(gfxName),
   }
   self.spawned[player.id] = av
   inject3(target, av)
@@ -1157,7 +1158,62 @@ function M:refresh3(player)
   av.eo.graphicsId = gfx
   if type(av.eo.def) == "table" then av.eo.def.graphicsId = gfx end
   av.gfx, av.gfxName, av.sprite = gfx, gfxName, player.sprite
+  av.still = Gen3.lookStill(gfxName)
+  M.lift3(av)
   return av.lid
+end
+
+-- ------- the step lift of a still look
+--
+-- A look Gen3.lookStill names has no walking poses on its cart (see `still`
+-- in Gen3's LOOKS), so the engine's own step cycle -- which flips between the
+-- standing frame and two walking frames -- draws the same pose throughout and
+-- the avatar glides.  Such an avatar is lifted STILL_STEP_LIFT pixels for the
+-- half of each step the cycle would show a walking frame, through the
+-- object's raiseY (FieldView adds it to the drawn y, never to the cell, the
+-- sort key or Objects.blocks).  Same stride the engine times its frames
+-- with -- objects.lua stepAnimCycle -- so a walk lifts once a tile, a run
+-- twice, the bike faster still.
+--
+-- Rewritten from the network tick: one frame behind the engine at most,
+-- which a one-pixel lift does not show.  Only an avatar that was lifted
+-- (mmoLift) has its raiseY handed back, so a look change clears it and no
+-- other writer's value is ever touched.  An avatar standing in a neighbour's
+-- ghost pool is drawn without raiseY (field_view.lua collectNeighborActors)
+-- and simply glides until it is on this map.
+
+local function strideOf3(frames)
+  frames = tonumber(frames) or GEN3_WALK_FRAMES
+  if frames < 6 then
+    local stride = math.max(1, math.floor(frames / 2))
+    return stride, stride
+  elseif frames < GEN3_WALK_FRAMES then
+    return 4, 4
+  end
+  return 8, 8
+end
+
+-- The lift (a negative raiseY) for this object right now, or 0.
+function M.stepLift3(eo)
+  if type(eo) ~= "table" or eo.moving ~= true then return 0 end
+  local stride, stand = strideOf3(eo.stepFrames)
+  if (tonumber(eo.animClock) or 0) % (stride + stand) < stride then
+    return -Gen3.STILL_STEP_LIFT
+  end
+  return 0
+end
+
+function M.lift3(av)
+  local eo = type(av) == "table" and av.eo or nil
+  if type(eo) ~= "table" then return end
+  if av.still then
+    local lift = M.stepLift3(eo)
+    eo.raiseY = lift ~= 0 and lift or nil
+    eo.mmoLift = true
+  elseif eo.mmoLift then
+    eo.raiseY = nil
+    eo.mmoLift = nil
+  end
 end
 
 function M:advance3(av, player)
@@ -1253,6 +1309,7 @@ function M:sync3(roster, current)
     if av then
       local placement = placements[player.map]
       av.ox, av.oy = placement.ox or 0, placement.oy or 0
+      M.lift3(av)
     end
   end
 

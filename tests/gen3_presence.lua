@@ -366,6 +366,38 @@ local function cart(version)
   eq(rawget(OwSprites, "__rby_mmo_playerGraphicsId"), nil, label .. ": ...and the stash is gone")
   check(Cast3.installLook3(), label .. ": and wrapped once more")
   eq(OwSprites.playerGraphicsId(game, P), worn, label .. ": wearing the look")
+
+  -- Your own still look is lifted on each stride, through jumpSpriteY.
+  local jumpY = rawget(P, "__rby_mmo_jumpSpriteY")
+  check(type(jumpY) == "function", label .. ": the engine's jumpSpriteY is kept on its module")
+  check(P.jumpSpriteY ~= jumpY, label .. ": and the slot holds the lift wrapper")
+  local saved = { P.moving, P.jumping, P.animDisabled, P.animCmd }
+  P.moving, P.jumping, P.animDisabled, P.animCmd = true, false, false, 0
+  eq(P.jumpSpriteY(), 0, label .. ": a look that walks is not lifted")
+  api.save:set("sprite", em and "OBJ_EVENT_GFX_ROXANNE" or "OBJ_EVENT_GFX_BROCK")
+  eq(P.jumpSpriteY(), -Gen3.STILL_STEP_LIFT, label .. ": a still look is lifted on a walking frame")
+  P.animCmd = 1
+  eq(P.jumpSpriteY(), 0, label .. ": ...not on the standing half")
+  P.animCmd = 2
+  eq(P.jumpSpriteY(), -Gen3.STILL_STEP_LIFT, label .. ": ...and again on the other foot")
+  P.animDisabled = true
+  eq(P.jumpSpriteY(), 0, label .. ": not while the step animation is off")
+  P.animDisabled = false
+  P.biking = true
+  eq(P.jumpSpriteY(), 0, label .. ": not on the bike (the cart's own sheet walks)")
+  P.biking = false
+  P.moving = false
+  eq(P.jumpSpriteY(), 0, label .. ": not standing still")
+  P.moving = true
+  api.save:set("sprite", nil)
+  eq(P.jumpSpriteY(), 0, label .. ": not once the look is taken off")
+  api.save:set("sprite", em and "OBJ_EVENT_GFX_ROXANNE" or "OBJ_EVENT_GFX_BROCK")
+  Cast3.restoreLook3()
+  eq(P.jumpSpriteY, jumpY, label .. ": restoreLook3 puts jumpSpriteY back")
+  eq(P.jumpSpriteY(), 0, label .. ": ...which lifts nobody")
+  check(Cast3.installLook3(), label .. ": wrapped again")
+  eq(P.jumpSpriteY(), -Gen3.STILL_STEP_LIFT, label .. ": and lifting again")
+  P.moving, P.jumping, P.animDisabled, P.animCmd = saved[1], saved[2], saved[3], saved[4]
   api.save:set("sprite", nil)
 
   -- ------------------------------------------------ Avatars
@@ -548,6 +580,52 @@ local function cart(version)
   eq(av2.eo.graphicsId, gid(em and "OBJ_EVENT_GFX_WALLY" or "OBJ_EVENT_GFX_BLUE"),
      label .. ": refresh swaps the graphic in place")
   eq(Objects._byId[base + 1], av2.eo, label .. ": the same object stays in the list")
+
+  -- A leader's sheet has no walking poses (see `still` in Gen3's LOOKS): an
+  -- avatar wearing one is lifted on each stride instead, and only then.
+  local still = em and "OBJ_EVENT_GFX_ROXANNE" or "OBJ_EVENT_GFX_BROCK"
+  eq(Gen3.lookStill(still), true, label .. ": the leader is a still look")
+  eq(Gen3.lookStill(em and "OBJ_EVENT_GFX_WALLY" or "OBJ_EVENT_GFX_BLUE"), false,
+     label .. ": a look with walking frames is not")
+  eq(Gen3.lookStill(em and "OBJ_EVENT_GFX_NORMAN" or "OBJ_EVENT_GFX_LORELEI"), false,
+     label .. ": nor the leader whose sheet does walk")
+  eq(Gen3.lookStill("OBJ_EVENT_GFX_CUTTABLE_TREE"), false, label .. ": nor a name that is no look")
+  eq(av2.eo.raiseY, nil, label .. ": a walking look is never lifted")
+  roster:setSprite("p2", still)
+  avatars:refresh(roster:get("p2"))
+  eq(av2.still, true, label .. ": refresh notes the still look")
+  eq(av2.eo.raiseY, nil, label .. ": standing, it is not lifted")
+  roster:move("p2", MAP, 3, 2, "right", false)
+  avatars:sync(roster, here)
+  eq(av2.eo.moving, true, label .. ": the still avatar steps")
+  local lifted, grounded = 0, 0
+  for _ = 1, 16 do
+    Objects.update(game)
+    avatars:sync(roster, here)
+    if av2.eo.moving then
+      if av2.eo.raiseY == -Gen3.STILL_STEP_LIFT then lifted = lifted + 1
+      elseif av2.eo.raiseY == nil then grounded = grounded + 1 end
+    end
+  end
+  check(lifted > 0 and grounded > 0,
+    label .. ": mid-step it is lifted for part of the stride (" .. lifted .. " up, " .. grounded .. " down)")
+  eq(av2.eo.moving, false, label .. ": the step lands")
+  eq(av2.eo.raiseY, nil, label .. ": and the lift with it")
+  eq(Avatars.stepLift3({ moving = true, stepFrames = 16, animClock = 0 }), -Gen3.STILL_STEP_LIFT,
+     label .. ": a walk lifts at the start of its stride")
+  eq(Avatars.stepLift3({ moving = true, stepFrames = 16, animClock = 8 }), 0,
+     label .. ": ...and comes down for the standing half")
+  eq(Avatars.stepLift3({ moving = true, stepFrames = 8, animClock = 4 }), 0,
+     label .. ": a run strides twice a tile")
+  eq(Avatars.stepLift3({ moving = false, animClock = 0 }), 0, label .. ": standing is never lifted")
+  roster:move("p2", MAP, 4, 2, "right", false)
+  avatars:sync(roster, here)
+  eq(av2.eo.raiseY, -Gen3.STILL_STEP_LIFT, label .. ": a fresh step lifts at once")
+  roster:setSprite("p2", em and "OBJ_EVENT_GFX_WALLY" or "OBJ_EVENT_GFX_BLUE")
+  avatars:refresh(roster:get("p2"))
+  eq(av2.eo.raiseY, nil, label .. ": a change to a walking look hands the lift back")
+  for _ = 1, 16 do Objects.update(game) end
+  avatars:sync(roster, here)
 
   -- the A press on an avatar is the mod's; on anything else, the engine's
   local talked = 0

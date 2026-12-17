@@ -285,6 +285,8 @@ local look3 = {
   gender = nil,
   worn = false,     -- that choice as a graphic id on this cart, or false
   walk = false,     -- the plain walking graphic for that gender, or false
+  still = false,    -- the worn look has no walking poses (Gen3.lookStill)
+  lift = nil,       -- Gen3.wrapFn's handle for the step-lift wrapper
 }
 
 -- Is this mod still the loaded one?  mod.find answers nil for a mod the
@@ -340,6 +342,7 @@ local function wornLook3(game)
     if id ~= walkName and id ~= Gen.defaultSprite(game) then worn = Gen3.gfxId(id) end
     look3.raw, look3.gender = chosen, gender
     look3.worn, look3.walk = worn or false, walk or false
+    look3.still = worn ~= nil and Gen3.lookStill(id)
   end
   return look3.worn or nil, look3.walk or nil
 end
@@ -370,12 +373,62 @@ function M.lookGfx3(game)
   return id, worn ~= nil and id == worn
 end
 
+-- ------- Gen 3: the step lift of a still look
+--
+-- A look Gen3.lookStill names has no walking poses on its cart (see `still`
+-- in Gen3's LOOKS), so the player wearing one glides.  The engine draws the
+-- player `spriteYOffset` pixels off its position, and when that is 0 asks
+-- Player.jumpSpriteY (field_view.lua playerPixels) -- which answers 0 unless
+-- a ledge jump is in flight.  That one function is wrapped, the same way as
+-- playerGraphicsId and under the same retire/alive rules: while the player
+-- is mid-step, not jumping, the step cycle is on a walking frame
+-- (Player.walkPhase's own test: an even animCmd, the animation enabled), and
+-- the graphic drawn is the worn still look (not the bike, surf or fishing
+-- sheet), it answers -STILL_STEP_LIFT instead of 0.  A real jump, the surf
+-- bob and every other offset win, because they are not 0.  Avatars lifts
+-- other players' still looks the same way, so everybody sees the same step.
+local LIFT3_ORIGINAL = "__rby_mmo_jumpSpriteY"
+
+local function lift3()
+  if look3.retired or not Gen3.wrapLive(look3.lift) or not alive() then return 0 end
+  local P = look3.lift.module
+  if not (P.moving == true and not P.jumping and not P.animDisabled) then return 0 end
+  if (tonumber(P.animCmd) or 1) % 2 ~= 0 then return 0 end
+  local game = mod.game
+  local worn = wornLook3(game)
+  if not (worn and look3.still) then return 0 end
+  local OwSprites = look3.module
+  local fn = OwSprites and OwSprites.playerGraphicsId
+  if type(fn) ~= "function" or fn(game, P) ~= worn then return 0 end
+  return -Gen3.STILL_STEP_LIFT
+end
+M.lift3 = lift3
+
+local function installLift3()
+  if look3.lift then return true end
+  local Player = Gen3.engine("src.core.game3.player")
+  if not (Player and type(Player.jumpSpriteY) == "function") then return false end
+  local handle = Gen3.wrapFn(Player, "jumpSpriteY", LIFT3_ORIGINAL,
+    function(inner)
+      return function(...)
+        local y = inner(...)
+        if y ~= 0 and y ~= nil then return y end
+        local ok, lift = pcall(lift3)
+        if ok and lift ~= 0 then return lift end
+        return y
+      end
+    end)
+  look3.lift = handle
+  return handle ~= nil
+end
+
 function M.installLook3()
   if look3.handle then
     -- Installed already, or retired in place under somebody else's wrapper
     -- (see restoreLook3): waking it keeps that wrapper where it is.
     look3.retired = false
     aliveCountdown = 0
+    installLift3()
     return true
   end
   local OwSprites = Gen3.engine("src.core.game3.ow_sprites")
@@ -396,6 +449,7 @@ function M.installLook3()
     end)
   if not handle then return false end
   look3.handle, look3.module, look3.wrapper = handle, OwSprites, handle.wrapper
+  installLift3()
   look3.retired = false
   look3.raw = nil
   aliveCountdown = 0
@@ -409,6 +463,7 @@ end
 function M.restoreLook3()
   if not look3.handle then return false end
   look3.retired = true
+  if look3.lift and Gen3.unwrapFn(look3.lift) then look3.lift = nil end
   if Gen3.unwrapFn(look3.handle) then
     look3.handle, look3.module, look3.wrapper = nil, nil, nil
   end
