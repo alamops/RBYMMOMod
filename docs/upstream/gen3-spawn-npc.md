@@ -121,6 +121,19 @@ This is the reach-around most likely to collide with another mod: any second
 mod doing the same to the same function stacks in load order with no chain to
 arbitrate it.
 
+A second wrap rides on the first, from 1.5.4: `Player.jumpSpriteY`
+(`src/core/game3/player.lua`). Twenty-one looks -- the gym leaders and Elite
+Four whose cart sheets repeat their standing frames in the walking slots
+(`sPicTable_Brock`, `sPicTable_Roxanne`, ...) -- have no step pose, so a player
+wearing one glides. `FieldView`'s `playerPixels` asks `jumpSpriteY` for the
+player's y offset whenever `spriteYOffset` is 0, so the wrapper answers a
+1-pixel lift on the walking half of each stride when the drawn graphic is one
+of those looks, and the engine's own answer otherwise. Same stash
+(`__rby_mmo_jumpSpriteY`), retire and alive rules as the look wrapper. Remote
+avatars get the same lift through their object's `raiseY`. A `player.sprite`
+seam would not remove this one; a per-actor draw offset (or a
+`render.actor` hook) on game3 would.
+
 ### 3. Screens and battles
 
 `screen.pushed` has no game3 emit, so everything the Gen 1 / Gen 2 mod learns

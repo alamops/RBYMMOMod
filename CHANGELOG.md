@@ -4,6 +4,20 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.4] - 2026-12-17
+
+### Fixed
+
+- **Gym leader and Elite Four looks now step when they walk on Gen 3.** Their
+  cart sheets have no walking poses (the walking frames repeat the standing
+  ones), so a player wearing Brock, Misty, Lt. Surge, Erika, Koga, Sabrina,
+  Blaine, Bruno, Agatha, Lance, Roxanne, Brawly, Wattson, Flannery, Winona,
+  Tate, Liza, Sidney, Phoebe, Glacia or Drake glided from tile to tile, both
+  on their own screen and on everybody else's. Those looks now lift one pixel
+  on each stride, timed to the engine's own step cycle, for your own character
+  and for other players. Looks with real walking frames (including Lorelei,
+  Norman, Juan and Wallace) are unchanged.
+
 ## [1.5.3] - 2026-12-16
 
 ### Fixed

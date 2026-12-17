@@ -67,7 +67,7 @@
 --   trainerPic(picId)  trainerBackPic(gender)
 --   gfxId(name)  gfxName(id)  playerGfxName(gender, version)
 --   viewerGfxFor(sprite, partnerVersion, gender)
---   LOOKS  look(name)  lookAllowed(name)   the curated wardrobe (Chars lists it)
+--   LOOKS  look(name)  lookAllowed(name)  lookStill(name)   the curated wardrobe (Chars lists it)
 --   wrapFn(module, field, stashKey, build) / wrapLive(h) / unwrapFn(h)
 --                                   the one way an engine function is wrapped
 --   mapName(mapId)  region(mapId)   "kanto"|"sevii"|"hoenn"
@@ -951,6 +951,18 @@ local SENT_AVATARS = {
 -- is up, Chars.walks3 checks the frame count as well, so a build whose sheet
 -- turned out to be stationary drops the row instead of drawing it wrong.
 --
+-- `still = true` marks a look whose cart sheet has the nine frame slots of a
+-- walker but only three poses: the six walking slots repeat the standing
+-- ones (pokefirered and pokeemerald object_event_pic_tables.h, e.g.
+-- sPicTable_Brock and sPicTable_Roxanne are frames 0 1 2 0 0 1 1 2 2).  The
+-- carts never walk those people far, so it never shows there -- but worn by
+-- a player they glide from tile to tile with their legs still.  The frame
+-- count cannot tell (it is nine either way), hence the flag.  Such a look is
+-- given a lift of STILL_STEP_LIFT pixels on each stride instead (Avatars for
+-- other players, Cast for your own), which reads as a step without inventing
+-- a frame the cart does not have.  Lorelei, Norman, Juan and Wallace have
+-- real walking frames and are not marked.
+--
 -- It lives here, beside the viewer mapping, rather than in src/Chars.lua
 -- (which lists it for the CHARACTER screen as Chars.LOOKS) because it is also
 -- the fence on what a *remote* player may be drawn as.  `sprite` arrives from
@@ -1011,30 +1023,30 @@ local LOOKS = {
   { label = "ARCHIE", rse = "OBJ_EVENT_GFX_ARCHIE", gender = 0 },
   { label = "MAXIE", rse = "OBJ_EVENT_GFX_MAXIE", gender = 0 },
   { label = "GIOVANNI", frlg = "OBJ_EVENT_GFX_GIOVANNI", gender = 0 },
-  { label = "BROCK", frlg = "OBJ_EVENT_GFX_BROCK", gender = 0 },
-  { label = "MISTY", frlg = "OBJ_EVENT_GFX_MISTY", gender = 1 },
-  { label = "LT. SURGE", frlg = "OBJ_EVENT_GFX_LT_SURGE", gender = 0 },
-  { label = "ERIKA", frlg = "OBJ_EVENT_GFX_ERIKA", gender = 1 },
-  { label = "KOGA", frlg = "OBJ_EVENT_GFX_KOGA", gender = 0 },
-  { label = "SABRINA", frlg = "OBJ_EVENT_GFX_SABRINA", gender = 1 },
-  { label = "BLAINE", frlg = "OBJ_EVENT_GFX_BLAINE", gender = 0 },
+  { label = "BROCK", frlg = "OBJ_EVENT_GFX_BROCK", gender = 0, still = true },
+  { label = "MISTY", frlg = "OBJ_EVENT_GFX_MISTY", gender = 1, still = true },
+  { label = "LT. SURGE", frlg = "OBJ_EVENT_GFX_LT_SURGE", gender = 0, still = true },
+  { label = "ERIKA", frlg = "OBJ_EVENT_GFX_ERIKA", gender = 1, still = true },
+  { label = "KOGA", frlg = "OBJ_EVENT_GFX_KOGA", gender = 0, still = true },
+  { label = "SABRINA", frlg = "OBJ_EVENT_GFX_SABRINA", gender = 1, still = true },
+  { label = "BLAINE", frlg = "OBJ_EVENT_GFX_BLAINE", gender = 0, still = true },
   { label = "LORELEI", frlg = "OBJ_EVENT_GFX_LORELEI", gender = 1 },
-  { label = "BRUNO", frlg = "OBJ_EVENT_GFX_BRUNO", gender = 0 },
-  { label = "AGATHA", frlg = "OBJ_EVENT_GFX_AGATHA", gender = 1 },
-  { label = "LANCE", frlg = "OBJ_EVENT_GFX_LANCE", gender = 0 },
-  { label = "ROXANNE", rse = "OBJ_EVENT_GFX_ROXANNE", gender = 1 },
-  { label = "BRAWLY", rse = "OBJ_EVENT_GFX_BRAWLY", gender = 0 },
-  { label = "WATTSON", rse = "OBJ_EVENT_GFX_WATTSON", gender = 0 },
-  { label = "FLANNERY", rse = "OBJ_EVENT_GFX_FLANNERY", gender = 1 },
+  { label = "BRUNO", frlg = "OBJ_EVENT_GFX_BRUNO", gender = 0, still = true },
+  { label = "AGATHA", frlg = "OBJ_EVENT_GFX_AGATHA", gender = 1, still = true },
+  { label = "LANCE", frlg = "OBJ_EVENT_GFX_LANCE", gender = 0, still = true },
+  { label = "ROXANNE", rse = "OBJ_EVENT_GFX_ROXANNE", gender = 1, still = true },
+  { label = "BRAWLY", rse = "OBJ_EVENT_GFX_BRAWLY", gender = 0, still = true },
+  { label = "WATTSON", rse = "OBJ_EVENT_GFX_WATTSON", gender = 0, still = true },
+  { label = "FLANNERY", rse = "OBJ_EVENT_GFX_FLANNERY", gender = 1, still = true },
   { label = "NORMAN", rse = "OBJ_EVENT_GFX_NORMAN", gender = 0 },
-  { label = "WINONA", rse = "OBJ_EVENT_GFX_WINONA", gender = 1 },
-  { label = "TATE", rse = "OBJ_EVENT_GFX_TATE", gender = 0 },
-  { label = "LIZA", rse = "OBJ_EVENT_GFX_LIZA", gender = 1 },
+  { label = "WINONA", rse = "OBJ_EVENT_GFX_WINONA", gender = 1, still = true },
+  { label = "TATE", rse = "OBJ_EVENT_GFX_TATE", gender = 0, still = true },
+  { label = "LIZA", rse = "OBJ_EVENT_GFX_LIZA", gender = 1, still = true },
   { label = "JUAN", rse = "OBJ_EVENT_GFX_JUAN", gender = 0 },
-  { label = "SIDNEY", rse = "OBJ_EVENT_GFX_SIDNEY", gender = 0 },
-  { label = "PHOEBE", rse = "OBJ_EVENT_GFX_PHOEBE", gender = 1 },
-  { label = "GLACIA", rse = "OBJ_EVENT_GFX_GLACIA", gender = 1 },
-  { label = "DRAKE", rse = "OBJ_EVENT_GFX_DRAKE", gender = 0 },
+  { label = "SIDNEY", rse = "OBJ_EVENT_GFX_SIDNEY", gender = 0, still = true },
+  { label = "PHOEBE", rse = "OBJ_EVENT_GFX_PHOEBE", gender = 1, still = true },
+  { label = "GLACIA", rse = "OBJ_EVENT_GFX_GLACIA", gender = 1, still = true },
+  { label = "DRAKE", rse = "OBJ_EVENT_GFX_DRAKE", gender = 0, still = true },
   { label = "WALLACE", rse = "OBJ_EVENT_GFX_WALLACE", gender = 0 },
 }
 M.LOOKS = LOOKS
@@ -1068,6 +1080,16 @@ local PLAYER_TRAINER_GFX = {
 function M.look(name)
   if type(name) ~= "string" then return nil end
   return lookByName[name]
+end
+
+-- Pixels a still look (see `still` above) is lifted on each stride.
+M.STILL_STEP_LIFT = 1
+
+-- Does `name` (either family's spelling) draw the same pose standing and
+-- walking on its cart?  Only a look row can say so; any other name is false.
+function M.lookStill(name)
+  local row = type(name) == "string" and lookByName[name] or nil
+  return row ~= nil and row.still == true
 end
 
 -- May a remote player be drawn as `name` itself?  A look row (either
