@@ -1686,114 +1686,90 @@ local function badgeFlagOfJob3(scripts, job, badges)
   return found
 end
 
-local FRLG_BROCK_TRAINER_ID = 414
-local FRLG_TM39_ITEM_ID = 327
-local FLAG_GOT_TM39_FROM_BROCK = 0x254
 -- pret DIR_NORTH / Space.startScript's facing code for a player facing up.
 local BATTLE_FACING_NORTH = 2
 
-local function brockReceiptFlag3(session)
-  local Flags = g3("src.core.game3.scripting.flags")
-  local ids = nil
-  if Flags then
-    local active = type(Flags.active) == "function" and try3(Flags.active, session) or nil
-    if type(active) == "table" then ids = active.IDS end
-    if type(ids) ~= "table" then ids = Flags.IDS end
-  end
-  local id = type(ids) == "table" and tonumber(ids.FLAG_GOT_TM39_FROM_BROCK) or nil
-  return id or FLAG_GOT_TM39_FROM_BROCK
-end
-
-local function rowGrantsBrockTm3(row, receiptFlag)
+-- An item grant row: `giveitem`, `giveitem_msg`, `additem` and the like.
+local function itemGrantRow3(row)
   if type(row) ~= "table" then return false end
-  if row.op == "setflag" then
-    local flag = row.flag or row[1]
-    if tonumber(flag) == receiptFlag then return true end
-    return flag == "FLAG_GOT_TM39_FROM_BROCK"
-  end
   local op = type(row.op) == "string" and row.op or ""
-  if op == "additem" or op:find("giveitem", 1, true) then
-    local item = row.item or row[1]
-    return tonumber(item) == FRLG_TM39_ITEM_ID or item == "ITEM_TM39"
-  end
-  return false
+  return op == "additem" or op:find("giveitem", 1, true) ~= nil
 end
 
-local function brockReceiptSet3(receiptFlag)
-  local Flags = g3("src.core.game3.scripting.flags")
-  local Space = g3("src.core.game3.scripting.space")
-  local store = storeOf(Space)
-  if not (Flags and store and type(Flags.getFlag) == "function") then return false end
-  local ok, was = pcall(Flags.getFlag, store, nil, receiptFlag)
-  if ok and was == true then return true end
-  if ok then
-    local okName, named = pcall(Flags.getFlag, store, nil, "FLAG_GOT_TM39_FROM_BROCK")
-    if okName and named == true then return true end
-  end
-  return false
+-- The rows in front of a grant that only guard it (checkitemspace and the
+-- "no room" branch it feeds), so cutting the grant also cuts its guard.
+local function grantGuardRow3(row)
+  if type(row) ~= "table" then return false end
+  local op = row.op
+  return op == "checkitemspace" or op == "goto_if" or op == "vgoto_if"
+    or (type(op) == "string" and op:find("goto_if_", 1, true) == 1)
 end
 
-local function scriptHasBrockTm3(scripts, job, receiptFlag)
+local function flagIsSet3(Flags, store, flag)
+  if flag == nil then return false end
+  local ok, was = pcall(Flags.getFlag, store, nil, tonumber(flag) or flag)
+  return ok and was == true
+end
+
+-- The reward this save already holds, if the victory script hands one out: the
+-- first item grant reachable from the job whose receipt flag -- the first
+-- non-badge `setflag` after the grant in its own list, as every gym's
+-- GiveTM label is written (pokefirered CeruleanCity_Gym GiveTM03:
+-- giveitem_msg ITEM_TM03, setflag FLAG_GOT_TM03_FROM_MISTY) -- is already set.
+-- Answers `{ key = label, cut = first row of the grant block }` or nil.
+local function heldRewardOf3(scripts, job, Flags, store, badges)
   local from = job.kind == "inline" and job.index or 1
-  local found = false
-  walkScripts3(scripts, job.script, from, function(_, _, _, row)
-    if rowGrantsBrockTm3(row, receiptFlag) then
-      found = true
-      return true
+  local found = nil
+  walkScripts3(scripts, job.script, from, function(key, list, idx, row)
+    if not itemGrantRow3(row) then return false end
+    for j = idx + 1, #list do
+      local after = list[j]
+      if type(after) == "table" and after.op == "setflag" then
+        local flag = after.flag or after[1]
+        local id = tonumber(flag)
+        if not (id and badges[id]) then
+          if not flagIsSet3(Flags, store, flag) then return false end
+          local cut = idx
+          while cut > 1 and grantGuardRow3(list[cut - 1]) do cut = cut - 1 end
+          found = { key = key, cut = cut }
+          return true
+        end
+      end
     end
     return false
   end)
   return found
 end
 
-local function isBrockReplay3(job, scripts, session, receiptFlag)
-  if family3(session) ~= "frlg" then return false end
-  if tonumber(job.trainerId) == FRLG_BROCK_TRAINER_ID then return true end
-  if type(job.script) == "string" and job.script:find("Brock", 1, true) then return true end
-  return scriptHasBrockTm3(scripts, job, receiptFlag)
-end
-
-local function tempScriptVictory3(vm, scripts, key, list)
-  scripts[key] = list
-  if type(vm) == "table" and type(vm.scripts) == "table" and vm.scripts ~= scripts then
-    vm.scripts[key] = list
-  end
-end
-
--- Brock's defeat label jumps straight into the TM39 grant, unlike the
--- post-battle talk branch which checks FLAG_GOT_TM39_FROM_BROCK first.  A
--- replayed victory (the 1.5.0 repair or a reloaded pending win) for a save
--- that already holds the TM must still restore the badge and story flags but
--- must not hand TM39 out a second time.
-local function brockReplayRows3(scripts, job, receiptFlag)
+-- A gym leader's defeat label jumps straight into its TM grant, unlike the
+-- post-battle talk branch which checks the TM's receipt flag first (pret
+-- PewterCity_Gym DefeatedBrock -> GiveTM39, CeruleanCity_Gym MistyDefeated ->
+-- GiveTM03, Emerald's RoxanneDefeated -> GiveRockTomb).  A replayed victory
+-- (the 1.5.0 repair, or a reloaded pending win) for a save that already holds
+-- the TM -- the 1.5.0 partner who talked to the leader got it from that talk
+-- branch -- must still restore the badge and story flags but must not hand
+-- the TM out a second time.  Answers the rows to run in place of the job's
+-- own, nil when nothing already held is granted (run the job as it is), or
+-- nil plus a reason when the grant cannot be separated from the story rows.
+local function replayWithoutHeldReward3(scripts, job, session)
+  local Flags = g3("src.core.game3.scripting.flags")
+  local Space = g3("src.core.game3.scripting.space")
+  local store = storeOf(Space)
+  if not (Flags and store and type(Flags.getFlag) == "function") then return nil end
+  local reward = heldRewardOf3(scripts, job, Flags, store, badgeFlags3(session))
+  if not reward then return nil end
   local from = job.kind == "inline" and job.index or 1
-  local rewardKey = nil
-  walkScripts3(scripts, job.script, from, function(key, _, _, row)
-    if rowGrantsBrockTm3(row, receiptFlag) then
-      rewardKey = key
-      return true
-    end
-    local target = scriptRowTarget3(row)
-    if type(target) == "string" and target:find("TM39", 1, true) then
-      rewardKey = target
-      return true
-    end
-    return false
-  end)
   local list = scripts[job.script]
-  if rewardKey == nil or type(list) ~= "table" then return nil end
+  if type(list) ~= "table" then return nil, "the trainer's victory script is missing" end
   local rows = {}
-  if rewardKey == job.script then
-    for i = from, #list do
-      local row = list[i]
-      if rowGrantsBrockTm3(row, receiptFlag) then break end
-      rows[#rows + 1] = row
-    end
+  if reward.key == job.script then
+    for i = from, reward.cut - 1 do rows[#rows + 1] = list[i] end
   else
+    local reached = false
     for i = from, #list do
       local row = list[i]
-      local target = scriptRowTarget3(row)
-      if target == rewardKey then
+      if scriptRowTarget3(row) == reward.key then
+        reached = true
         local op = row.op
         if op == "goto" or op == "vgoto" then break end
         -- A conditional or call row into the grant is dropped: the story
@@ -1802,9 +1778,20 @@ local function brockReplayRows3(scripts, job, receiptFlag)
         rows[#rows + 1] = row
       end
     end
+    if not reached then
+      return nil, "the reward this save already holds is granted from a "
+        .. "nested script that could not be separated from the victory"
+    end
   end
   rows[#rows + 1] = { op = "end" }
   return rows
+end
+
+local function tempScriptVictory3(vm, scripts, key, list)
+  scripts[key] = list
+  if type(vm) == "table" and type(vm.scripts) == "table" and vm.scripts ~= scripts then
+    vm.scripts[key] = list
+  end
 end
 
 local function objectForJob3(Objects, job)
@@ -1925,21 +1912,21 @@ function M.startBeatenScript3(job)
     or (type(vm) == "table" and vm.scripts) or nil
   local startKey, startLocal, facing = job.script, job.localId, nil
   local session = Gen3.session()
-  local receiptFlag = brockReceiptFlag3(session)
-  local filteredBrock = false
-  if brockReceiptSet3(receiptFlag) and type(scripts) == "table"
-     and isBrockReplay3(job, scripts, session, receiptFlag) then
-    local rows = brockReplayRows3(scripts, job, receiptFlag)
+  local filtered = false
+  if type(scripts) == "table" then
+    local rows, why = replayWithoutHeldReward3(scripts, job, session)
     if rows then
       local tempKey = "__rby_mmo_victory:filtered:" .. tostring(job.kind)
         .. ":" .. tostring(job.script) .. ":" .. tostring(job.index or 1)
       tempScriptVictory3(vm, scripts, tempKey, rows)
       startKey = tempKey
-      filteredBrock = true
+      filtered = true
+    elseif why then
+      return false, why
     end
   end
   if job.kind == "inline" then
-    if not filteredBrock then
+    if not filtered then
       if type(scripts) ~= "table" then
         return false, "the script bundle is unavailable"
       end
@@ -2212,8 +2199,9 @@ local deferred3 = {}
 -- every screen it waits behind is a post-battle prompt the player is standing
 -- in front of.  Counted on the field only: off it (the title screen, a scene
 -- the cart runs off the field) nothing runs at all, however long it takes.
--- A strict entry (a whiteout warp or a victory script) never runs over an
--- occupied field: it waits until the VM and cart menus are clear.
+-- A strict entry (a whiteout warp or a victory script) waits for the VM and
+-- cart menus to be clear, and does not hold the steps queued behind it while
+-- it waits (M.pump3).
 M.DEFER3_WAIT = 60
 
 -- The cart is talking: its message box or a YES / NO is open.  Read off the
@@ -2282,18 +2270,28 @@ function M.pump3(dt)
       return false
     end
     if not Gen3.inField() then return false end
-    entry.clock = entry.clock + (tonumber(dt) or 0)
-    local free = M.free3(entry.strict)
-    if not free then
-      if entry.strict or entry.clock < M.DEFER3_WAIT then return false end
+    -- The first step that may run goes.  A non-strict step keeps the queue's
+    -- order behind it; a strict one still waiting lets the steps behind it
+    -- through, because one of them can be what the busy VM is waiting on (a
+    -- later stand-in's own continuation answering its trainerbattle) and
+    -- holding it would wait forever on itself.  A strict step itself never
+    -- runs over an occupied field: forced, a whiteout warp could halt a
+    -- victory script partway (its pending record already cleared) and a
+    -- victory could start over an open prompt.
+    for i, e in ipairs(deferred3) do
+      e.clock = e.clock + (tonumber(dt) or 0)
+      if M.free3(e.strict) or (not e.strict and e.clock >= M.DEFER3_WAIT) then
+        table.remove(deferred3, i)
+        local ok, err = pcall(e.fn)
+        if not ok then
+          mod.log:warn("%s failed after a battle (%s); reload from your last save if "
+            .. "the world seems stuck", tostring(e.what), tostring(err))
+        end
+        return true
+      end
+      if not e.strict then return false end
     end
-    table.remove(deferred3, 1)
-    local ok, err = pcall(entry.fn)
-    if not ok then
-      mod.log:warn("%s failed after a battle (%s); reload from your last save if "
-        .. "the world seems stuck", tostring(entry.what), tostring(err))
-    end
-    return true
+    return false
   end
 
   -- No queued step: retry a victory script whose record was saved before the

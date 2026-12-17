@@ -4,6 +4,21 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.3] - 2026-12-16
+
+### Fixed
+
+- **The Gen 3 gym repair no longer hands out a gym's TM twice.** Replaying a
+  leader's victory for a save from the 1.5.0 bug skipped the TM only at
+  Pewter; every other gym's defeat label jumps into its TM grant the same way,
+  so a partner who had already been given the TM by talking to the leader got
+  it again. The replay now skips any item grant whose receipt flag is already
+  set, on every gym and every cart.
+- **A waiting Gen 3 post-battle step no longer holds the queue forever.** A
+  whiteout warp or victory script that waits for the field to be free now lets
+  the steps behind it run instead of blocking them; it still never runs over a
+  script or prompt that is in progress.
+
 ## [1.5.2] - 2026-12-16
 
 ### Fixed
