@@ -204,6 +204,7 @@ tools/play.sh
 # scripts/ line would do nothing -- see the note at the top of this file.
 scripts/run-server.sh
 scripts/upgrade-server.sh
+scripts/adopt-legacy-hub.sh
 # Regenerates assets/fonts/battle_hud.png; players need the PNG, not Pillow.
 tools/gen_battle_hud_font.py
 # Regenerates assets/battle/outdoor_grass_arena.png; players need the PNG.
@@ -218,6 +219,8 @@ tools/gen_indoor_house_arena.py
 # as CLAUDE.md above; each new one belongs on this list by name, because a
 # bare docs/plans/ line would do nothing.
 .github/workflows/release.yml
+.github/workflows/deploy-hubs.yml
+docs/deploy-hubs.md
 docs/plans/in-game-hosting.md
 # Found while packing 0.8.0: this one arrived on main without a line here,
 # the same way my-profile.png and rank.png did, and pack duly shipped it.
