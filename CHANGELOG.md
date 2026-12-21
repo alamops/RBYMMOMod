@@ -31,7 +31,7 @@ here must match `manifest.version`.
   mods are unchanged. Nothing is bundled: every type, matchup and move is read
   from the player's own game and installed mods.
 
-## [1.5.7] - 2026-12-21
+## [1.5.8] - 2026-12-21
 
 ### Fixed
 
@@ -50,7 +50,7 @@ here must match `manifest.version`.
 
 ### Changed
 
-- **Protocol 34.** Players and the hub must all be on 1.5.7 or newer to meet;
+- **Protocol 34.** Players and the hub must all be on 1.5.8 or newer to meet;
   an older hub or client is refused with a message naming both versions.
 
 ## [1.5.6] - 2026-12-21
@@ -70,6 +70,23 @@ here must match `manifest.version`.
 - **Protocol 33.** Players and the hub must all be on 1.5.6 or newer to meet;
   an older hub or client is refused with a message naming both versions,
   rather than silently refusing the fight.
+
+## [1.5.5] - 2026-12-21
+
+### Fixed
+
+- **Sprite mods now show up in MMO battles on Red, Blue, Yellow, Gold,
+  Silver and Crystal** ([#115](https://github.com/alamops/RBYMMOMod/issues/115)).
+  With WoobleDex and WoobleSpritePack installed, every Pokemon past #151 was a
+  floating "?" sphere in party battles, because the sprite pack draws on the
+  game's own battle screen and the MMO arena and classic stage are not that
+  screen. Both now ask installed sprite mods for their art directly (the
+  `battle.mon_pic` hook, then a sprite pack's `frontArt` export), fitted to the
+  cart's pic box on the classic stage. With no sprite mod installed nothing
+  changes.
+- **A Pokemon your game doesn't have no longer leaves an empty seat.** When
+  the other player runs a species mod and you don't, their new species is
+  drawn as DITTO (with its real name on the nameplate) instead of a blank box.
 
 ## [1.5.4] - 2026-12-17
 

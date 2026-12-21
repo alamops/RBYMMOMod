@@ -89,6 +89,7 @@ local Sheet3 = need("Sheet3")
 local Exp3 = need("Exp3")
 local SoloBrain = need("SoloBrain")
 local Battlefield = need("Battlefield")
+local MonArt = need("MonArt")
 -- Which particle effect a move / item / condition / stat stage wears. A
 -- catalogue, not a renderer: Battlefield draws what this resolves.
 local Vfx = need("Vfx")
@@ -3654,6 +3655,10 @@ function M:seatFront(speciesKey, monHint, slot, isOwn)
   local eng = loadEngine()
   local data = self.game and self.game.data
   local save = self.game and self.game.save
+  -- The species this copy draws: the seat's own, or the stand-in when a
+  -- peer's species mod brought a monster this dex has no record of
+  -- (`MonArt.drawKey`). The caches below stay keyed by `speciesKey`.
+  local artKey = MonArt.drawKey(data, speciesKey)
   -- **A save-mon-shaped stub, and never the wire sheet itself.**
   --
   -- `BattleState.makeBattler` is written against the engine's own mon: it
@@ -3683,7 +3688,7 @@ function M:seatFront(speciesKey, monHint, slot, isOwn)
   if data then
     local maxHp = (slot and slot.maxHp) or (monHint and monHint.maxHp) or 1
     mon = {
-      species = speciesKey,
+      species = artKey,
       nickname = (slot and slot.species) or (monHint and monHint.species),
       level = (monHint and monHint.level) or (slot and slot.level) or 5,
       hp = (slot and slot.hp) or (monHint and monHint.hp) or maxHp,
@@ -3695,8 +3700,22 @@ function M:seatFront(speciesKey, monHint, slot, isOwn)
       status = slot and slot.status or nil,
     }
   end
-  if Gen.generation(self.game) == 2 then
-    local def = data and type(data.pokemon) == "table" and data.pokemon[speciesKey]
+  -- A sprite mod's own art first (issue #115): one that draws by wrapping the
+  -- engine's battle screen never reaches `makeBattler` or `pokemon.sprite`.
+  -- nil with no such mod, and the vanilla ladder below runs as before.
+  local own = isOwn and self:saveMon(self.active) or nil
+  if own and own.species ~= artKey then own = nil end
+  if slot == nil and type(monHint) == "table" and monHint.species == artKey then
+    own = monHint
+  end
+  resolved = MonArt.arenaPic(artKey, {
+    side = "front", mon = own, data = data,
+    shiny = own and own.shiny ~= nil and (own.shiny and true or false) or nil,
+  })
+  if resolved then
+    -- the sprite mod drew it; nothing below to ask
+  elseif Gen.generation(self.game) == 2 then
+    local def = data and type(data.pokemon) == "table" and data.pokemon[artKey]
     local path = type(def) == "table" and def.spriteFront or nil
     if type(path) == "string" and path ~= "" then
       -- Baked, not loaded raw: a Gold front pic is a grey four-shade sheet.
@@ -3723,8 +3742,8 @@ function M:seatFront(speciesKey, monHint, slot, isOwn)
       if monHint ~= nil and monHint.shiny ~= nil then
         shiny = monHint.shiny and true or false
       else
-        local own = isOwn and self:saveMon(self.active) or nil
-        shiny = (own and own.species == speciesKey and own.shiny)
+        local mine = isOwn and self:saveMon(self.active) or nil
+        shiny = (mine and mine.species == artKey and mine.shiny)
           and true or false
       end
       -- `pokemon.sprite`'s ctx.mon, on the same principle: the save copy
@@ -3736,10 +3755,10 @@ function M:seatFront(speciesKey, monHint, slot, isOwn)
       if slot == nil then
         known = monHint
       elseif isOwn then
-        local own = self:saveMon(self.active)
-        if own and own.species == speciesKey then known = own end
+        local mine = self:saveMon(self.active)
+        if mine and mine.species == artKey then known = mine end
       end
-      resolved = Battlefield.gen2FrontImage(self.game, speciesKey, path, shiny,
+      resolved = Battlefield.gen2FrontImage(self.game, artKey, path, shiny,
         known)
       if not resolved then
         local ok, img = pcall(function()
@@ -8584,7 +8603,10 @@ function M:refreshSlotSprite(index, isPlayer)
     slot.sprite = nil
     return
   end
-  local key = self:seatSpeciesKey(slot, isPlayer)
+  -- A monster this dex has no record of (a peer's species mod) is drawn as
+  -- the stand-in rather than left an empty seat (`MonArt.drawKey`).
+  local key = MonArt.drawKey(data,
+    self:seatSpeciesKey(slot, isPlayer) or slot.speciesId or slot.species)
   if not key or not data.pokemon or not data.pokemon[key] then
     slot.sprite = nil
     return
@@ -8592,6 +8614,23 @@ function M:refreshSlotSprite(index, isPlayer)
   local monHint = nil
   if isPlayer then
     monHint = self.mine and self.mine[self.active]
+  end
+
+  -- A sprite mod's own art first, fitted to the cart's box (issue #115): one
+  -- that draws by wrapping the engine's battle screen never reaches
+  -- `makeBattler` or `pokemon.sprite`. nil with no such mod.
+  do
+    local own = isPlayer and self:saveMon(self.active) or nil
+    if own and own.species ~= key then own = nil end
+    local pic = MonArt.stagePic(key, Gen.generation(self.game), {
+      side = isPlayer and "back" or "front", mon = own, data = data,
+      shiny = own and own.shiny ~= nil and (own.shiny and true or false) or nil,
+    })
+    if pic then
+      slot.sprite = pic
+      slot.level = (monHint and monHint.level) or slot.level or 1
+      return
+    end
   end
 
   -- Gen 2: Gen2Compat's BattleState has no makeBattler. Resolve spriteFront /
@@ -14029,6 +14068,8 @@ end
 
 function M:playerPicXY(sprite)
   local scale = playerPicScale(self.game)
+  -- A sprite mod's pic is fitted at the size the stage draws (MonArt.stagePic).
+  if MonArt.isNative(sprite) then scale = 1 end
   if not sprite then return CLASSIC_PLAYER.x, CLASSIC_PLAYER.y, scale end
   local ok, w, h = pcall(sprite.getDimensions, sprite)
   if not ok then return CLASSIC_PLAYER.x, CLASSIC_PLAYER.y, scale end
