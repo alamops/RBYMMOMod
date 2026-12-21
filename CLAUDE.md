@@ -49,6 +49,8 @@ server/lib/battle/   Node half of the battle intermediator (mirrors BattleSim)
 server/lib/battle2/ server/lib/battle3/  Node twins of BattleSim2 / BattleSim3
 scripts/run-server.sh    VPS install+run via Docker (latest GitHub release; --generation 1|2|3)
 scripts/upgrade-server.sh  move a running hub onto a GitHub release (keeps /data and gen lock)
+scripts/adopt-legacy-hub.sh  one-time: move a hand-started `docker run` hub onto the compose setup
+.github/workflows/deploy-hubs.yml  after a release that changes PROTOCOL, upgrades the three droplets over SSH
 tests/               the mod's suite (excluded from the packed archive)
 ```
 

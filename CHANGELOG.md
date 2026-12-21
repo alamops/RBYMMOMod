@@ -26,7 +26,7 @@ here must match `manifest.version`.
 - **Protocol 34.** Players and the hub must all be on 1.5.8 or newer to meet;
   an older hub or client is refused with a message naming both versions.
 
-## [1.5.6] - 2026-12-21
+## [1.5.7] - 2026-12-21
 
 ### Fixed
 
@@ -40,9 +40,23 @@ here must match `manifest.version`.
 
 ### Changed
 
-- **Protocol 33.** Players and the hub must all be on 1.5.6 or newer to meet;
+- **Protocol 33.** Players and the hub must all be on 1.5.7 or newer to meet;
   an older hub or client is refused with a message naming both versions,
   rather than silently refusing the fight.
+
+## [1.5.6] - 2026-12-21
+
+### Added
+
+- **The public hubs now upgrade themselves when a release changes
+  PROTOCOL.** A new Deploy hubs workflow runs after each release, compares
+  PROTOCOL with the release before it, and, if it moved, upgrades the Gen 1,
+  Gen 2 and Gen 3 droplets over SSH with `scripts/upgrade-server.sh`, which
+  keeps every join code. It can also be started by hand, with a dry run.
+  Setup: `docs/deploy-hubs.md`.
+- **`scripts/adopt-legacy-hub.sh`** moves a hub that was started by hand
+  (release zip plus `docker run`) onto the managed setup, keeping its join
+  code and data, so `upgrade-server.sh` and the workflow can upgrade it.
 
 ## [1.5.5] - 2026-12-21
 
