@@ -2275,6 +2275,9 @@ function M:tryStartSim(record)
       -- Gold's count-as-species types (K23), as fillBattleParty left them on
       -- this seat (a seat dealt the whole party alone).
       countSpeciesTypes = npc and party.countSpeciesTypes or nil,
+      -- PROTOCOL 35: a Gen 3 human seat's own type chart, as Wire.battleParty
+      -- read it; its moves fight on it (BattleSim3 Types.mergeCharts).
+      typeTable = (self.generation == 3 and not npc) and party.typeTable or nil,
       mons = party.mons,
       badges = party.badges,
       bag = bag,

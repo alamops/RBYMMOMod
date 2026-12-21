@@ -2345,7 +2345,7 @@ local function battleMon3(raw)
   local types = {}
   for _, entry in ipairs(raw.types) do
     if #types >= 2 then break end
-    local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
+    local t = M.int(entry, 0, M.MOVE_TYPE_MAX)
     if t == nil then return nil end
     types[#types + 1] = t
   end
@@ -3116,6 +3116,13 @@ function M.battleParty(raw, generation)
       out.countSpeciesTypes = countSpeciesTypesOf(raw.countSpeciesTypes)
       if out.countSpeciesTypes == nil then return nil end
     end
+  end
+  -- PROTOCOL 35: a Gen 3 seat's own type chart (its copy's, a move mod's
+  -- types included), which its moves fight on (BattleSim3 Types.mergeCharts).
+  -- Unreadable is dropped, not refused: the seat then fights on the ruleset's
+  -- chart, the way every seat did before.
+  if partyGen == 3 and raw.typeTable ~= nil then
+    out.typeTable = typeTable3(raw.typeTable)
   end
 
   if type(raw.mons) ~= "table" then return nil end
@@ -3976,7 +3983,7 @@ function M.battleMoveset(raw, generation)
       local types = {}
       for _, entry in ipairs(raw.types) do
         if #types >= 2 then return nil end
-        local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
+        local t = M.int(entry, 0, M.MOVE_TYPE_MAX)
         if t == nil then return nil end
         types[#types + 1] = t
       end

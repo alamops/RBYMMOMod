@@ -1,0 +1,149 @@
+-- A move mod's types and effects in Gen 3 MMO battles (PROTOCOL 35).
+--
+--   * each seat's moves fight on its owner's type chart, and a type only one
+--     copy knows borrows that copy's rows (BattleSim3 Types.mergeCharts);
+--   * two copies that know the same types fight exactly as before;
+--   * Wire keeps a Gen 3 party's own chart, and drops (never refuses) a bad one;
+--   * Sheet3 sends a mod's type id as it is and a mod's own effect id as a
+--     plain hit / Splash, and reads a type the engine keeps outside its table.
+--
+-- Every chart here is invented (types 16 and 18 stand for "a cart type" and
+-- "a mod's type"); nothing is read from a cart.
+local ROOT = (arg[0]:match('^(.*)/tests/[^/]+$')) or '.'
+local mod = { generation = 3, game = { generation = 3 }, id = 'rby_mmo',
+  log = { warn = function() end, info = function() end, error = function() end },
+  options = { get = function() end } }
+local cache = {}
+local function need(name)
+  if cache[name] then return cache[name] end
+  cache[name] = assert(loadfile(ROOT .. '/src/' .. name .. '.lua'))(need, mod)
+  return cache[name]
+end
+local passed = 0
+local function eq(a, b, label)
+  assert(a == b, label .. ': expected ' .. tostring(b) .. ', got ' .. tostring(a))
+  passed = passed + 1
+end
+local function same(a, b, label)
+  eq(#a, #b, label .. ' (length)')
+  for i = 1, #a do eq(a[i], b[i], label .. ' [' .. i .. ']') end
+end
+
+local Types, Turn, Wire = need('BattleSim3/Types'), need('BattleSim3/Turn'), need('Wire')
+local Sheet3, Config = need('Sheet3'), need('Config')
+
+-- A cart chart (type 11 > 10 super, the sentinel, 0 > 7 immune) and the same
+-- chart from a copy whose mod adds type 18 (18 > 16 super, 16 > 18 immune) and
+-- drops the 0 > 7 row (it keeps a 7 > 0 row, so it still names both types).
+local V = { 11, 10, 20, -1, -1, 0, 0, 7, 0 }
+local M = { 11, 10, 20, 18, 16, 20, 16, 18, 0, 7, 0, 0, -1, -1, 0 }
+
+-- ------- mergeCharts
+eq(Types.mergeCharts(V, V), V, 'same chart: own, untouched')
+eq(Types.mergeCharts(V, nil), V, 'no other chart: own')
+eq(Types.mergeCharts(nil, V), nil, 'no own chart: nil')
+same(Types.mergeCharts(V, M), { 11, 10, 20, 18, 16, 20, 16, 18, 0, -1, -1, 0, 0, 7, 0 },
+  'a vanilla chart borrows only the rows naming type 18, ahead of the sentinel')
+same(Types.mergeCharts(M, V), M, 'a modded chart borrows nothing it already has a type for')
+
+-- ------- the referee
+local function row(num, t)
+  return { id = 'MOVE_' .. num, num = num, effect = 0, power = 60, accuracy = 100, pp = 15,
+    maxPp = 15, type = t, chance = 0, target = 0, priority = 0, flags = 0 }
+end
+local function mon(t, moveType)
+  return { generation = 3, species = 'MON', speciesNum = 1, level = 50, hp = 300, maxHp = 300,
+    stats = { atk = 100, def = 100, spe = 100, spa = 100, spd = 100 }, types = { t },
+    ability = 0, heldItem = 0, gender = 'M', moves = { row(t + 100, moveType or t) } }
+end
+local function fight(ruleset, chartA, chartB, monA, monB)
+  local b = assert(Turn.create({ id = 'x', mode = 'pvp', seed = 7, typeTable = ruleset,
+    sides = { a = { { playerId = 'a', typeTable = chartA, mons = { monA } } },
+      b = { { playerId = 'b', typeTable = chartB, mons = { monB } } } } }))
+  b:drainEvents()
+  b:submitChoice('a', { action = 'fight', move = 0 })
+  b:submitChoice('b', { action = 'fight', move = 0 })
+  local out = {}
+  for _, e in ipairs(b:drainEvents()) do
+    if e.t == 'msg' or e.t == 'damage' then out[#out + 1] = e.t .. ':' .. tostring(e.text or e.amount) end
+  end
+  return table.concat(out, '|')
+end
+local function has(text, needle) return text:find(needle, 1, true) ~= nil end
+
+-- A vanilla host (ruleset V), a modded guest (b, chart M).
+local mixed = fight(V, V, M, mon(16), mon(18))
+eq(has(mixed, "It's super effective!"), true, "the mod's type-18 move is super effective on 16")
+eq(has(mixed, "It doesn't affect"), true, "the vanilla player's 16 move borrows the mod's 16 > 18 immunity")
+
+-- The vanilla player's own rows stand even when the host runs the mod: their
+-- type-0 move still cannot touch a type-7 monster, though M dropped that row.
+local hostModded = fight(M, V, M, mon(0), mon(7, 11))
+eq(has(hostModded, "It doesn't affect"), true, "a vanilla seat's moves keep its own chart")
+
+-- Two copies with the same chart: identical to a fight with no seat charts.
+eq(fight(V, V, V, mon(11), mon(10)), fight(V, nil, nil, mon(11), mon(10)),
+  'same charts on both seats fight exactly as before')
+eq(fight(nil, M, M, mon(18), mon(16)), fight(nil, nil, nil, mon(18), mon(16)),
+  'no ruleset chart stays neutral whatever the seats send')
+
+-- ------- the wire
+local function sheet()
+  local m = mon(18)
+  m.speciesId, m.abilityName, m.weight = '1', 'BLAZE', 100
+  m.beatUp, m.holdEffect, m.holdEffectParam = { atk = 20, def = 20 }, 0, 0
+  m.friendship, m.nature, m.hiddenPower = 70, 0, { type = 1, power = 50 }
+  return m
+end
+local function party(chart)
+  return { battle = 'b1', generation = 3, typeTable = chart, mons = { sheet() } }
+end
+local p = Wire.battleParty(party(M), 3)
+eq(p ~= nil, true, 'a Gen 3 party with its own chart reads')
+same(p.typeTable, M, 'and keeps the chart')
+local bad = Wire.battleParty(party({ 1, 2 }), 3)
+eq(bad ~= nil and bad.typeTable == nil, true, 'a malformed chart is dropped, the party still reads')
+eq(Config.BATTLE_TYPE_TABLE3_MAX, 200, 'the chart cap leaves room for a type mod')
+
+-- ------- the sheet
+eq(Sheet3.wireType(18, 0), 18, "a mod's type id rides as it is")
+eq(Sheet3.wireType(17, 0), 17, "a cart type rides as it is")
+eq(Sheet3.wireType(40, 0), 0, 'a type past the wire cap fights as the fallback')
+eq(Sheet3.wireType(nil, 9), 9, 'no type: the fallback')
+eq(Sheet3.refereeEffect(85, 0), 85, 'a cart effect is kept')
+eq(Sheet3.refereeEffect(213, 0), 213, 'the last cart effect is kept')
+eq(Sheet3.refereeEffect(250, 0), Config.GEN3_EFFECT_SPLASH, "a mod's status effect fights as Splash")
+eq(Sheet3.refereeEffect(250, 90), Config.GEN3_EFFECT_HIT, "a mod's attack effect fights as a plain hit")
+
+-- An engine whose mod type (18) lives outside Types.TABLE.
+local CART = { 11, 10, 20, -1, -1, 0, 0, 7, 0 }
+local engineTypes = {
+  name = function(t)
+    if t == 18 then return 'MODTYPE' end
+    if t <= 17 then return 'T' .. t end
+    return nil
+  end,
+  typeCalc = function(atk, def)
+    if atk == 18 and def == 16 then return nil, nil, 2 end
+    if atk == 16 and def == 18 then return nil, nil, 0 end
+    if atk == 11 and def == 10 then return nil, nil, 2 end
+    return nil, nil, 1
+  end,
+}
+same(Sheet3.withModTypes(CART, engineTypes),
+  { 11, 10, 20, 18, 16, 20, 16, 18, 0, -1, -1, 0, 0, 7, 0 },
+  "a type the engine names past 17 gets its matchups, ahead of the sentinel")
+eq(Sheet3.withModTypes(CART, { name = function(t) return t <= 17 and 'T' or nil end,
+  typeCalc = engineTypes.typeCalc }), CART, 'no mod type: the cart table, untouched')
+eq(Sheet3.withModTypes(M, engineTypes), M, 'a table that already names the type is untouched')
+same(Sheet3.withModTypes(CART, { name = engineTypes.name, typeCalc = function() return nil, nil, 1 end }),
+  { 11, 10, 20, 18, 18, 10, -1, -1, 0, 0, 7, 0 },
+  'a mod type with only neutral matchups is still named, by one neutral row')
+-- ...so a chart naming it that way borrows nobody's rows for it.
+local NEUTRAL18 = { 11, 10, 20, 16, 16, 5, 18, 18, 10, -1, -1, 0, 0, 7, 0 }
+eq(Types.mergeCharts(NEUTRAL18, M), NEUTRAL18, 'a named neutral type borrows nothing')
+eq(Wire.battleParty({ battle = 'b1', generation = 3, mons = { (function()
+  local m = sheet(); m.types = { 25 }; return m end)() } }, 3) ~= nil, true,
+  'a Gen 3 sheet with a mod type past 19 reads')
+
+print(passed .. '/' .. passed .. ' checks passed (gen3_mod_types)')

@@ -885,6 +885,10 @@ function attempt(opts) {
       const bagFrom = str(entry.bagFrom);
       const party = [];
       let lead = null;
+      // The entry's own type chart (its owner's copy: a move mod's types),
+      // merged with the ruleset's below; none, and its moves fight on the
+      // ruleset's. A fight with no ruleset chart stays neutral for everyone.
+      const ownChart = self.typeTable ? Types.copyTable(entry.typeTable) : null;
       for (let seat = 1; seat <= seats; seat += 1) {
         // The cart's leads: the first usable mon, then the next one after it
         // (pokefirered/src/battle_controllers.c SetBattlePartyIds); none left,
@@ -920,6 +924,7 @@ function attempt(opts) {
           spare,
           bagFrom,
           noBattler: noBattler ? true : null,
+          typeTable: ownChart,
         };
         party.push(fighter);
         self.fighters.push(fighter);
@@ -943,6 +948,17 @@ function attempt(opts) {
       fighter.bag = lender.bag;
       fighter.bagNames = lender.bagNames;
     }
+  }
+  // Each seat's moves fight on its owner's chart (`_fightAs`). The ruleset's
+  // chart first borrows every row only a seat's chart knows (a type the host's
+  // copy lacks), so the computer's moves and the field's own damage see a mod's
+  // type too; then each seat's chart borrows what only the others know. Two
+  // copies that know the same types change nothing here.
+  for (const fighter of self.fighters) {
+    if (fighter.typeTable) self.typeTable = Types.mergeCharts(self.typeTable, fighter.typeTable);
+  }
+  for (const fighter of self.fighters) {
+    if (fighter.typeTable) fighter.typeTable = Types.mergeCharts(fighter.typeTable, self.typeTable);
   }
   for (const side of M.SIDES) {
     let holds = false;
@@ -2592,7 +2608,7 @@ Battle.prototype._pursuitBefore = function _pursuitBefore(fighter) {
       if (row && int(row.effect, -1) === E.PURSUIT && choice.target === fighter.slot
           && s !== 'SLP' && s !== 'FRZ' && int(fb.truantCounter, 0) === 0) {
         foe.acted = true;
-        this._fightAction(foe, choice, { pursuit: true });
+        this._fightAs(foe, choice, { pursuit: true });
         this._afterAction();
         this._faintSweep();
         this._drainExp();
@@ -2924,6 +2940,16 @@ Battle.prototype._useItem = function _useItem(fighter) {
   this._syncTeams();
 };
 
+// One fight action under its owner's type chart (create's merge): the move
+// is the owner's, so its matchups are too. The ruleset's chart is back the
+// moment the action ends.
+Battle.prototype._fightAs = function _fightAs(fighter, choice, opts) {
+  const saved = this.typeTable;
+  if (fighter.typeTable) this.typeTable = fighter.typeTable;
+  this._fightAction(fighter, choice, opts);
+  this.typeTable = saved;
+};
+
 Battle.prototype._resolveFights = function _resolveFights() {
   for (const r of (this.fightRows || [])) {
     if (truthy(this.result)) break;
@@ -2934,7 +2960,7 @@ Battle.prototype._resolveFights = function _resolveFights() {
       f.acted = true;
       if (truthy(r.flee)) this._wildFlee(f);
       else if (truthy(r.wally)) this._wallyThrow(f);
-      else this._fightAction(f, f.choice);
+      else this._fightAs(f, f.choice);
       this._afterAction();
     }
     this._faintSweep();

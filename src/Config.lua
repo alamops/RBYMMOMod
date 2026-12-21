@@ -281,7 +281,11 @@ M.MOD_ID = "rby_mmo"
 -- from the row the sheet carries (effect, power, type ...), never from a
 -- table of its own, so a number it has no list for plays by its effect.  A
 -- protocol-33 hub refuses such a sheet whole, which is why this moves.
-M.PROTOCOL = 34
+-- 35 lets a Gen 3 `mmo.battle_party` carry its seat's own `typeTable`, so a
+-- move mod's type (WoobleDex's Fairy) fights on its owner's chart and borrows
+-- rows a vanilla copy lacks; the chart cap goes 150 -> 200 triples.  A
+-- protocol-34 hub would drop the chart and fight Fairy as neutral.
+M.PROTOCOL = 35
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -741,8 +745,10 @@ M.BATTLE_METRONOME_POOL_MAX = 256
 --
 -- Gen 3's chart is not a rectangle but the cart's ORDERED list of
 -- `atk, def, mult` triples (the order is where the floors fall), so it has its
--- own cap in triples rather than a width: the cart has 112, and 150 leaves the
--- same data-pack slack BATTLE_TYPE_MAX leaves.  450 integers.
+-- own cap in triples rather than a width: the cart has 112.  150 left the
+-- same data-pack slack BATTLE_TYPE_MAX leaves; PROTOCOL 35 widens it to 200
+-- (600 integers) because a type mod adds rows (WoobleDex's Fairy is ~14) and a
+-- chart cut short loses its Foresight tail.
 --
 -- The move pool is Metronome's / Nature Power's / Sketch's source, one packed
 -- string per move ("num:effect:power:type:accuracy:pp:chance:target:priority:
@@ -751,7 +757,7 @@ M.BATTLE_METRONOME_POOL_MAX = 256
 -- is one node each and ~13 KB, well inside the 64 KiB line.  Both are thrown
 -- away with the battle, like every ruleset list.  Gen 1 / Gen 2 keep
 -- BATTLE_TYPE_MAX and BATTLE_METRONOME_POOL_MAX untouched.
-M.BATTLE_TYPE_TABLE3_MAX = 150
+M.BATTLE_TYPE_TABLE3_MAX = 200
 M.BATTLE_MOVE_POOL3_MAX = 360
 
 -- ------- solo battles
@@ -1654,6 +1660,17 @@ M.GEN3_START_ANCHOR_ID = "save"
 M.GEN3_SPECIES_MAX = 65535
 M.GEN3_MOVE_MAX = 65535
 M.GEN3_MOVE_LAST = 354
+-- What a move mod adds past the carts' own tables (PROTOCOL 35).  Types: the
+-- carts stop at 17 (DARK); a type mod's ids follow (WoobleDex's Fairy is 18)
+-- and ride the wire up to Wire.MOVE_TYPE_MAX (31).  Effects: the referee plays
+-- the carts' EFFECT_* 0..213 and nothing else, so a mod's own effect id
+-- (WoobleDex's 250) fights as a plain hit when the move has power, and as
+-- Splash ("But nothing happened!") when it has none -- never as some other
+-- cart effect that happens to share the clamped number.
+M.GEN3_TYPE_LAST = 17
+M.GEN3_EFFECT_LAST = 213
+M.GEN3_EFFECT_HIT = 0
+M.GEN3_EFFECT_SPLASH = 85
 M.GEN3_ITEM_MAX = 376
 M.GEN3_ABILITY_MAX = 77
 M.GEN3_NATURE_COUNT = 25
