@@ -65,6 +65,19 @@ local Gen = need("Gen")
 local CoopSim = need("CoopSim")
 local CoopField = need("CoopField")
 local Battlefield = need("Battlefield")
+local MonArt = need("MonArt")
+
+-- A sprite mod's art for the classic stage, fitted to the cart's box
+-- (MonArt.stagePic, issue #115), or nil to keep the engine's pic. Gen 1 / 2.
+local function modStagePic(game, mon, facePlayer)
+  if type(mon) ~= "table" then return nil end
+  return MonArt.stagePic(mon.species, Gen.generation(game), {
+    side = facePlayer and "back" or "front",
+    mon = mon,
+    data = game and game.data,
+    shiny = mon.shiny ~= nil and (mon.shiny and true or false) or nil,
+  })
+end
 -- Which particle effect a move / item / condition / stat stage wears. A
 -- catalogue, not a renderer: Battlefield draws what this resolves. Shared with
 -- MediatedBattle's twin so the two screens never disagree about what a move
@@ -819,8 +832,18 @@ function M.new(game, opts)
     damage = (not replayOnly) and eng.Damage or nil,
     status = eng.Status,
     turnOrder = eng.TurnOrder,
+    -- The engine's builder, with a sprite mod's art put on the battler it
+    -- hands back: a mod that draws by wrapping the engine's own battle
+    -- screen never reaches this stage (issue #115).
     makeBattler = (not replayOnly) and eng.BattleState
-      and eng.BattleState.makeBattler or nil,
+      and eng.BattleState.makeBattler and function(data, mon, facePlayer, save)
+        local battler = eng.BattleState.makeBattler(data, mon, facePlayer, save)
+        if type(battler) == "table" then
+          local pic = modStagePic(game, mon, facePlayer)
+          if pic then battler.sprite = pic end
+        end
+        return battler
+      end or nil,
     field = field,
     drain = field and CoopField.drain or nil,
     itemUse = (not replayOnly) and eng.ItemEffects and eng.ItemEffects.use or nil,
@@ -843,6 +866,8 @@ function M.new(game, opts)
     -- `battler.sprite`: backs for our own side, fronts for the far one.
     picFor = gen2Mediated and function(mon, facePlayer)
       if type(mon) ~= "table" then return nil end
+      local modPic = modStagePic(game, mon, facePlayer)
+      if modPic then return modPic end
       return Battlefield.gen2MonPic(game, mon.species,
         facePlayer and "back" or "front", mon.shiny and true or false, mon)
     end or nil,
@@ -7190,7 +7215,17 @@ local function seatFrontFor(self, slot, battler)
   -- record itself (`def.spriteFront`, what `src/ui/gen2/BattleState.lua:pic`
   -- reads). MediatedBattle's `seatFront` is the twin of this branch and carries
   -- the fuller note on what the Gold arm deliberately does not reproduce.
-  if Gen.generation(self.game) == 2 then
+  -- A sprite mod's own art first (issue #115), at its own size; nil with no
+  -- such mod, and the vanilla ladder below runs as before.
+  resolved = MonArt.arenaPic(species, {
+    side = "front", mon = (mon and mon.species == species) and mon or nil,
+    data = data,
+    shiny = (mon and mon.species == species and mon.shiny ~= nil)
+      and (mon.shiny and true or false) or nil,
+  })
+  if resolved then
+    -- the sprite mod drew it
+  elseif Gen.generation(self.game) == 2 then
     local def = data and type(data.pokemon) == "table" and species
       and data.pokemon[species] or nil
     local path = type(def) == "table" and def.spriteFront or nil

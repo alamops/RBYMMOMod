@@ -1651,4 +1651,26 @@ M.GEN3_IV_MAX = 31
 M.GEN3_EV_MAX = 255
 M.GEN3_EV_TOTAL_MAX = 510
 
+-- Monster art from sprite mods (src/MonArt.lua, issue #115).
+--
+-- SPRITE_MOD_IDS: mods whose `exports.frontArt(mon)` (the export
+-- g9-battle-sprites gave its readers) is asked for a front pic when nothing
+-- answered the `battle.mon_pic` hook. Order is preference. A mod that is not
+-- installed is skipped; none installed is the vanilla look.
+M.SPRITE_MOD_IDS = { "g9-battle-sprites-gen3", "g9-battle-sprites" }
+
+-- The box a sprite mod's pic is fitted into on the classic stage, per
+-- generation and side, at the size the stage draws it: Red's 7x7-tile front
+-- box and its back pic's 64 (WoobleSpritePack's own BACK_BOX: the cart's 28x28
+-- at 2x), Gold's 7x7 front and 6x6 back.
+M.MOD_PIC_BOX = {
+  [1] = { front = 56, back = 64 },
+  [2] = { front = 56, back = 48 },
+}
+
+-- Drawn in place of a monster this copy has no record of (a peer's species
+-- mod adds it, this player runs none): the first of these the local dex
+-- holds. The nameplate keeps the real name.
+M.STAND_IN_SPECIES = { "DITTO" }
+
 return M
