@@ -770,7 +770,10 @@ const EV_MAX = 65535;
 // species mods number past it (WoobleDex: 451-1089 and forms from 1090), and
 // the hub holds no species table to tell a mod's slot from a forged one.
 const GEN3_SPECIES_MAX = 65535; // Config.GEN3_SPECIES_MAX
-const GEN3_MOVE_MAX = 354; // Config.GEN3_MOVE_MAX
+// Moves likewise: the u16 move word, not MOVE_LAST (354), because a move mod
+// numbers past it (WoobleDex's new moves) and the referee plays a move from
+// the row the sheet carries, not from a table of its own.
+const GEN3_MOVE_MAX = 65535; // Config.GEN3_MOVE_MAX
 const GEN3_ITEM_MAX = 376; // Config.GEN3_ITEM_MAX
 const GEN3_ABILITY_MAX = 77; // Config.GEN3_ABILITY_MAX
 const GEN3_NATURE_COUNT = 25; // Config.GEN3_NATURE_COUNT

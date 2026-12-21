@@ -181,4 +181,16 @@ local client = assert(crystalHub:accept(peer))
 sent.type = Wire.HELLO
 crystalHub:receive(client, sent)
 eq(client.version, 'crystal', 'the Lua hub admits the actual client cart')
+-- A move mod's moves past MOVE_LAST 354 (PROTOCOL 34): the wire reads them,
+-- and Sketch writes one home only when this copy has a row for it.
+eq(Wire.battleMove(move('MODMOVE', 585), 3).num, 585, 'wire: a move past 354 reads')
+eq(Wire.battleMove(move('MODMOVE', 65535), 3).num, 65535, 'wire: up to the u16 move word')
+eq(Wire.battleMove(move('MODMOVE', 65536), 3), nil, 'wire: past the u16 move word is refused')
+Gen3.moveInfo = function(num) if num == 585 then return { name = 'MODMOVE' } end end
+local sk = { move('SKETCH', 166, 95, 0) }
+local got = Sheet.sketchSlots(sk, { move('MODMOVE', 585) })
+eq(got and got[1], 1, 'sketch: a mod move this copy knows is written home')
+eq(Sheet.sketchSlots(sk, { move('OTHER', 586) }), nil,
+  'sketch: a mod move this copy lacks stays in the fight')
+eq(Sheet.sketchSlots(sk, { move('TACKLE', 33) })[1], 1, 'sketch: a cart move needs no row check')
 print(string.format('%d/%d checks passed (gen3_growth_sketch)', passed, passed))

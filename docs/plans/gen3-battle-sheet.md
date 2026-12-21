@@ -416,7 +416,7 @@ read as the neutral value named below, never an error).
 | --- | --- | --- |
 | `id` | id string | token (`THUNDERBOLT`); the `anim` event carries it |
 | `name` | string ≤ 16 | opt, narration (fallback: `id` with `_` → space) |
-| `num` | 1..354 | pret `MOVE_*` number — the sim branches on it (Struggle 165, Curse 174, Snore 173, Sleep Talk 214, Heal Bell 215, Fly 19, Dig 91, Dive 291, Bounce 340, Sky Attack 143, Surf 57, Whirlpool 250, Doom Desire 353, Rage 99, Focus Punch 264, Protect 182, Detect 197, Endure 203, the sound-move and copy-forbidden lists, the partial-trap message set 20/35/83/128/250/328) |
+| `num` | 1..65535 | pret `MOVE_*` number, or a move mod's number past `MOVE_LAST` 354 (protocol 34; the cart's u16 move word — such a move plays by its row's `effect`, as no list below names it); the sim branches on it (Struggle 165, Curse 174, Snore 173, Sleep Talk 214, Heal Bell 215, Fly 19, Dig 91, Dive 291, Bounce 340, Sky Attack 143, Surf 57, Whirlpool 250, Doom Desire 353, Rage 99, Focus Punch 264, Protect 182, Detect 197, Endure 203, the sound-move and copy-forbidden lists, the partial-trap message set 20/35/83/128/250/328) |
 | `power` | 0..255 | |
 | `type` | 0..17 | |
 | `accuracy` | 0..100 | **percent**; 0 = never misses |

@@ -275,7 +275,13 @@ M.MOD_ID = "rby_mmo"
 -- sheet whole, and a protocol-32 client refuses the snapshot that carries
 -- one -- a fight that never starts with nothing to say why, which is what a
 -- version refusal turns into a sentence.
-M.PROTOCOL = 33
+-- 34 lifts the Gen 3 move row's `num` cap from 354 (the carts' MOVE_LAST) to
+-- 65535 the same way, so a move mod's numbers past 354 (WoobleDex's new
+-- moves, its new moves) can be used.  The referee resolves a move
+-- from the row the sheet carries (effect, power, type ...), never from a
+-- table of its own, so a number it has no list for plays by its effect.  A
+-- protocol-33 hub refuses such a sheet whole, which is why this moves.
+M.PROTOCOL = 34
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -1637,13 +1643,17 @@ M.GEN3_START_ANCHOR_ID = "save"
 -- So a sheet's speciesNum is bounded by the word the cart stores it in (pret
 -- PokemonSubstruct0's u16 `species`), 65535; whether this copy can describe
 -- the species is the client's question (Sheet3 asks Gen3.speciesInfo).
--- Moves stop at 354
--- (MOVE_LAST), items at 376 (Emerald's ITEMS_COUNT - 1; FireRed stops at
+-- Moves are the same case: the carts stop at 354 (MOVE_LAST, kept below as
+-- GEN3_MOVE_LAST for the Metronome / Sketch pool, which is the cart's own
+-- table), but a move mod numbers past it (WoobleDex's new moves), so a move
+-- row's `num` is bounded by the cart's u16 move word (pret
+-- PokemonSubstruct1 `moves[4]`), 65535.  Items stop at 376 (Emerald's ITEMS_COUNT - 1; FireRed stops at
 -- 374 and every FireRed id is an Emerald id), abilities at 77, natures are
 -- personality % 25.  IVs are 0..31 per stat, EVs 0..255 per stat and 510
 -- in all -- the Gen 1 / Gen 2 caps (15 and 65535 Stat Exp) do not apply.
 M.GEN3_SPECIES_MAX = 65535
-M.GEN3_MOVE_MAX = 354
+M.GEN3_MOVE_MAX = 65535
+M.GEN3_MOVE_LAST = 354
 M.GEN3_ITEM_MAX = 376
 M.GEN3_ABILITY_MAX = 77
 M.GEN3_NATURE_COUNT = 25

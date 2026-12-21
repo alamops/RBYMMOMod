@@ -454,7 +454,13 @@ function M.sketchSlots(prior, incoming)
     if type(was) ~= "table" or type(now) ~= "table" then return nil end
     if was.num ~= now.num then
       if was.num ~= 166 or not int(now.num, nil)
-          or now.num < 1 or now.num > 354 then return nil end
+          or now.num < 1 or now.num > (Config.GEN3_MOVE_MAX or 65535) then return nil end
+      -- From PROTOCOL 34 the foe may know a move mod's move (past MOVE_LAST)
+      -- that this copy has no row for; such a move cannot be written into
+      -- the save, so the Sketch stays in the fight only.
+      if now.num > (Config.GEN3_MOVE_LAST or 354) and not Gen3.moveInfo(now.num) then
+        return nil
+      end
       slots[#slots + 1] = i
     end
   end
@@ -910,6 +916,12 @@ function M.monFromSheet(sheet, session)
   local moves, pp, maxPp = {}, {}, {}
   for _, row in ipairs(type(sheet.moves) == "table" and sheet.moves or {}) do
     local num = int(type(row) == "table" and row.num, nil)
+    -- From PROTOCOL 34 a sheet may carry a move mod's move this copy has no
+    -- row for (the partner runs WoobleDex, this copy does not): the mon
+    -- keeps the moves it can, and none it cannot describe.
+    if num and num > (Config.GEN3_MOVE_LAST or 354) and not Gen3.moveInfo(num) then
+      num = nil
+    end
     if num and num > 0 and #moves < 4 then
       moves[#moves + 1] = num
       pp[#pp + 1] = clamp(int(row.pp, 0), 0, 64)
@@ -990,7 +1002,10 @@ function M.movePool()
   local hit = poolCache[key]
   if hit and hit.version == Gen3.version() then return hit.pool end
   local out = {}
-  local last = Config.GEN3_MOVE_MAX or 354
+  -- The cart's own table (MOVE_LAST), not GEN3_MOVE_MAX: Metronome only
+  -- rolls under 355 (battle_script_commands.c:7519), and a move mod's numbers
+  -- past it would only crowd the capped pool.
+  local last = Config.GEN3_MOVE_LAST or 354
   for id = 1, last do
     if #out >= M.MOVE_POOL_MAX then break end
     local info = Gen3.moveInfo(id)
