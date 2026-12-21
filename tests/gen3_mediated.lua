@@ -585,6 +585,11 @@ do
   eq(rebuilt.heldItem, 139, "monFromSheet: held item")
   eq(rebuilt.moves[1], 10, "monFromSheet: moves by number")
   eq(rebuilt.exp, Experience.expForLevel(3, 9), "monFromSheet: exp on the level's threshold")
+  -- A partner's species-mod slot (PROTOCOL 33) this copy has no row for is
+  -- no mon to keep: the catch reports it could not be added.
+  local foreign = assert(Sheet3.mon(SESSION, monOf(16, 9), 0))
+  foreign.speciesNum, foreign.speciesId = 1091, "1091"
+  eq(Sheet3.monFromSheet(foreign), nil, "monFromSheet: a species this copy cannot describe is refused")
 end
 
 -- ------------------------------------------------------------------

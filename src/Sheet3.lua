@@ -864,6 +864,11 @@ function M.monFromSheet(sheet, session)
   if not species or species < 1 then return nil end
   local P = engine("src.core.game3.pokemon")
   if not P then return nil end
+  -- From PROTOCOL 33 a sheet may name a species mod's slot past 411, and the
+  -- partner who sent it may run a mod this copy lacks.  A species this cart
+  -- has no row for is no mon it can keep (no name, stats or growth): the
+  -- caller says it could not be added rather than storing one.
+  if not Gen3.speciesInfo(species) then return nil end
   session = session or Gen3.session() or {}
   local level = clamp(int(sheet.level, 5), 1, 100)
   local personality = int(sheet.personality, 0) % 4294967296
