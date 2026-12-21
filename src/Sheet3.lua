@@ -669,6 +669,7 @@ function M.mon(session, mon, slot, opts)
     species = displayName(mon, species),
     speciesId = tostring(species),
     speciesNum = species,
+    speciesNational = Gen3.national(species),
     slot = clamp(int(slot, 0), 0, Wire.SLOT_MAX or 5),
     level = level,
     hp = hp,
@@ -854,21 +855,45 @@ function M.applyToMon(mon, sheet)
   return true
 end
 
+-- This copy's internal species for a sheet another copy cut, or nil when it
+-- cannot keep that species.  From PROTOCOL 33 a sheet may name a species
+-- mod's slot past 411, and the partner who sent it may run a different
+-- species mod (or none): the same slot can be another species here, or no
+-- species at all.  The sheet's National Dex number is the identity the two
+-- copies share, so:
+--   * the slot is kept when this copy has a row for it and (when the sheet
+--     states one) it is the same National number -- a form keeps its form;
+--   * otherwise the National number is looked up in this copy's own table,
+--     so a species two mods number differently still lands as itself;
+--   * otherwise nil: no row, or a National number this copy does not know.
+-- A sheet without a National number (an older client's) is read by slot.
+function M.localSpecies(sheet)
+  if type(sheet) ~= "table" then return nil end
+  local species = int(sheet.speciesNum, nil) or int(sheet.speciesId, nil)
+  if not species or species < 1 then return nil end
+  local nat = int(sheet.speciesNational, nil)
+  if nat and nat < 1 then nat = nil end
+  if Gen3.speciesInfo(species) and (not nat or Gen3.national(species) == nat) then
+    return species
+  end
+  if not nat then return nil end
+  local here = Gen3.speciesFromNational(nat)
+  if here and here >= 1 and Gen3.speciesInfo(here) and Gen3.national(here) == nat then
+    return here
+  end
+  return nil
+end
+
 -- A party mon rebuilt from a caught sheet (the referee's copy of the wild
 -- mon, with the IVs / EVs / personality passthrough the sheet carries).  The
 -- engine recomputes its stats and exp from its own tables, so the result is
 -- the cart's mon at that level, holding what the fight left it holding.
 function M.monFromSheet(sheet, session)
   if type(sheet) ~= "table" then return nil end
-  local species = int(sheet.speciesNum, nil) or int(sheet.speciesId, nil)
-  if not species or species < 1 then return nil end
+  local species = M.localSpecies(sheet)
+  if not species then return nil end
   local P = engine("src.core.game3.pokemon")
   if not P then return nil end
-  -- From PROTOCOL 33 a sheet may name a species mod's slot past 411, and the
-  -- partner who sent it may run a mod this copy lacks.  A species this cart
-  -- has no row for is no mon it can keep (no name, stats or growth): the
-  -- caller says it could not be added rather than storing one.
-  if not Gen3.speciesInfo(species) then return nil end
   session = session or Gen3.session() or {}
   local level = clamp(int(sheet.level, 5), 1, 100)
   local personality = int(sheet.personality, 0) % 4294967296

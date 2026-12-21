@@ -503,6 +503,7 @@ local function copyMon(raw, fallback)
     species = str(raw.species) or "?",
     speciesId = str(raw.speciesId),
     speciesNum = max(0, int(raw.speciesNum, 0)),
+    speciesNational = int(raw.speciesNational, nil),
     slot = max(0, int(raw.slot, max(0, int(fallback, 0)))),
     level = clamp(int(raw.level, 1), 1, 100),
     hp = hp, maxHp = maxHp,
@@ -2701,6 +2702,7 @@ function Battle:_caughtSheet(b, ball)
   for i = 1, #mon.moves do moves[i] = copyMove(mon.moves[i]) end
   return {
     generation = 3, species = mon.species, speciesId = mon.speciesId, speciesNum = mon.speciesNum,
+    speciesNational = mon.speciesNational,
     level = mon.level, hp = mon.hp, maxHp = mon.maxHp, status = mon.status,
     stats = { atk = mon.stats.atk, def = mon.stats.def, spe = mon.stats.spe,
               spa = mon.stats.spa, spd = mon.stats.spd },

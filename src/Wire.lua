@@ -2367,6 +2367,13 @@ local function battleMon3(raw)
     out.speciesId = id3(raw.speciesId)
     if not out.speciesId then return nil end
   end
+  -- PROTOCOL 33: the species' National Dex number, the identity two copies
+  -- share when their species mods put different species in the same internal
+  -- slot (speciesNum).  Optional; refused when present and unreadable.
+  if raw.speciesNational ~= nil then
+    out.speciesNational = M.int(raw.speciesNational, 1, Config.GEN3_SPECIES_MAX)
+    if out.speciesNational == nil then return nil end
+  end
   if raw.slot ~= nil then
     out.slot = M.int(raw.slot, 0, M.SLOT_MAX)
     if out.slot == nil then return nil end

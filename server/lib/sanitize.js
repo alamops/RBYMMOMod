@@ -1942,6 +1942,12 @@ function cleanBattleMon3(raw) {
     if (!speciesId) return null;
     mon.speciesId = speciesId;
   }
+  // PROTOCOL 33: the species' National Dex number (Wire.lua battleMon3).
+  if (present(raw.speciesNational)) {
+    const speciesNational = luaInt(raw.speciesNational, 1, GEN3_SPECIES_MAX);
+    if (speciesNational === null) return null;
+    mon.speciesNational = speciesNational;
+  }
   if (present(raw.slot)) {
     const slot = luaInt(raw.slot, 0, SLOT_MAX);
     if (slot === null) return null;
