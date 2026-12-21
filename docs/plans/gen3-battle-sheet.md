@@ -496,7 +496,8 @@ player's own game at runtime.
   send the engine's type id unchanged up to `Wire.MOVE_TYPE_MAX` (31); a type
   past that fights as NORMAL (a move) or MYSTERY (a species) rather than having
   the hub refuse the sheet. They used to be clamped to 0..17, which made a
-  Fairy move fight as DARK.
+  Fairy move fight as DARK. Gen 3 sheet and evolution `types` read up to the
+  same 31 on both twins (Gen 1/2 keep `BATTLE_TYPE_MAX`).
 - **Each seat's moves fight on its owner's chart.** A Gen 3
   `mmo.battle_party` may carry `typeTable` (the §3.1 shape, read by
   `Sheet3.typeTable`); the hub copies it onto that human seat. At `create`
@@ -512,7 +513,9 @@ player's own game at runtime.
 - **A type outside `Types.TABLE`.** If the engine names a type past 17 that no
   table row mentions (the mod's matchups live in an overlay), `Sheet3` asks
   the engine's own `Types.typeCalc` for each single-typed pair and adds the
-  non-neutral answers as rows (`Sheet3.withModTypes`).
+  non-neutral answers as rows (`Sheet3.withModTypes`). A type whose every
+  answer is neutral still gets one neutral row (`x, x, 10`) so the chart names
+  it and borrows no other copy's rows for it.
 - **Effects the referee cannot play.** The referee implements EFFECT_* 0..213.
   A move whose effect is past that is mod code only that copy runs, so
   `Sheet3.refereeEffect` sends it as EFFECT_HIT when it has power and as

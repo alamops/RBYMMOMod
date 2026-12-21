@@ -60,6 +60,8 @@ test('a Gen 3 party keeps its own chart; a bad one is dropped, not refused', () 
   const bad = sanitize.cleanBattleParty(party([1, 2]), 3);
   assert.ok(bad && bad.typeTable === undefined);
   assert.equal(sanitize.BATTLE_TYPE_TABLE3_MAX, 200);
+  const past19 = sanitize.cleanBattleParty({ battle: 'b1', generation: 3, mons: [mon(25)] }, 3);
+  assert.ok(past19, 'a Gen 3 sheet with a mod type past 19 reads');
 });
 
 test('mergeCharts reads the same on both twins', (t) => {
@@ -70,10 +72,11 @@ test('mergeCharts reads the same on both twins', (t) => {
     local cases = { ${cases.map(([a, b]) => `{ {${a.join(',')}}, {${b.join(',')}} }`).join(',')} }
     for _, c in ipairs(cases) do print(table.concat(Types.mergeCharts(c[1], c[2]), ",")) end`;
   const run = spawnSync('luajit', ['-e', lua], { encoding: 'utf8' });
-  if (run.error || run.status !== 0) {
+  if (run.error && run.error.code === 'ENOENT') {
     t.skip('luajit not on PATH');
     return;
   }
+  assert.ok(!run.error && run.status === 0, `luajit failed: ${run.error || run.stderr}`);
   const want = cases.map(([a, b]) => Types.mergeCharts(a, b).join(','));
   assert.deepEqual(run.stdout.trim().split('\n'), want);
 });

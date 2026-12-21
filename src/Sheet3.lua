@@ -1071,12 +1071,19 @@ function M.withModTypes(rows, Types)
   local isFresh = {}
   for _, t in ipairs(fresh) do isFresh[t] = true end
   for _, n in ipairs(fresh) do
+    local before = #extra
     for _, t in ipairs(axis) do
       add(n, t)
       if not isFresh[t] then add(t, n) end
     end
+    -- A type the engine names whose every matchup is neutral still has to be
+    -- named in the chart, or the referee would lend it another copy's rows
+    -- (Types.mergeCharts borrows only for types a chart never mentions): one
+    -- neutral row (x10) says "this copy knows it" and changes no damage.
+    if #extra == before then
+      extra[#extra + 1] = n; extra[#extra + 1] = n; extra[#extra + 1] = 10
+    end
   end
-  if #extra == 0 then return rows end
   local cut = #rows + 1
   for i = 1, #rows - 2, 3 do
     if rows[i] == -1 then cut = i; break end

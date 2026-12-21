@@ -1920,7 +1920,7 @@ function cleanBattleMon3(raw) {
   const types = [];
   for (const entry of typeList) {
     if (types.length >= 2) break;
-    const t = luaInt(entry, 0, BATTLE_TYPE_MAX - 1);
+    const t = luaInt(entry, 0, MOVE_TYPE_MAX);
     if (t === null) return null;
     types.push(t);
   }
@@ -3229,7 +3229,7 @@ function cleanBattleMoveset(raw, generation) {
       const types = [];
       for (const entry of typeList) {
         if (types.length >= 2) return null;
-        const t = luaInt(entry, 0, BATTLE_TYPE_MAX - 1);
+        const t = luaInt(entry, 0, MOVE_TYPE_MAX);
         if (t === null) return null;
         types.push(t);
       }

@@ -2345,7 +2345,7 @@ local function battleMon3(raw)
   local types = {}
   for _, entry in ipairs(raw.types) do
     if #types >= 2 then break end
-    local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
+    local t = M.int(entry, 0, M.MOVE_TYPE_MAX)
     if t == nil then return nil end
     types[#types + 1] = t
   end
@@ -3983,7 +3983,7 @@ function M.battleMoveset(raw, generation)
       local types = {}
       for _, entry in ipairs(raw.types) do
         if #types >= 2 then return nil end
-        local t = M.int(entry, 0, Config.BATTLE_TYPE_MAX - 1)
+        local t = M.int(entry, 0, M.MOVE_TYPE_MAX)
         if t == nil then return nil end
         types[#types + 1] = t
       end

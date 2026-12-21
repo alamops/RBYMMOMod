@@ -136,5 +136,14 @@ same(Sheet3.withModTypes(CART, engineTypes),
 eq(Sheet3.withModTypes(CART, { name = function(t) return t <= 17 and 'T' or nil end,
   typeCalc = engineTypes.typeCalc }), CART, 'no mod type: the cart table, untouched')
 eq(Sheet3.withModTypes(M, engineTypes), M, 'a table that already names the type is untouched')
+same(Sheet3.withModTypes(CART, { name = engineTypes.name, typeCalc = function() return nil, nil, 1 end }),
+  { 11, 10, 20, 18, 18, 10, -1, -1, 0, 0, 7, 0 },
+  'a mod type with only neutral matchups is still named, by one neutral row')
+-- ...so a chart naming it that way borrows nobody's rows for it.
+local NEUTRAL18 = { 11, 10, 20, 16, 16, 5, 18, 18, 10, -1, -1, 0, 0, 7, 0 }
+eq(Types.mergeCharts(NEUTRAL18, M), NEUTRAL18, 'a named neutral type borrows nothing')
+eq(Wire.battleParty({ battle = 'b1', generation = 3, mons = { (function()
+  local m = sheet(); m.types = { 25 }; return m end)() } }, 3) ~= nil, true,
+  'a Gen 3 sheet with a mod type past 19 reads')
 
 print(passed .. '/' .. passed .. ' checks passed (gen3_mod_types)')
