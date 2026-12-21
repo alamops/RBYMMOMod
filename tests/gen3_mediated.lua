@@ -608,8 +608,10 @@ do
      "localSpecies: a slot that is another species here is remapped by National number")
   eq(Sheet3.localSpecies({ speciesNum = 1090, speciesNational = 999 }), nil,
      "localSpecies: a National number this copy does not know is refused")
-  eq(Sheet3.localSpecies({ speciesNum = 1090 }), 1090,
-     "localSpecies: a sheet without a National number is read by slot")
+  eq(Sheet3.localSpecies({ speciesNum = 1090 }), nil,
+     "localSpecies: a mod slot without a National number has no identity, and is refused")
+  eq(Sheet3.localSpecies({ speciesNum = 16 }), 16,
+     "localSpecies: a cart species without one is read by slot")
   local stated = assert(Sheet3.mon(SESSION, monOf(1090, 12), 0))
   eq(stated.speciesNational, 1000, "sheet: the National Dex number rides the sheet")
   local wired = Wire.battleMon(stated)
