@@ -4,7 +4,7 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
-## [1.5.7] - 2026-12-21
+## [1.5.8] - 2026-12-21
 
 ### Fixed
 
@@ -23,7 +23,7 @@ here must match `manifest.version`.
 
 ### Changed
 
-- **Protocol 34.** Players and the hub must all be on 1.5.7 or newer to meet;
+- **Protocol 34.** Players and the hub must all be on 1.5.8 or newer to meet;
   an older hub or client is refused with a message naming both versions.
 
 ## [1.5.6] - 2026-12-21
