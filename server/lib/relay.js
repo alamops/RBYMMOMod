@@ -210,7 +210,10 @@ function defaultSpriteFor(generation) {
 // 31: Gen 3 growth on battle_moveset; a protocol-30 referee drops it.
 // 32: Gen 3 evolution on battle_moveset and the referee's `evolve` event;
 // a protocol-31 referee drops it and keeps the pre-evo sheet.
-const PROTOCOL = 32;
+// 33: a Gen 3 sheet's speciesNum reads 1..65535, not 1..411, so species
+// mods' slots past SPECIES_LAST can fight; a protocol-32 hub refuses those
+// sheets whole. Fuller note in src/Config.lua.
+const PROTOCOL = 33;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long

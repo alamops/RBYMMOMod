@@ -270,6 +270,11 @@ M.SIDES = { "a", "b" }
 -- side b is never the player's side.  The same three modes as EXP_MODES below.
 M.BADGE_MODES = { wild = true, coop_wild = true, coop_npc = true }
 
+-- An evolved form's speciesNum bound: Config.GEN3_SPECIES_MAX, the cart's u16
+-- species word, because a species mod numbers past SPECIES_LAST (411).  The
+-- sim reads speciesNum only against named species (Light Ball, Soul Dew ...).
+M.SPECIES_MAX = 65535
+
 -- The cart families whose obedience rules differ (engine BattleProfile.family):
 -- FireRed / LeafGreen exempt Focus Punch from the random-move branch
 -- (`obedienceFocusPunchExempt`, battle/profile.lua:34), Emerald does not
@@ -725,7 +730,7 @@ function Battle:evolve(playerId, monIndex, fields)
   local mon = fighter and fighter.side == "a" and fighter.mons[int(monIndex, 0)] or nil
   if not (mon and mon.hp > 0 and type(fields) == "table") then return false end
   local species = int(fields.speciesNum, nil)
-  if not species or species < 1 or species > 411 then return false end
+  if not species or species < 1 or species > M.SPECIES_MAX then return false end
   local types = mon.types
   if fields.types ~= nil then
     if type(fields.types) ~= "table" then return false end

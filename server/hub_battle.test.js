@@ -2017,6 +2017,21 @@ function testGen3DialectAndLimits() {
     'but an upload without them does not');
   ok(sanitize.cleanBattleParty({ battle: 'b1', mons: [mon3()], generation: 2 }, 3) === null,
     'a party claiming another generation is refused on a Gen 3 hub');
+  // A species mod's slot past the carts' SPECIES_LAST (411): WoobleDex puts
+  // National #387-1025 at dex + 64 and its forms from 1090 (PROTOCOL 33).
+  for (const n of [412, 451, 1089, 1090, 65535]) {
+    const modded = mon3();
+    modded.speciesNum = n;
+    const read = sanitize.cleanBattleMon(modded);
+    ok(read && read.speciesNum === n, `a Gen 3 sheet with species-mod slot ${n} reads`);
+    ok(sanitize.cleanBattleParty({ battle: 'b1', mons: [modded] }, 3),
+      `and uploads as a party (slot ${n})`);
+  }
+  for (const n of [0, -1, 65536, 'MEW']) {
+    const bad = mon3();
+    bad.speciesNum = n;
+    ok(sanitize.cleanBattleMon(bad) === null, `speciesNum ${JSON.stringify(n)} is refused`);
+  }
   const mixed = {
     generation: 2,
     species: 'OLDER',

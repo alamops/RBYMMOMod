@@ -475,6 +475,12 @@ test('Gen 3 battle caps match Config.lua and sanitize.js', () => {
   }
   assert.strictEqual(sanitize.BATTLE_TYPE_TABLE3_MAX, 150, 'docs/plans/gen3-battle-sheet.md §3.1');
   assert.strictEqual(sanitize.BATTLE_MOVE_POOL3_MAX, 360, 'docs/plans/gen3-battle-sheet.md §3.3');
+  // The referee's evolve bound is the sheet's species cap, on both twins.
+  const turn3 = read('src/BattleSim3/Turn.lua');
+  assert.strictEqual(luaNumber(turn3, 'SPECIES_MAX', 'BattleSim3/Turn.lua'), sanitize.GEN3_SPECIES_MAX,
+    'BattleSim3 Turn.SPECIES_MAX and sanitize.GEN3_SPECIES_MAX must match');
+  assert.strictEqual(require('./lib/battle3').Turn.SPECIES_MAX, sanitize.GEN3_SPECIES_MAX,
+    'battle3 Turn.SPECIES_MAX and sanitize.GEN3_SPECIES_MAX must match');
 });
 
 test('Gen 3 sheet bounds match Wire.lua and sanitize.js', () => {

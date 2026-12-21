@@ -632,7 +632,7 @@ function M.mon(session, mon, slot, opts)
   if type(mon) ~= "table" then return nil, "not a mon" end
   if isEgg(mon) then return nil, "an egg" end
   local species = speciesOf(mon)
-  if not species or species < 1 or species > (Config.GEN3_SPECIES_MAX or 411) then
+  if not species or species < 1 or species > (Config.GEN3_SPECIES_MAX or 65535) then
     return nil, "unknown species"
   end
   local info = Gen3.speciesInfo(species)
@@ -782,7 +782,7 @@ end
 function M.evolveFields(mon)
   if type(mon) ~= "table" then return nil end
   local sp = speciesOf(mon)
-  if not sp or sp < 1 or sp > (Config.GEN3_SPECIES_MAX or 411) then return nil end
+  if not sp or sp < 1 or sp > (Config.GEN3_SPECIES_MAX or 65535) then return nil end
   local moves = M.moves(mon)
   if #moves == 0 then return nil end
   local out = {

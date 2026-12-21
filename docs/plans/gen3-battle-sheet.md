@@ -381,7 +381,7 @@ read as the neutral value named below, never an error).
 | `generation` | 3 | yes | dialect tag |
 | `species` | string ≤ 10 | yes | prose name (nickname when the mon has one); narration only |
 | `speciesId` | id string | opt | registry / art id passed through to `send`/`switch`/`exp` events (T8 decides: the internal species number as a string) |
-| `speciesNum` | int 1..411 | yes | pret internal `SPECIES_*`; the sim branches on 25 Pikachu (Light Ball), 83 Farfetch'd (Stick), 104/105 Cubone/Marowak (Thick Club), 113 Chansey (Lucky Punch), 132 Ditto (Metal Powder), 373 Clamperl (DeepSea items), 385 Castform (Forecast), 407/408 Latias/Latios (Soul Dew) |
+| `speciesNum` | int 1..65535 | yes | pret internal `SPECIES_*`, or a species mod's slot past `SPECIES_LAST` 411 (protocol 33; the cart's u16 species word); the sim branches on 25 Pikachu (Light Ball), 83 Farfetch'd (Stick), 104/105 Cubone/Marowak (Thick Club), 113 Chansey (Lucky Punch), 132 Ditto (Metal Powder), 373 Clamperl (DeepSea items), 385 Castform (Forecast), 407/408 Latias/Latios (Soul Dew) |
 | `slot` | 0..5 | opt | sender's party index (defaults to upload order) |
 | `level` | 1..100 | yes | |
 | `hp`, `maxHp` | 0..999 / 1..999 | yes | |
@@ -1191,7 +1191,7 @@ its next send-out. PvP and facility fights without experience refuse growth.
 ### Mid-battle evolution (protocol 32)
 
 A Gen 3 level-up evolution is published on the same `mmo.battle_moveset`:
-optional `species` (display name), `speciesId` and `speciesNum` (1..411),
+optional `species` (display name), `speciesId` and `speciesNum` (1..65535 from protocol 33),
 `types` (one or two chart indices), `ability` (0..77), `abilityName`,
 `weight` (0..9999) and `beatUp` (`atk` / `def` 1..255). The client builds them
 from `Sheet3.evolveFields(mon)` after `Evolution.apply`, so the hub holds no

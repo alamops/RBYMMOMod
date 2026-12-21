@@ -4,6 +4,24 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.6] - 2026-12-21
+
+### Fixed
+
+- **Species-mod Pokemon past #411 can now fight on FireRed, LeafGreen and
+  Emerald.** The hub and every client refused a Gen 3 battle sheet whose
+  species number went past the carts' own last species (411), so a party
+  holding one of WoobleDex's new Pokemon (internal slots 451-1089, forms from
+  1090) could not start an MMO battle, and a mid-battle evolution into one was
+  dropped. The bound is now the cart's 16-bit species word (65535); whether a
+  species can be drawn and described is still each client's own check.
+
+### Changed
+
+- **Protocol 33.** Players and the hub must all be on 1.5.6 or newer to meet;
+  an older hub or client is refused with a message naming both versions,
+  rather than silently refusing the fight.
+
 ## [1.5.4] - 2026-12-17
 
 ### Fixed

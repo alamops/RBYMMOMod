@@ -524,6 +524,34 @@ do
   eq(Sheet3.mon(SESSION, { species = 999, level = 5, moves = { 10 } }, 0), nil,
      "a species this cart has no row for is skipped")
   eq(Sheet3.mon(SESSION, monOf(4, 5, { moves = {} }), 0), nil, "a mon with no moves is skipped")
+
+  -- A species mod's slot past the carts' SPECIES_LAST (411): WoobleDex puts
+  -- National #387-1025 at dex + 64 and its forms from 1090 (PROTOCOL 33).
+  -- An invented row in slot 1090, shaped like CHARMANDER's.
+  P3._names[1090] = "MODMON"
+  P3._types[1090] = P3._types[4]
+  P3._stats[1090] = P3._stats[4]
+  P3._speciesMeta[1090] = P3._speciesMeta[4]
+  P3._abilities[1090] = P3._abilities[4]
+  P3._learnsets[1090] = P3._learnsets[4]
+  local Wire = need("Wire")
+  local modded = Sheet3.mon(SESSION, monOf(1090, 12), 0)
+  eq(modded and modded.speciesNum, 1090, "sheet: a species mod's slot past 411 fights")
+  eq(modded and modded.speciesId, "1090", "sheet: ...under its own id")
+  local onWire = modded and Wire.battleMon(modded)
+  eq(onWire and onWire.speciesNum, 1090, "wire: the hub dialect keeps a slot past 411")
+  local upload = modded and Wire.battleParty({ battle = "mod", mons = { modded } }, 3)
+  eq(upload and upload.mons[1].speciesNum, 1090, "wire: ...and a party carrying one uploads")
+  local evo = Sheet3.evolveFields(monOf(1090, 12))
+  eq(evo and evo.speciesNum, 1090, "evolve: a slot past 411 is an evolution the referee hears of")
+  for _, n in ipairs({ 0, 65536 }) do
+    local bad = {}
+    for k, v in pairs(modded or {}) do bad[k] = v end
+    bad.speciesNum = n
+    eq(Wire.battleMon(bad), nil, "wire: speciesNum " .. n .. " is still refused")
+  end
+  eq(Sheet3.mon(SESSION, { species = 1091, level = 5, moves = { 10 } }, 0), nil,
+     "a mod slot this copy has no row for is still skipped")
   local bare = monOf(4, 12)
   bare.attack, bare.maxHp = nil, nil
   local recomputed = assert(Sheet3.mon(SESSION, bare, 0))
