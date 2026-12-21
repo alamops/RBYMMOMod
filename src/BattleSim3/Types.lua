@@ -83,6 +83,47 @@ function M.copyTable(raw)
   return out
 end
 
+-- A seat's own chart with the rows only another chart knows: every row of
+-- `other` whose attacking or defending type `own` never names, in `other`'s
+-- order, ahead of `own`'s Foresight sentinel (a mod's type is never a
+-- Foresight immunity).  `own` is never edited, so two copies that know the
+-- same types merge to `own` exactly -- a fight with no new types is the
+-- fight it always was.  This is how a move mod's type (a Fairy at 18) fights
+-- a player whose copy has no rows for it: each seat's moves use its owner's
+-- chart, and a type that owner does not know borrows the rows of whoever does.
+-- Returns `own` itself when nothing is added; nil when `own` is nil.
+function M.mergeCharts(own, other)
+  if type(own) ~= "table" then return nil end
+  if type(other) ~= "table" then return own end
+  local known, have = {}, {}
+  for i = 1, #own - 2, 3 do
+    local a, d = own[i], own[i + 1]
+    if a >= 0 then known[a] = true end
+    if d >= 0 then known[d] = true end
+    have[a .. ":" .. d] = true
+  end
+  local extra = {}
+  for i = 1, #other - 2, 3 do
+    local a, d, m = other[i], other[i + 1], other[i + 2]
+    local key = a .. ":" .. d
+    if a >= 0 and d >= 0 and not (known[a] and known[d]) and not have[key] then
+      have[key] = true
+      extra[#extra + 1] = a
+      extra[#extra + 1] = d
+      extra[#extra + 1] = m
+    end
+  end
+  if #extra == 0 then return own end
+  local out, cut = {}, #own + 1
+  for i = 1, #own - 2, 3 do
+    if own[i] == M.FORESIGHT_SENTINEL then cut = i; break end
+  end
+  for i = 1, cut - 1 do out[#out + 1] = own[i] end
+  for i = 1, #extra do out[#out + 1] = extra[i] end
+  for i = cut, #own do out[#out + 1] = own[i] end
+  return out
+end
+
 -- pokefirered/src/battle_script_commands.c:1274
 --
 -- Returns dmg (nil in, nil out), flags { super, notVery, immune } and the

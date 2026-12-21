@@ -87,6 +87,46 @@ function copyTable(raw) {
   return out;
 }
 
+// A seat's own chart with the rows only another chart knows: every row of
+// `other` whose attacking or defending type `own` never names, in `other`'s
+// order, ahead of `own`'s Foresight sentinel (a mod's type is never a
+// Foresight immunity). `own` is never edited, so two copies that know the
+// same types merge to `own` exactly -- a fight with no new types is the
+// fight it always was. This is how a move mod's type (a Fairy at 18) fights
+// a player whose copy has no rows for it: each seat's moves use its owner's
+// chart, and a type that owner does not know borrows the rows of whoever does.
+// Returns `own` itself when nothing is added; null when `own` is null.
+function mergeCharts(own, other) {
+  if (!Array.isArray(own)) return null;
+  if (!Array.isArray(other)) return own;
+  const known = new Set();
+  const have = new Set();
+  for (let i = 1; i <= own.length - 2; i += 3) {
+    const a = own[i - 1];
+    const d = own[i];
+    if (a >= 0) known.add(a);
+    if (d >= 0) known.add(d);
+    have.add(`${a}:${d}`);
+  }
+  const extra = [];
+  for (let i = 1; i <= other.length - 2; i += 3) {
+    const a = other[i - 1];
+    const d = other[i];
+    const m = other[i + 1];
+    const key = `${a}:${d}`;
+    if (a >= 0 && d >= 0 && !(known.has(a) && known.has(d)) && !have.has(key)) {
+      have.add(key);
+      extra.push(a, d, m);
+    }
+  }
+  if (extra.length === 0) return own;
+  let cut = own.length + 1;
+  for (let i = 1; i <= own.length - 2; i += 3) {
+    if (own[i - 1] === FORESIGHT_SENTINEL) { cut = i; break; }
+  }
+  return own.slice(0, cut - 1).concat(extra, own.slice(cut - 1));
+}
+
 // pokefirered/src/battle_script_commands.c:1274
 //
 // Returns [dmg (null in, null out), flags { super, notVery, immune }, product]
@@ -143,5 +183,5 @@ function effectivenessOf(table, atkType, def1, def2, foresight) {
 }
 
 module.exports = {
-  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, typeCalc, effectivenessOf,
+  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, mergeCharts, typeCalc, effectivenessOf,
 };

@@ -3117,6 +3117,13 @@ function M.battleParty(raw, generation)
       if out.countSpeciesTypes == nil then return nil end
     end
   end
+  -- PROTOCOL 35: a Gen 3 seat's own type chart (its copy's, a move mod's
+  -- types included), which its moves fight on (BattleSim3 Types.mergeCharts).
+  -- Unreadable is dropped, not refused: the seat then fights on the ruleset's
+  -- chart, the way every seat did before.
+  if partyGen == 3 and raw.typeTable ~= nil then
+    out.typeTable = typeTable3(raw.typeTable)
+  end
 
   if type(raw.mons) ~= "table" then return nil end
   local mons = {}

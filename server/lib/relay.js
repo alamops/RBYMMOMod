@@ -215,7 +215,9 @@ function defaultSpriteFor(generation) {
 // sheets whole. Fuller note in src/Config.lua.
 // 34: a Gen 3 move row's num reads 1..65535, not 1..354, so move mods' new
 // moves can be used; a protocol-33 hub refuses those sheets whole.
-const PROTOCOL = 34;
+// 35: a Gen 3 mmo.battle_party may carry its seat's own typeTable, which that
+// seat's moves fight on (a move mod's types); the chart cap is 200 triples.
+const PROTOCOL = 35;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long
@@ -3821,6 +3823,9 @@ class Relay {
       // Gold's count-as-species types (K23), as fillBattleParty left them on
       // this seat (a seat dealt the whole party alone).
       if (npc && party.countSpeciesTypes) entry.countSpeciesTypes = party.countSpeciesTypes;
+      // PROTOCOL 35: a Gen 3 human seat's own type chart, as cleanBattleParty
+      // read it; its moves fight on it (lib/battle3 Types.mergeCharts).
+      if (this.generation === 3 && !npc && party.typeTable) entry.typeTable = party.typeTable;
       // Gen 2 and Gen 3 only, and only a human seat's: an NPC seat has no
       // connection and so no cart, and the referees read side a's anyway.
       // Every human is still connected here -- a seat that drops while the

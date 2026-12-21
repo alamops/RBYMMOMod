@@ -1703,6 +1703,14 @@ function M.sendParty(transport, battle, mons, side, bag, badges, seat)
     end
     if same then msg.generation = gen end
   end
+  -- PROTOCOL 35: a Gen 3 player's own type chart, which their moves fight on
+  -- (BattleSim3 Types.mergeCharts) -- a move mod's types (WoobleDex's Fairy)
+  -- are only in the chart of a copy that runs it.  An NPC or wild upload
+  -- (side "b") is the computer's, and fights on the ruleset's chart.
+  if msg.generation == 3 and side ~= "b" and type(seat) ~= "table" then
+    local ok, chart = pcall(Sheet3.typeTable)
+    if ok and type(chart) == "table" then msg.typeTable = chart end
+  end
   transport:send(Wire.BATTLE_PARTY, msg)
   return true
 end

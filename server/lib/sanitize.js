@@ -779,7 +779,7 @@ const GEN3_ABILITY_MAX = 77; // Config.GEN3_ABILITY_MAX
 const GEN3_NATURE_COUNT = 25; // Config.GEN3_NATURE_COUNT
 const GEN3_IV_MAX = 31; // Config.GEN3_IV_MAX
 const GEN3_EV_MAX = 255; // Config.GEN3_EV_MAX
-const BATTLE_TYPE_TABLE3_MAX = 150; // Config.BATTLE_TYPE_TABLE3_MAX (triples)
+const BATTLE_TYPE_TABLE3_MAX = 200; // Config.BATTLE_TYPE_TABLE3_MAX (triples)
 const BATTLE_MOVE_POOL3_MAX = 360; // Config.BATTLE_MOVE_POOL3_MAX
 const POWER3_MAX = 255;
 const ACCURACY3_MAX = 100; // percent in Gen 3, not a 0..255 byte
@@ -2627,6 +2627,14 @@ function cleanBattleParty(raw, hubGeneration) {
       if (!countSpeciesTypes) return null;
       party.countSpeciesTypes = countSpeciesTypes;
     }
+  }
+  // PROTOCOL 35: a Gen 3 seat's own type chart (its copy's, a move mod's
+  // types included), which its moves fight on (lib/battle3 Types.mergeCharts).
+  // Unreadable is dropped, not refused: the seat then fights on the ruleset's
+  // chart, the way every seat did before. Twin of Wire.battleParty.
+  if (partyGen === 3 && stated(raw.typeTable)) {
+    const typeTable = cleanTypeTable3(raw.typeTable);
+    if (typeTable) party.typeTable = typeTable;
   }
 
   // A Gen 3 party's list is read as the Lua decoder leaves it (luaList).

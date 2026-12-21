@@ -454,7 +454,7 @@ immunities are skipped. The flags `{ super, notVery, immune }` follow pret
 (`battle_script_commands.c:1274`). Order matters: a percent matrix applied in
 defender order does **not** reproduce the cart's floors.
 
-Cap for Wire / Config: **`BATTLE_TYPE_TABLE3_MAX = 150` triples (450 ints)**; the cart has 112.
+Cap for Wire / Config: **`BATTLE_TYPE_TABLE3_MAX = 200` triples (600 ints)**; the cart has 112 (150 until PROTOCOL 35, which left room for a type mod's rows; see §3.4).
 
 ### 3.2 Physical vs special
 
@@ -484,6 +484,43 @@ that do not parse. **New cap: `Config.BATTLE_MOVE_POOL3_MAX = 360`** entries (on
 node each; ~13 KB as JSON, well inside the 64 KiB line). Gen 1/2 keep
 `BATTLE_METRONOME_POOL_MAX = 200` untouched. Without a pool, Metronome and
 Nature Power say "But it failed!" and spend the turn.
+
+### 3.4 Move mods' types and effects (PROTOCOL 35)
+
+A move mod can add types (the engine's `type_chart` registry; WoobleDex's Fairy
+is id 18) and effect ids the carts never use (WoobleDex's status moves run on
+250). Nothing about either is named in this repo; both are read from the
+player's own game at runtime.
+
+- **Types ride as they are.** `Sheet3.moveRow` / `movePool` / a sheet's `types`
+  send the engine's type id unchanged up to `Wire.MOVE_TYPE_MAX` (31); a type
+  past that fights as NORMAL (a move) or MYSTERY (a species) rather than having
+  the hub refuse the sheet. They used to be clamped to 0..17, which made a
+  Fairy move fight as DARK.
+- **Each seat's moves fight on its owner's chart.** A Gen 3
+  `mmo.battle_party` may carry `typeTable` (the §3.1 shape, read by
+  `Sheet3.typeTable`); the hub copies it onto that human seat. At `create`
+  the ruleset's chart first borrows every row whose type it never names from
+  each seat's chart, then each seat's chart borrows the same from the result
+  (`Types.mergeCharts`, rows inserted ahead of the Foresight sentinel). A
+  move runs under its user's merged chart (`_fightAs`); everything else (NPC
+  seats, residual damage) reads the merged ruleset chart. So a vanilla seat's
+  moves keep the cart's rows even when the host runs a mod, a mod's type gets
+  the mod's matchups against everyone, and two copies that name the same types
+  merge to exactly the chart they sent. An unreadable seat chart is dropped,
+  not refused.
+- **A type outside `Types.TABLE`.** If the engine names a type past 17 that no
+  table row mentions (the mod's matchups live in an overlay), `Sheet3` asks
+  the engine's own `Types.typeCalc` for each single-typed pair and adds the
+  non-neutral answers as rows (`Sheet3.withModTypes`).
+- **Effects the referee cannot play.** The referee implements EFFECT_* 0..213.
+  A move whose effect is past that is mod code only that copy runs, so
+  `Sheet3.refereeEffect` sends it as EFFECT_HIT when it has power and as
+  EFFECT_SPLASH ("But nothing happened!") when it has none. Mod attacks that
+  sit on effect 0 with extra behaviour in hooks (recoil, stat drops) fight as
+  the plain hit; their extras are not played.
+- **Cap.** `BATTLE_TYPE_TABLE3_MAX` is 200 triples (was 150) so a type mod's
+  rows fit.
 
 ---------------------------------------------------------------------------------------------------
 
