@@ -31,7 +31,7 @@ here must match `manifest.version`.
   mods are unchanged. Nothing is bundled: every type, matchup and move is read
   from the player's own game and installed mods.
 
-## [1.5.8] - 2026-12-21
+## [1.5.9] - 2026-12-21
 
 ### Fixed
 
@@ -50,8 +50,21 @@ here must match `manifest.version`.
 
 ### Changed
 
-- **Protocol 34.** Players and the hub must all be on 1.5.8 or newer to meet;
+- **Protocol 34.** Players and the hub must all be on 1.5.9 or newer to meet;
   an older hub or client is refused with a message naming both versions.
+
+## [1.5.8] - 2026-12-21
+
+### Fixed
+
+- **The Deploy hubs workflow no longer fails before deploying.** Reading
+  PROTOCOL from a release stopped reading after the first match, which on
+  GitHub's runners could kill `git show` with a broken pipe (exit 141) and
+  fail the plan step, so the 1.5.7 PROTOCOL change never reached the hubs.
+- **The deploy jobs pass their options to the droplet intact.** `ssh` joins
+  its arguments into one line, so `--version v1.5.7 --generation 1` arrived
+  as separate words and `upgrade-server.sh` stopped with "--version needs a
+  value" on every hub. Each argument is now quoted for the remote shell.
 
 ## [1.5.7] - 2026-12-21
 
