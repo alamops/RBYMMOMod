@@ -72,10 +72,36 @@ test('evolution preserves Transform copies, refuses PvP, and validates the sheet
   assert.equal(pvp.evolve('a', 1, cleanBattleMoveset(payload(), 3)), false);
   assert.equal(pvp.byId.get('a').mons[0].speciesNum, 1);
 
-  for (const raw of [{ ...payload(), speciesNum: 0 }, { ...payload(), speciesNum: 999 },
+  for (const raw of [{ ...payload(), speciesNum: 0 }, { ...payload(), speciesNum: 65536 },
     { ...payload(), types: [] }, { ...payload(), types: 'fire' }, { ...payload(), types: [0, 99] },
     { ...payload(), ability: 999 }, { ...payload(), weight: -1 },
     { ...payload(), beatUp: { atk: 0, def: 5 } }, { ...payload(), stats: { atk: 10 } }]) {
     assert.equal(cleanBattleMoveset(raw, 3), null, `refuses ${JSON.stringify(raw)}`);
   }
+});
+
+test('evolution into a species-mod slot past 411 reaches the referee (protocol 33)', () => {
+  const sim = battle();
+  const f = sim.byId.get('a');
+  for (const n of [452, 1089, 1200]) {
+    const clean = cleanBattleMoveset({ ...payload(), speciesId: String(n), speciesNum: n }, 3);
+    assert.ok(clean, `the sanitiser reads slot ${n}`);
+    assert.equal(clean.speciesNum, n);
+    assert.equal(sim.evolve('a', 1, clean), true, `the referee takes slot ${n}`);
+    assert.equal(f.mons[0].speciesNum, n);
+    assert.equal(f.b.speciesNum, n);
+  }
+  assert.equal(sim.evolve('a', 1, { ...payload(), speciesNum: Turn.SPECIES_MAX + 1 }), false,
+    'past the u16 species word the referee refuses');
+});
+
+test('a caught sheet carries the National Dex number both twins read off the upload', () => {
+  const withNational = Turn.create({ id: 'nat', mode: 'coop_npc', seed: 1,
+    sides: { a: [{ playerId: 'a', mons: [mon()] }],
+      b: [{ playerId: 'b', mons: [{ ...mon(), speciesNum: 1090, speciesNational: 1000 }] }] } });
+  const b = withNational.byId.get('b').b;
+  assert.equal(withNational._caughtSheet(b, 4).speciesNational, 1000);
+  const without = battle().byId.get('b').b;
+  assert.ok(!('speciesNational' in battle()._caughtSheet(without, 4)),
+    'an upload without one leaves it out, as the Lua twin does');
 });

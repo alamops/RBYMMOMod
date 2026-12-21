@@ -269,7 +269,13 @@ M.MOD_ID = "rby_mmo"
 -- and the referee see the evolved form for the rest of the fight.  A
 -- protocol-31 referee discards those fields and keeps the uploaded pre-evo
 -- sheet.
-M.PROTOCOL = 32
+-- 33 lifts the Gen 3 sheet's speciesNum cap from 411 (the carts' own
+-- SPECIES_LAST) to 65535, so a species mod's slots past 411 (WoobleDex's
+-- National #387-1025 and forms) can fight.  A protocol-32 hub refuses such a
+-- sheet whole, and a protocol-32 client refuses the snapshot that carries
+-- one -- a fight that never starts with nothing to say why, which is what a
+-- version refusal turns into a sentence.
+M.PROTOCOL = 33
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -1623,13 +1629,20 @@ M.GEN3_START_ANCHOR_ID = "save"
 
 -- The bounds of a Gen 3 POKeMON on a battle sheet or a trade, as the carts
 -- define them -- pret constants via the engine's own Gen 3 codec
--- (src/link/Protocol.lua unpackMon3): internal species ids stop at 411
--- (SPECIES_LAST; Hoenn species are 277+ internally), moves at 354
+-- (src/link/Protocol.lua unpackMon3).  Species is the one exception: the
+-- carts' own internal ids stop at 411 (SPECIES_LAST; Hoenn species are 277+
+-- internally), but a species mod numbers past it -- WoobleDex puts National
+-- #387-1025 at internal slot dex + 64 (451-1089) and its forms from 1090 --
+-- and the hub holds no species table to tell a mod's slot from a forged one.
+-- So a sheet's speciesNum is bounded by the word the cart stores it in (pret
+-- PokemonSubstruct0's u16 `species`), 65535; whether this copy can describe
+-- the species is the client's question (Sheet3 asks Gen3.speciesInfo).
+-- Moves stop at 354
 -- (MOVE_LAST), items at 376 (Emerald's ITEMS_COUNT - 1; FireRed stops at
 -- 374 and every FireRed id is an Emerald id), abilities at 77, natures are
 -- personality % 25.  IVs are 0..31 per stat, EVs 0..255 per stat and 510
 -- in all -- the Gen 1 / Gen 2 caps (15 and 65535 Stat Exp) do not apply.
-M.GEN3_SPECIES_MAX = 411
+M.GEN3_SPECIES_MAX = 65535
 M.GEN3_MOVE_MAX = 354
 M.GEN3_ITEM_MAX = 376
 M.GEN3_ABILITY_MAX = 77

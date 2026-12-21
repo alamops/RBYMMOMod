@@ -2017,6 +2017,31 @@ function testGen3DialectAndLimits() {
     'but an upload without them does not');
   ok(sanitize.cleanBattleParty({ battle: 'b1', mons: [mon3()], generation: 2 }, 3) === null,
     'a party claiming another generation is refused on a Gen 3 hub');
+  // A species mod's slot past the carts' SPECIES_LAST (411): WoobleDex puts
+  // National #387-1025 at dex + 64 and its forms from 1090 (PROTOCOL 33).
+  for (const n of [412, 451, 1089, 1090, 65535]) {
+    const modded = mon3();
+    modded.speciesNum = n;
+    const read = sanitize.cleanBattleMon(modded);
+    ok(read && read.speciesNum === n, `a Gen 3 sheet with species-mod slot ${n} reads`);
+    ok(sanitize.cleanBattleParty({ battle: 'b1', mons: [modded] }, 3),
+      `and uploads as a party (slot ${n})`);
+  }
+  // PROTOCOL 33: the National Dex number, the identity two species mods share.
+  const national = mon3();
+  national.speciesNational = 1000;
+  ok(sanitize.cleanBattleMon(national).speciesNational === 1000, 'speciesNational rides the Gen 3 sheet');
+  ok(!('speciesNational' in sanitize.cleanBattleMon(mon3())), 'and stays absent when not stated');
+  for (const n of [0, 65536, 'MEW']) {
+    const badNat = mon3();
+    badNat.speciesNational = n;
+    ok(sanitize.cleanBattleMon(badNat) === null, `speciesNational ${JSON.stringify(n)} is refused`);
+  }
+  for (const n of [0, -1, 65536, 'MEW']) {
+    const bad = mon3();
+    bad.speciesNum = n;
+    ok(sanitize.cleanBattleMon(bad) === null, `speciesNum ${JSON.stringify(n)} is refused`);
+  }
   const mixed = {
     generation: 2,
     species: 'OLDER',

@@ -766,7 +766,10 @@ const EV_MAX = 65535;
  * C4), named as Wire.lua names them. The id caps mirror Config's GEN3_* numbers;
  * the move type keeps the generous 0..31 the older dialects use.
  */
-const GEN3_SPECIES_MAX = 411; // Config.GEN3_SPECIES_MAX
+// Species is bounded by the cart's u16 species word, not SPECIES_LAST (411):
+// species mods number past it (WoobleDex: 451-1089 and forms from 1090), and
+// the hub holds no species table to tell a mod's slot from a forged one.
+const GEN3_SPECIES_MAX = 65535; // Config.GEN3_SPECIES_MAX
 const GEN3_MOVE_MAX = 354; // Config.GEN3_MOVE_MAX
 const GEN3_ITEM_MAX = 376; // Config.GEN3_ITEM_MAX
 const GEN3_ABILITY_MAX = 77; // Config.GEN3_ABILITY_MAX
@@ -1938,6 +1941,12 @@ function cleanBattleMon3(raw) {
     const speciesId = cleanId(raw.speciesId);
     if (!speciesId) return null;
     mon.speciesId = speciesId;
+  }
+  // PROTOCOL 33: the species' National Dex number (Wire.lua battleMon3).
+  if (present(raw.speciesNational)) {
+    const speciesNational = luaInt(raw.speciesNational, 1, GEN3_SPECIES_MAX);
+    if (speciesNational === null) return null;
+    mon.speciesNational = speciesNational;
   }
   if (present(raw.slot)) {
     const slot = luaInt(raw.slot, 0, SLOT_MAX);

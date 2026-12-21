@@ -524,6 +524,34 @@ do
   eq(Sheet3.mon(SESSION, { species = 999, level = 5, moves = { 10 } }, 0), nil,
      "a species this cart has no row for is skipped")
   eq(Sheet3.mon(SESSION, monOf(4, 5, { moves = {} }), 0), nil, "a mon with no moves is skipped")
+
+  -- A species mod's slot past the carts' SPECIES_LAST (411): WoobleDex puts
+  -- National #387-1025 at dex + 64 and its forms from 1090 (PROTOCOL 33).
+  -- An invented row in slot 1090, shaped like CHARMANDER's.
+  P3._names[1090] = "MODMON"
+  P3._types[1090] = P3._types[4]
+  P3._stats[1090] = P3._stats[4]
+  P3._speciesMeta[1090] = P3._speciesMeta[4]
+  P3._abilities[1090] = P3._abilities[4]
+  P3._learnsets[1090] = P3._learnsets[4]
+  local Wire = need("Wire")
+  local modded = Sheet3.mon(SESSION, monOf(1090, 12), 0)
+  eq(modded and modded.speciesNum, 1090, "sheet: a species mod's slot past 411 fights")
+  eq(modded and modded.speciesId, "1090", "sheet: ...under its own id")
+  local onWire = modded and Wire.battleMon(modded)
+  eq(onWire and onWire.speciesNum, 1090, "wire: the hub dialect keeps a slot past 411")
+  local upload = modded and Wire.battleParty({ battle = "mod", mons = { modded } }, 3)
+  eq(upload and upload.mons[1].speciesNum, 1090, "wire: ...and a party carrying one uploads")
+  local evo = Sheet3.evolveFields(monOf(1090, 12))
+  eq(evo and evo.speciesNum, 1090, "evolve: a slot past 411 is an evolution the referee hears of")
+  for _, n in ipairs({ 0, 65536 }) do
+    local bad = {}
+    for k, v in pairs(modded or {}) do bad[k] = v end
+    bad.speciesNum = n
+    eq(Wire.battleMon(bad), nil, "wire: speciesNum " .. n .. " is still refused")
+  end
+  eq(Sheet3.mon(SESSION, { species = 1091, level = 5, moves = { 10 } }, 0), nil,
+     "a mod slot this copy has no row for is still skipped")
   local bare = monOf(4, 12)
   bare.attack, bare.maxHp = nil, nil
   local recomputed = assert(Sheet3.mon(SESSION, bare, 0))
@@ -557,6 +585,58 @@ do
   eq(rebuilt.heldItem, 139, "monFromSheet: held item")
   eq(rebuilt.moves[1], 10, "monFromSheet: moves by number")
   eq(rebuilt.exp, Experience.expForLevel(3, 9), "monFromSheet: exp on the level's threshold")
+  -- A partner's species-mod slot (PROTOCOL 33) this copy has no row for is
+  -- no mon to keep: the catch reports it could not be added.
+  local foreign = assert(Sheet3.mon(SESSION, monOf(16, 9), 0))
+  foreign.speciesNum, foreign.speciesId, foreign.speciesNational = 1091, "1091", nil
+  eq(Sheet3.monFromSheet(foreign), nil, "monFromSheet: a species this copy cannot describe is refused")
+
+  -- Two species mods that number the same Pokemon differently (PROTOCOL 33):
+  -- the sheet's National Dex number is the shared identity.  Invented rows:
+  -- National 1000 lives in slot 1090 here, National 1001 in slot 1093.
+  local savedNational = P3._national
+  P3._national = { toNational = { [1090] = 1000, [1093] = 1001, [16] = 16 },
+                   toSpecies = { [1000] = 1090, [1001] = 1093, [16] = 16 } }
+  for _, k in ipairs({ "_names", "_types", "_stats", "_speciesMeta", "_abilities", "_learnsets" }) do
+    P3[k][1093] = P3[k][4]
+  end
+  eq(Sheet3.localSpecies({ speciesNum = 1090, speciesNational = 1000 }), 1090,
+     "localSpecies: the same slot and National number keeps the slot")
+  eq(Sheet3.localSpecies({ speciesNum = 1095, speciesNational = 1000 }), 1090,
+     "localSpecies: a slot this copy lacks lands on its own slot for the National number")
+  eq(Sheet3.localSpecies({ speciesNum = 1090, speciesNational = 1001 }), 1093,
+     "localSpecies: a slot that is another species here is remapped by National number")
+  eq(Sheet3.localSpecies({ speciesNum = 1090, speciesNational = 999 }), nil,
+     "localSpecies: a National number this copy does not know is refused")
+  eq(Sheet3.localSpecies({ speciesNum = 1090 }), nil,
+     "localSpecies: a mod slot without a National number has no identity, and is refused")
+  eq(Sheet3.localSpecies({ speciesNum = 16 }), 16,
+     "localSpecies: a cart species without one is read by slot")
+  local stated = assert(Sheet3.mon(SESSION, monOf(1090, 12), 0))
+  eq(stated.speciesNational, 1000, "sheet: the National Dex number rides the sheet")
+  local wired = Wire.battleMon(stated)
+  eq(wired and wired.speciesNational, 1000, "wire: ...and survives the hub dialect")
+  local bad = {}
+  for k, v in pairs(stated) do bad[k] = v end
+  bad.speciesNational = 0
+  eq(Wire.battleMon(bad), nil, "wire: a National number of 0 is refused")
+  local moved = {}
+  for k, v in pairs(stated) do moved[k] = v end
+  moved.speciesNum, moved.speciesId, moved.speciesNational = 1090, "1090", 1001
+  local kept = Sheet3.monFromSheet(moved)
+  eq(kept and kept.species, 1093, "monFromSheet: a partner's catch is kept as the same Pokemon")
+
+  -- The ball refusal: a partner with no encounter mon of its own.
+  local CoopBattle = need("CoopBattle")
+  local function keeps(sheet)
+    return CoopBattle.canKeepWild3({ wildParty = { sheet } })
+  end
+  eq(keeps({ speciesNum = 1090, speciesNational = 1000 }), true, "ball: a wild this copy can keep is thrown at")
+  eq(keeps({ speciesNum = 1090, speciesNational = 999 }), false, "ball: one it cannot keep is refused")
+  eq(CoopBattle.canKeepWild3({ wildCatchMon = {}, wildParty = { { speciesNum = 2000 } } }), true,
+     "ball: the encounter's own client always keeps its catch")
+  eq(CoopBattle.canKeepWild3({}), true, "ball: with nothing to read, the throw goes ahead")
+  P3._national = savedNational
 end
 
 -- ------------------------------------------------------------------

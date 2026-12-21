@@ -144,6 +144,11 @@ M.SIDES = ['a', 'b'];
 // player's side. The same three modes as EXP_MODES below.
 M.BADGE_MODES = { wild: true, coop_wild: true, coop_npc: true };
 
+// An evolved form's speciesNum bound. Twin of Turn.lua's M.SPECIES_MAX
+// (Config.GEN3_SPECIES_MAX): the cart's u16 species word, because a species
+// mod numbers past SPECIES_LAST (411).
+M.SPECIES_MAX = 65535;
+
 // The cart families whose obedience rules differ (engine BattleProfile.family):
 // FireRed / LeafGreen exempt Focus Punch from the random-move branch, Emerald
 // does not. An entry without `family` plays by the engine's default, 'frlg'.
@@ -363,6 +368,7 @@ function copyMon(raw, fallback) {
     species: str(raw.species) || '?',
     speciesId: str(raw.speciesId),
     speciesNum: Math.max(0, int(raw.speciesNum, 0)),
+    speciesNational: int(raw.speciesNational, null),
     slot: Math.max(0, int(raw.slot, Math.max(0, int(fallback, 0)))),
     level: clamp(int(raw.level, 1), 1, 100),
     hp,
@@ -581,7 +587,7 @@ Battle.prototype.evolve = function evolve(playerId, monIndex, fields) {
   const mon = fighter && fighter.side === 'a' ? at(fighter.mons, int(monIndex, 0)) : null;
   if (!mon || !(mon.hp > 0) || !isTable(fields)) return false;
   const species = int(fields.speciesNum, null);
-  if (species == null || species < 1 || species > 411) return false;
+  if (species == null || species < 1 || species > M.SPECIES_MAX) return false;
   let types = mon.types;
   if (fields.types != null) {
     if (!isTable(fields.types)) return false;
@@ -2665,6 +2671,7 @@ Battle.prototype._caughtSheet = function _caughtSheet(b, ball) {
     species: mon.species,
     speciesId: mon.speciesId,
     speciesNum: mon.speciesNum,
+    speciesNational: mon.speciesNational,
     level: mon.level,
     hp: mon.hp,
     maxHp: mon.maxHp,
