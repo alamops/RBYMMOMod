@@ -4,7 +4,7 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
-## [1.5.9] - 2026-12-21
+## [1.5.10] - 2026-12-21
 
 ### Fixed
 
@@ -27,7 +27,7 @@ here must match `manifest.version`.
 
 - **Protocol 35.** A Gen 3 player's battle upload now carries their own type
   chart, and the chart may hold 200 rows instead of 150. Players and the hub
-  must all be on 1.5.9 or newer to meet. Fights between players who use no
+  must all be on 1.5.10 or newer to meet. Fights between players who use no
   mods are unchanged. Nothing is bundled: every type, matchup and move is read
   from the player's own game and installed mods.
 
