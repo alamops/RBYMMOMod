@@ -13,7 +13,7 @@ LeafGreen and Emerald ([the Gen 3 part](#-firered-leafgreen-emerald--the-same-mo
 ![LÖVE 11.x](https://img.shields.io/badge/L%C3%96VE-11.x-e64998?style=for-the-badge)
 ![Players 2–64](https://img.shields.io/badge/players-2--64-3aa757?style=for-the-badge)
 ![No server needed](https://img.shields.io/badge/dedicated%20server-optional-4c8fd6?style=for-the-badge)
-![v1.5.6](https://img.shields.io/badge/version-1.5.6-3aa757?style=for-the-badge)
+![v1.5.7](https://img.shields.io/badge/version-1.5.7-3aa757?style=for-the-badge)
 ![MIT](https://img.shields.io/badge/licence-MIT-666?style=for-the-badge)
 
 **No server to rent. No accounts. No signup.** One of you hosts from inside

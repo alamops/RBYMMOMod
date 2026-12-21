@@ -1129,7 +1129,7 @@ local function dialect3()
     { "ruleset", { typeTable = CHART3, movePool = { "+7:0:40:0:100:10:0:0:0:3:X" } } },
     { "ruleset", { typeTable = CHART3, weather = "FOG" } },
     { "ruleset", { typeTable = CHART3, underwater = "yes" } },
-    { "ruleset", { movePool = { "999:0:40:0:100:10:0:0:0:3:X" } } },
+    { "ruleset", { movePool = { "65536:0:40:0:100:10:0:0:0:3:X" } } },
     { "mon", named },
     { "mon", caught },
     { "mon", noAbility },

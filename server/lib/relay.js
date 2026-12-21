@@ -213,7 +213,9 @@ function defaultSpriteFor(generation) {
 // 33: a Gen 3 sheet's speciesNum reads 1..65535, not 1..411, so species
 // mods' slots past SPECIES_LAST can fight; a protocol-32 hub refuses those
 // sheets whole. Fuller note in src/Config.lua.
-const PROTOCOL = 33;
+// 34: a Gen 3 move row's num reads 1..65535, not 1..354, so move mods' new
+// moves can be used; a protocol-33 hub refuses those sheets whole.
+const PROTOCOL = 34;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long

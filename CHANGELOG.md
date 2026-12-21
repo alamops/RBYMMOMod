@@ -4,6 +4,28 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.7] - 2026-12-21
+
+### Fixed
+
+- **Move-mod moves past #354 can now be used on FireRed, LeafGreen and
+  Emerald.** The hub and every client refused a Gen 3 battle sheet holding a
+  move numbered past the carts' own last move (354), so a Pokemon that knew one
+  of WoobleDex's new moves could not start an MMO battle. The bound is now the
+  cart's 16-bit move word (65535). The referee already plays every move from
+  the row the sheet carries (effect, power, type, accuracy), so a new move
+  fights by its effect; nothing is bundled and nothing is read but the
+  player's own game.
+- **Mixed parties stay safe.** When only one player runs the move mod, the
+  other client never writes a move it has no data for into its save: a
+  Sketch of such a move stays in the fight, and a Pokemon taken home from a
+  fight keeps only the moves this copy knows.
+
+### Changed
+
+- **Protocol 34.** Players and the hub must all be on 1.5.7 or newer to meet;
+  an older hub or client is refused with a message naming both versions.
+
 ## [1.5.6] - 2026-12-21
 
 ### Fixed
