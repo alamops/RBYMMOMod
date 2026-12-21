@@ -894,13 +894,18 @@ end
 --   * otherwise the National number is looked up in this copy's own table,
 --     so a species two mods number differently still lands as itself;
 --   * otherwise nil: no row, or a National number this copy does not know.
--- A sheet without a National number (an older client's) is read by slot.
+-- A sheet without a National number is read by slot only for the carts' own
+-- species (1..411, the same Pokemon on every copy); a species mod's slot past
+-- that with no National number has no identity to check, and is refused.
+local CART_SPECIES_LAST = 411
+
 function M.localSpecies(sheet)
   if type(sheet) ~= "table" then return nil end
   local species = int(sheet.speciesNum, nil) or int(sheet.speciesId, nil)
   if not species or species < 1 then return nil end
   local nat = int(sheet.speciesNational, nil)
   if nat and nat < 1 then nat = nil end
+  if not nat and species > CART_SPECIES_LAST then return nil end
   if Gen3.speciesInfo(species) and (not nat or Gen3.national(species) == nat) then
     return species
   end
