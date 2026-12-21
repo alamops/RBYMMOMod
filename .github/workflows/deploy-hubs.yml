@@ -1,0 +1,240 @@
+name: Deploy hubs
+
+# Moves the three public hubs (one droplet per generation) onto a new GitHub
+# release, but only when that release changed PROTOCOL.
+#
+# Why only then. A hub and the mod zip must agree on PROTOCOL, so the day a
+# release moves it, every hub still on the old one refuses every player who
+# updated. A release that leaves PROTOCOL alone is still compatible with the
+# hub already running, so it is not worth a restart (players get kicked for a
+# few seconds). Use "Run workflow" on the Actions tab to deploy anyway, for
+# example a hub-only fix.
+#
+# How. The Release workflow publishes vX.Y.Z; when it finishes green this one
+# compares src/Config.lua's PROTOCOL at that tag with the previous release tag.
+# If they differ it SSHes into each droplet and runs scripts/upgrade-server.sh
+# from that same tag, with --generation pinned per box. That script is the one
+# already used by hand: it keeps the Docker volume (join code, bans, ranking),
+# rebuilds the image, waits for the healthcheck, and refuses to move a Gen 3
+# hub onto a release that cannot hold the lock. Nothing here touches /data.
+#
+# Setup (once): docs/deploy-hubs.md. Secrets, all optional per generation; a
+# generation whose host secret is empty is skipped, not failed:
+#
+#   HUB_SSH_KEY          private key (ed25519) whose public half is in each
+#                        droplet's ~/.ssh/authorized_keys
+#   HUB_SSH_USER         default root
+#   HUB_KNOWN_HOSTS      `ssh-keyscan` output for the three droplets; strongly
+#                        recommended (without it the host key is trusted on
+#                        first contact, every run)
+#   HUB_GEN1_HOST  HUB_GEN2_HOST  HUB_GEN3_HOST     IP or hostname
+#   HUB_GEN1_DIR   HUB_GEN2_DIR   HUB_GEN3_DIR      optional checkout path;
+#                        default: found from the running container
+#
+# The deploy jobs run in the `hubs` environment, so required reviewers can be
+# added under Settings > Environments > hubs if a human should press go.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to deploy (vX.Y.Z). Empty = newest release."
+        required: false
+        default: ""
+      generations:
+        description: "Which hubs, comma separated (1 = RBY, 2 = Gold, 3 = FRLG/Emerald)"
+        required: false
+        default: "1,2,3"
+      dry_run:
+        description: "Only connect and print from -> to; change nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hubs
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      tag: ${{ steps.plan.outputs.tag }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Decide
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_GENS: ${{ inputs.generations }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin >/dev/null 2>&1 || true
+
+          protocol_at() {
+            git show "$1:src/Config.lua" 2>/dev/null \
+              | awk '/^M\.PROTOCOL = / { print $3; exit }'
+          }
+          tags_by_version() {
+            git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V
+          }
+
+          if [ "$EVENT" = workflow_dispatch ]; then
+            tag="${INPUT_VERSION:-}"
+            tag="${tag// /}"
+            if [ -z "$tag" ]; then
+              tag="$(tags_by_version | tail -n 1)"
+            fi
+            case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+            git rev-parse -q --verify "refs/tags/$tag" >/dev/null \
+              || { echo "::error::No tag $tag. Pick one from the Releases page."; exit 1; }
+            deploy=true
+            reason="started by hand"
+            gens="${INPUT_GENS:-1,2,3}"
+          else
+            version="$(git show "$HEAD_SHA:manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+            tag="v$version"
+            git rev-parse -q --verify "refs/tags/$tag" >/dev/null \
+              || { echo "::error::Release finished but tag $tag is missing."; exit 1; }
+            # The release just before this one, by version order.
+            prev="$(tags_by_version | awk -v t="$tag" '$0 == t { exit } { last = $0 } END { print last }')"
+            now="$(protocol_at "$tag")"
+            before="$( [ -n "$prev" ] && protocol_at "$prev" || true)"
+            if [ -z "$now" ]; then
+              echo "::error::Could not read PROTOCOL from $tag:src/Config.lua"; exit 1
+            fi
+            if [ "$now" != "$before" ]; then
+              deploy=true
+              reason="PROTOCOL ${before:-none} (${prev:-no earlier release}) -> $now ($tag)"
+            else
+              deploy=false
+              reason="PROTOCOL stays $now ($prev -> $tag); hubs already compatible"
+            fi
+            gens="1,2,3"
+          fi
+
+          matrix="$(python3 - "$gens" <<'PY'
+          import json, sys
+          gens = sorted({g.strip() for g in sys.argv[1].split(",") if g.strip()})
+          bad = [g for g in gens if g not in ("1", "2", "3")]
+          if bad or not gens:
+              raise SystemExit(f"::error::generations must be 1, 2 and/or 3, got {sys.argv[1]!r}")
+          print(json.dumps({"gen": [int(g) for g in gens]}))
+          PY
+          )"
+
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Hub deploy plan"
+            echo ""
+            echo "- release: \`$tag\`"
+            echo "- deploy: **$deploy** ($reason)"
+            echo "- generations: $gens"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$tag: deploy=$deploy ($reason)"
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment: hubs
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: deploy gen ${{ matrix.gen }}
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      GEN: ${{ matrix.gen }}
+      HOST: ${{ secrets[format('HUB_GEN{0}_HOST', matrix.gen)] }}
+      DIR: ${{ secrets[format('HUB_GEN{0}_DIR', matrix.gen)] }}
+      SSH_USER: ${{ secrets.HUB_SSH_USER }}
+      SSH_KEY: ${{ secrets.HUB_SSH_KEY }}
+      KNOWN_HOSTS: ${{ secrets.HUB_KNOWN_HOSTS }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          set -euo pipefail
+          if [ -z "${HOST:-}" ]; then
+            echo "::notice::HUB_GEN${GEN}_HOST is not set; skipping the gen ${GEN} hub."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ -n "${SSH_KEY:-}" ] || { echo "::error::HUB_SSH_KEY is not set (see docs/deploy-hubs.md)."; exit 1; }
+          echo "skip=0" >> "$GITHUB_OUTPUT"
+
+      - name: Set up SSH
+        if: steps.check.outputs.skip == '0'
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_hub
+          chmod 600 ~/.ssh/id_hub
+          if [ -n "${KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::HUB_KNOWN_HOSTS is not set; trusting ${HOST}'s host key on first contact. Add it (docs/deploy-hubs.md)."
+            ssh-keyscan -T 15 -t ed25519 "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+            ssh-keygen -lf ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upgrade the hub
+        if: steps.check.outputs.skip == '0'
+        run: |
+          set -euo pipefail
+          user="${SSH_USER:-root}"
+          args="--version $TAG --generation $GEN"
+          [ -n "${DIR:-}" ] && args="$args --dir $DIR"
+          [ "$DRY_RUN" = 1 ] && args="$args --dry-run"
+          # The script comes from the release being deployed, not main, so the
+          # box runs exactly the upgrade logic that shipped with that hub.
+          ssh -i ~/.ssh/id_hub -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+              "$user@$HOST" bash -s -- "$REPO" "$TAG" "$args" "$DRY_RUN" <<'REMOTE'
+          set -euo pipefail
+          repo="$1"; tag="$2"; args="$3"; dry="$4"
+          url="https://raw.githubusercontent.com/${repo}/${tag}/scripts/upgrade-server.sh"
+          # shellcheck disable=SC2086
+          curl -fsSL --proto '=https' "$url" | bash -s -- $args
+          if [ "$dry" != 1 ]; then
+            # A $4 droplet has 10 GB of disk; every rebuild leaves the old
+            # image behind. Dangling images only: nothing running is touched.
+            docker image prune -f >/dev/null 2>&1 || true
+            got="$(docker exec rby-mmo-hub rby-mmo-hub --version 2>/dev/null | awk '{ print $NF }' || true)"
+            echo "hub reports version: ${got:-unknown} (wanted ${tag#v})"
+            [ "$got" = "${tag#v}" ] || { echo "!! the running hub does not report ${tag#v}" >&2; exit 1; }
+          fi
+          REMOTE
+
+      - name: Summary
+        if: always() && steps.check.outputs.skip == '0'
+        run: |
+          echo "- gen ${GEN} (${HOST}): ${{ job.status }} -> \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Forget the key
+        if: always()
+        run: rm -f ~/.ssh/id_hub
