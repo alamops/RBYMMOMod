@@ -94,3 +94,14 @@ test('evolution into a species-mod slot past 411 reaches the referee (protocol 3
   assert.equal(sim.evolve('a', 1, { ...payload(), speciesNum: Turn.SPECIES_MAX + 1 }), false,
     'past the u16 species word the referee refuses');
 });
+
+test('a caught sheet carries the National Dex number both twins read off the upload', () => {
+  const withNational = Turn.create({ id: 'nat', mode: 'coop_npc', seed: 1,
+    sides: { a: [{ playerId: 'a', mons: [mon()] }],
+      b: [{ playerId: 'b', mons: [{ ...mon(), speciesNum: 1090, speciesNational: 1000 }] }] } });
+  const b = withNational.byId.get('b').b;
+  assert.equal(withNational._caughtSheet(b, 4).speciesNational, 1000);
+  const without = battle().byId.get('b').b;
+  assert.ok(!('speciesNational' in battle()._caughtSheet(without, 4)),
+    'an upload without one leaves it out, as the Lua twin does');
+});

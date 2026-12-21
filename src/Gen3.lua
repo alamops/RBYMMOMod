@@ -60,7 +60,7 @@
 --   bag.count/add/remove(id, n)     Bag.get / add / remove over session.bag
 --   bag.list(pocket)  bag.pockets() Bag.listPocket rows; the profile's pocket order
 --   itemInfo(id)  itemName(id)      ItemsData.info / displayName
---   speciesName(id)  speciesInfo(id) national(id)
+--   speciesName(id)  speciesInfo(id) national(id) speciesFromNational(nat)
 --   moveInfo(id)  moveName(id)      Moves.get (+ name); Pokemon.moveName
 --   abilityName(id) natureName(n) typeName(t)
 --   frontPic/backPic(monOrSpecies, opts)  icon(monOrSpecies)
@@ -649,6 +649,22 @@ function M.national(species)
     return tonumber(nat.toNational[sp])
   end
   if sp <= 251 then return sp end
+  return nil
+end
+
+-- The reverse of M.national: this copy's internal slot for a National Dex
+-- number, nil when it has none.  A species mod picks its own slots, so two
+-- copies can agree on a National number and differ on the slot.
+function M.speciesFromNational(nat)
+  local n = tonumber(nat)
+  if not (M.active() and n) then return nil end
+  local P, T = pokemon()
+  if P then return tonumber(try(P.speciesFromNational, n)) end
+  local tab = T and T._national
+  if type(tab) == "table" and type(tab.toSpecies) == "table" then
+    return tonumber(tab.toSpecies[n])
+  end
+  if n <= 251 then return n end
   return nil
 end
 

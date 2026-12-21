@@ -2027,6 +2027,16 @@ function testGen3DialectAndLimits() {
     ok(sanitize.cleanBattleParty({ battle: 'b1', mons: [modded] }, 3),
       `and uploads as a party (slot ${n})`);
   }
+  // PROTOCOL 33: the National Dex number, the identity two species mods share.
+  const national = mon3();
+  national.speciesNational = 1000;
+  ok(sanitize.cleanBattleMon(national).speciesNational === 1000, 'speciesNational rides the Gen 3 sheet');
+  ok(!('speciesNational' in sanitize.cleanBattleMon(mon3())), 'and stays absent when not stated');
+  for (const n of [0, 65536, 'MEW']) {
+    const badNat = mon3();
+    badNat.speciesNational = n;
+    ok(sanitize.cleanBattleMon(badNat) === null, `speciesNational ${JSON.stringify(n)} is refused`);
+  }
   for (const n of [0, -1, 65536, 'MEW']) {
     const bad = mon3();
     bad.speciesNum = n;

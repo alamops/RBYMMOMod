@@ -37,6 +37,12 @@ here must match `manifest.version`.
   1090) could not start an MMO battle, and a mid-battle evolution into one was
   dropped. The bound is now the cart's 16-bit species word (65535); whether a
   species can be drawn and described is still each client's own check.
+- **A partner's catch is kept as the right Pokemon when two players run
+  different species mods.** Gen 3 battle sheets now carry the National Dex
+  number, so a catch whose slot number means another Pokemon (or none) in the
+  catcher's game is stored as the same Pokemon under the catcher's own slot.
+  A Pokemon the catcher's game doesn't have at all is no longer stored, and a
+  ball thrown at one in Party vs Wild is refused before it is spent.
 
 ### Changed
 

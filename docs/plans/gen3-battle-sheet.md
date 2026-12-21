@@ -382,6 +382,7 @@ read as the neutral value named below, never an error).
 | `species` | string ≤ 10 | yes | prose name (nickname when the mon has one); narration only |
 | `speciesId` | id string | opt | registry / art id passed through to `send`/`switch`/`exp` events (T8 decides: the internal species number as a string) |
 | `speciesNum` | int 1..65535 | yes | pret internal `SPECIES_*`, or a species mod's slot past `SPECIES_LAST` 411 (protocol 33; the cart's u16 species word); the sim branches on 25 Pikachu (Light Ball), 83 Farfetch'd (Stick), 104/105 Cubone/Marowak (Thick Club), 113 Chansey (Lucky Punch), 132 Ditto (Metal Powder), 373 Clamperl (DeepSea items), 385 Castform (Forecast), 407/408 Latias/Latios (Soul Dew) |
+| `speciesNational` | int 1..65535 | opt | protocol 33: the species' National Dex number, never read by a formula; copied onto the caught sheet so a catcher whose species mod numbers the Pokemon differently keeps it as itself (`Sheet3.localSpecies`), and refuses a ball at one it cannot keep |
 | `slot` | 0..5 | opt | sender's party index (defaults to upload order) |
 | `level` | 1..100 | yes | |
 | `hp`, `maxHp` | 0..999 / 1..999 | yes | |

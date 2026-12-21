@@ -3227,6 +3227,10 @@ function M:updateItem(input)
       -- A POKé DOLL outside coop_wild: the cart's "This isn't the time" and
       -- the bag back up, nothing filed (Mediated.dollRefusal).
       local notTime = effect and effect.pokeDoll and Mediated.dollRefusal(self.game, self.mode)
+      -- A Gen 3 ball at a wild monster this copy could not keep (a partner's
+      -- species-mod slot it has no row for): refused before the referee
+      -- spends the ball, not after a catch that has nowhere to go.
+      local cantKeep = effect and effect.ball and self.gen3 and not self:canKeepWild3()
       if not effect then
         self:commitMediatedItem(active, nil)
       elseif notTime then
@@ -3234,6 +3238,11 @@ function M:updateItem(input)
         self.phase = "messages"
         self.after = "item"
         self:say(notTime)
+      elseif cantKeep then
+        self.itemPick = nil
+        self.phase = "messages"
+        self.after = "item"
+        self:say(M.CANT_KEEP_WILD3)
       elseif effect.ball or effect.pokeDoll or effect.pokeFlute then
         self:commitMediatedItem(nil, nil)
       elseif effect.activeOnly then
@@ -14170,6 +14179,32 @@ function M:confirmItem3(id)
     if self.bagSheet[key] then
       self.bagSheet[key] = self.bagSheet[key] - 1
       if self.bagSheet[key] <= 0 then self.bagSheet[key] = nil end
+    end
+  end
+  return true
+end
+
+-- Whether this copy could keep the wild seat's monster if a ball caught it.
+-- The client that walked into the encounter holds it (`wildCatchMon`); a
+-- partner keeps what Sheet3.monFromSheet can rebuild -- a species this copy
+-- has a row for, matched by National Dex number when two species mods number
+-- it differently (Sheet3.localSpecies).  Unknown is not a refusal: with
+-- nothing to read, the throw goes ahead as it always has.
+M.CANT_KEEP_WILD3 = "Your game doesn't\nknow this POKéMON."
+
+function M:canKeepWild3()
+  if type(self.wildCatchMon) == "table" then return true end
+  local sheet = type(self.wildParty) == "table" and self.wildParty[1] or nil
+  if type(sheet) == "table" then return Sheet3.localSpecies(sheet) ~= nil end
+  for _, slot in ipairs(self.sim and self.sim.slots or {}) do
+    if slot.owner == nil then
+      local mon = slot.party and slot.party[1]
+      local sp = type(mon) == "table" and tonumber(mon.speciesNum or mon.species or mon.speciesId)
+      if sp then
+        if mon.speciesNum ~= nil then return Sheet3.localSpecies(mon) ~= nil end
+        return Gen3.speciesInfo(sp) ~= nil
+      end
+      return true
     end
   end
   return true
