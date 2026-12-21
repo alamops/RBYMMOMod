@@ -4,6 +4,19 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.8] - 2026-12-21
+
+### Fixed
+
+- **The Deploy hubs workflow no longer fails before deploying.** Reading
+  PROTOCOL from a release stopped reading after the first match, which on
+  GitHub's runners could kill `git show` with a broken pipe (exit 141) and
+  fail the plan step, so the 1.5.7 PROTOCOL change never reached the hubs.
+- **The deploy jobs pass their options to the droplet intact.** `ssh` joins
+  its arguments into one line, so `--version v1.5.7 --generation 1` arrived
+  as separate words and `upgrade-server.sh` stopped with "--version needs a
+  value" on every hub. Each argument is now quoted for the remote shell.
+
 ## [1.5.7] - 2026-12-21
 
 ### Fixed
