@@ -310,5 +310,62 @@ if okM and type(Mediated) == "table" then
   eq(hookCtxs[1] and hookCtxs[1].species, "DITTO", "unknown species: drawn as the stand-in")
 end
 
+-- ------------------------------------------------------------------
+-- 7. Gold / Silver / Crystal: the same ladder, Gold's boxes
+-- ------------------------------------------------------------------
+
+if okM and type(Mediated) == "table" then
+  local function screen2(slot)
+    return setmetatable({
+      game = { data = DATA, save = { party = {} }, generation = 2 },
+      slots = { slot },
+      mine = {},
+      active = 1,
+      _generation = 2,
+    }, { __index = Mediated })
+  end
+  reset()
+  hookChain = function(img, c)
+    if c.species == "SPRIGATITO" or c.species == "DITTO" then return art end
+    return img
+  end
+  local foe2 = { species = "SPRIGATITO", speciesId = "SPRIGATITO", hp = 10, maxHp = 10 }
+  local g2 = screen2(foe2)
+  local okR2, err2 = pcall(Mediated.refreshSlotSprite, g2, 1, false)
+  check(okR2, "Gen 2 refreshSlotSprite runs: " .. tostring(err2))
+  check(foe2.sprite ~= nil and MonArt.isNative(foe2.sprite),
+    "Gen 2 classic stage: the foe wears the sprite mod's art")
+  eq(foe2.sprite and foe2.sprite.w, 56, "Gen 2 classic stage: Gold's 56 front box")
+
+  local mine2 = { species = "SPRIGATITO", speciesId = "SPRIGATITO", hp = 10, maxHp = 10 }
+  local g2b = screen2(mine2)
+  pcall(Mediated.refreshSlotSprite, g2b, 1, true)
+  eq(mine2.sprite and mine2.sprite.w, 48, "Gen 2 classic stage: our back in Gold's 48 box")
+  local _, _, scale2 = Mediated.playerPicXY(g2b, mine2.sprite)
+  eq(scale2, 1, "Gen 2 classic stage: drawn at 1x")
+
+  local okF2, pic2 = pcall(Mediated.seatFront, g2, "SPRIGATITO", nil,
+    { species = "SPRIGATITO", hp = 10, maxHp = 10 }, false)
+  check(okF2, "Gen 2 seatFront runs: " .. tostring(pic2))
+  eq(pic2, art, "Gen 2 arena: the sprite mod's art")
+
+  reset()
+  hookChain = function(img, c)
+    if c.species == "DITTO" then return art end
+    return img
+  end
+  local stranger2 = { species = "MEOWSCARADA", speciesId = "MEOWSCARADA", hp = 10, maxHp = 10 }
+  pcall(Mediated.refreshSlotSprite, screen2(stranger2), 1, false)
+  check(stranger2.sprite ~= nil, "Gen 2 unknown species: the seat is drawn")
+  eq(hookCtxs[1] and hookCtxs[1].species, "DITTO", "Gen 2 unknown species: as the stand-in")
+
+  -- no sprite mod on Gold: nothing from MonArt, the vanilla ladder runs
+  reset()
+  local plain = { species = "PIKACHU", speciesId = "PIKACHU", hp = 10, maxHp = 10 }
+  pcall(Mediated.refreshSlotSprite, screen2(plain), 1, false)
+  check(not MonArt.isNative(plain.sprite), "Gen 2, no sprite mod: the vanilla pic path, untouched")
+  eq(#hookCtxs, 0, "Gen 2, no sprite mod: the hook is never raised")
+end
+
 rawset(_G, "love", nil)
 T.finish("rby_mmo sprite mods")
