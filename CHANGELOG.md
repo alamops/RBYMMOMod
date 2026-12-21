@@ -4,6 +4,33 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.8] - 2026-12-21
+
+### Fixed
+
+- **Move-mod types fight with their real matchups on FireRed, LeafGreen and
+  Emerald.** A move or Pokemon of a type a mod adds (WoobleDex's Fairy) was
+  squeezed into the carts' 18 types and fought as Dark in MMO battles. Types
+  now travel as the game defines them, and each player's moves use their own
+  game's type chart. A type only one player's game knows lends its matchups
+  to the fight, so a Dragon move from a player without the mod still cannot
+  touch a Fairy Pokemon, and a player without the mod keeps every matchup of
+  their own moves exactly as before.
+- **Mod moves with an effect the battle referee does not know no longer run
+  some other move's effect.** WoobleDex's new status moves (Nasty Plot, Shore
+  Up and the like) ran Camouflage. A mod effect now plays as a plain hit when
+  the move has power and as "But nothing happened!" when it has none. Mod
+  attacks keep fighting as plain hits; their extra effects (recoil, stat
+  changes) are not played in MMO battles yet.
+
+### Changed
+
+- **Protocol 35.** A Gen 3 player's battle upload now carries their own type
+  chart, and the chart may hold 200 rows instead of 150. Players and the hub
+  must all be on 1.5.8 or newer to meet. Fights between players who use no
+  mods are unchanged. Nothing is bundled: every type, matchup and move is read
+  from the player's own game and installed mods.
+
 ## [1.5.7] - 2026-12-21
 
 ### Fixed

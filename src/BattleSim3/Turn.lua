@@ -1002,6 +1002,10 @@ function M.create(opts)
       local spare = (entry.spare == true) or nil
       local bagFrom = str(entry.bagFrom)
       local party, lead = {}, nil
+      -- The entry's own type chart (its owner's copy: a move mod's types),
+      -- merged with the ruleset's below; none, and its moves fight on the
+      -- ruleset's.  A fight with no ruleset chart stays neutral for everyone.
+      local ownChart = self.typeTable and Types.copyTable(entry.typeTable) or nil
       for seat = 1, seats do
         -- The cart's leads: the first usable mon, then the next one after it
         -- (pokefirered/src/battle_controllers.c SetBattlePartyIds); none left,
@@ -1017,6 +1021,7 @@ function M.create(opts)
           connected = true, graceEndsAt = nil, choice = nil, team = nil, fought = {},
           badgeRules = badgeRules or nil, badges = badges, family = family,
           ai = ai, spare = spare, bagFrom = bagFrom, noBattler = noBattler or nil,
+          typeTable = ownChart,
         }
         party[#party + 1] = fighter
         self.fighters[#self.fighters + 1] = fighter
@@ -1040,6 +1045,17 @@ function M.create(opts)
       end
       fighter.bag, fighter.bagNames = lender.bag, lender.bagNames
     end
+  end
+  -- Each seat's moves fight on its owner's chart (`_fightAs`).  The ruleset's
+  -- chart first borrows every row only a seat's chart knows (a type the host's
+  -- copy lacks), so the computer's moves and the field's own damage see a mod's
+  -- type too; then each seat's chart borrows what only the others know.  Two
+  -- copies that know the same types change nothing here.
+  for _, fighter in ipairs(self.fighters) do
+    if fighter.typeTable then self.typeTable = Types.mergeCharts(self.typeTable, fighter.typeTable) end
+  end
+  for _, fighter in ipairs(self.fighters) do
+    if fighter.typeTable then fighter.typeTable = Types.mergeCharts(fighter.typeTable, self.typeTable) end
   end
   for _, side in ipairs(M.SIDES) do
     local holds = false
@@ -2632,7 +2648,7 @@ function Battle:_pursuitBefore(fighter)
       if row and int(row.effect, -1) == E.PURSUIT and choice.target == fighter.slot
           and s ~= "SLP" and s ~= "FRZ" and int(fb.truantCounter, 0) == 0 then
         foe.acted = true
-        self:_fightAction(foe, choice, { pursuit = true })
+        self:_fightAs(foe, choice, { pursuit = true })
         self:_afterAction()
         self:_faintSweep()
         self:_drainExp()
@@ -2906,6 +2922,16 @@ function Battle:_useItem(fighter)
   self:_syncTeams()
 end
 
+-- One fight action under its owner's type chart (create's merge): the move
+-- is the owner's, so its matchups are too.  The ruleset's chart is back the
+-- moment the action ends.
+function Battle:_fightAs(fighter, choice, opts)
+  local saved = self.typeTable
+  if fighter.typeTable then self.typeTable = fighter.typeTable end
+  self:_fightAction(fighter, choice, opts)
+  self.typeTable = saved
+end
+
 function Battle:_resolveFights()
   for _, r in ipairs(self.fightRows or {}) do
     if self.result then break end
@@ -2916,7 +2942,7 @@ function Battle:_resolveFights()
       f.acted = true
       if r.flee then self:_wildFlee(f)
       elseif r.wally then self:_wallyThrow(f)
-      else self:_fightAction(f, f.choice) end
+      else self:_fightAs(f, f.choice) end
       self:_afterAction()
     end
     self:_faintSweep()

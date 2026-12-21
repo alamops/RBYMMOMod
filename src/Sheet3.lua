@@ -386,6 +386,28 @@ function M.stampArenaMind(sheets)
   return n
 end
 
+-- A type id as the wire carries it (PROTOCOL 35): the carts' 0..17 and a type
+-- mod's ids after them (WoobleDex's Fairy is 18), up to Wire.MOVE_TYPE_MAX.
+-- An id past that is one the hub would refuse the whole sheet over, so it
+-- fights as `fallback` instead: NORMAL (0) for a move, the typeless MYSTERY
+-- (9) for a species.
+function M.wireType(value, fallback)
+  local t = int(value, nil)
+  if t == nil or t < 0 or t > (Wire.MOVE_TYPE_MAX or 31) then return fallback end
+  return t
+end
+
+-- A move's effect as the referee can play it: the carts' EFFECT_* 0..213 as
+-- they are; a move mod's own effect id (past 213, WoobleDex's 250) is code
+-- this copy runs and the referee cannot, so it fights as a plain hit when the
+-- move has power and as Splash when it has none (Config.GEN3_EFFECT_*).
+function M.refereeEffect(effect, power)
+  local e = int(effect, 0)
+  if e >= 0 and e <= (Config.GEN3_EFFECT_LAST or 213) then return e end
+  if int(power, 0) > 0 then return Config.GEN3_EFFECT_HIT or 0 end
+  return Config.GEN3_EFFECT_SPLASH or 85
+end
+
 -- One move row (docs/plans/gen3-battle-sheet.md §2, "Move row").  nil for an
 -- empty slot or a move this cart has no row for.  opts: { arena = true }
 -- stamps the cart's `arenaMind` (above).
@@ -404,9 +426,9 @@ function M.moveRow(moveId, pp, maxPp, opts)
     pp = left,
     maxPp = full,
     power = clamp(int(info.power, 0), 0, 255),
-    type = clamp(int(info.type, 0), 0, 17),
+    type = M.wireType(info.type, 0),
     accuracy = clamp(int(info.accuracy, 0), 0, 100),
-    effect = clamp(int(info.effect, 0), 0, 213),
+    effect = M.refereeEffect(info.effect, info.power),
     chance = clamp(int(info.secondaryChance, 0), 0, 100),
     target = max(0, int(info.target, 0)),
     priority = clamp(int(info.priority, 0), -7, 7),
@@ -651,8 +673,8 @@ function M.mon(session, mon, slot, opts)
 
   local maxHp = clamp(stats.hp or 1, 1, 999)
   local hp = clamp(int(mon.hp, maxHp), 0, maxHp)
-  local types = { clamp(int(info.types[1], 0), 0, 17) }
-  local t2 = clamp(int(info.types[2], types[1]), 0, 17)
+  local types = { M.wireType(info.types[1], 9) }
+  local t2 = M.wireType(info.types[2], types[1])
   if t2 ~= types[1] then types[2] = t2 end
   local ability = abilityOf(mon, species, info)
   local held = heldItemOf(mon)
@@ -803,8 +825,8 @@ function M.evolveFields(mon)
   end
   local info = Gen3.speciesInfo(sp)
   if info then
-    local types = { clamp(int(info.types[1], 0), 0, 17) }
-    local t2 = clamp(int(info.types[2], types[1]), 0, 17)
+    local types = { M.wireType(info.types[1], 9) }
+    local t2 = M.wireType(info.types[2], types[1])
     if t2 ~= types[1] then types[2] = t2 end
     out.types = types
     local ability = clamp(int(abilityOf(mon, sp, info), 0), 0, Config.GEN3_ABILITY_MAX or 77)
@@ -958,6 +980,89 @@ function M.typeTable()
     out[i] = floor(n)
   end
   if #out == 0 then return nil end
+  return M.withModTypes(out, Types)
+end
+
+-- A type mod's matchups (PROTOCOL 35), when the cart table read above has no
+-- row naming its type: the engine keeps a mod's types (ids 18..) in an overlay
+-- its own damage path reads (engine 0.3.95+, the `type_chart` registry), and
+-- whether that overlay is folded into Types.TABLE is the engine's business.
+-- So a type the engine names past the cart's 17 that no row mentions is asked
+-- of the engine's own Types.typeCalc, one single-typed pair at a time, and
+-- every answer that is not neutral becomes a row -- ahead of the Foresight
+-- sentinel, since a mod's type is no Foresight immunity.  A copy with no type
+-- mod names no such type and gets `rows` back untouched; an engine whose
+-- typeCalc reads differently answers neutral and adds nothing.
+local function typeLabel(Types, id)
+  local ok, name = pcall(Types.name, id)
+  if not ok or type(name) ~= "string" then return nil end
+  if name == "" or name == "???" or not name:match("^[%w][%w _%-]*$") then return nil end
+  return name
+end
+
+local function probeMult(Types, atk, def)
+  local ok, _, _, product = pcall(Types.typeCalc, atk, def, nil, nil, false)
+  local p = ok and tonumber(product) or nil
+  if not p then return nil end
+  local m = floor(p * 10 + 0.5)
+  if m == 0 or m == 5 or m == 20 then return m end
+  return nil
+end
+
+function M.withModTypes(rows, Types)
+  if type(Types) ~= "table" or type(Types.name) ~= "function"
+      or type(Types.typeCalc) ~= "function" then
+    return rows
+  end
+  local last = Config.GEN3_TYPE_LAST or 17
+  local known = {}
+  for i = 1, #rows - 2, 3 do
+    if rows[i] >= 0 then known[rows[i]] = true end
+    if rows[i + 1] >= 0 then known[rows[i + 1]] = true end
+  end
+  local fresh, axis = {}, {}
+  for t = 0, last do
+    if t ~= 9 then axis[#axis + 1] = t end
+  end
+  for t = last + 1, (Wire.MOVE_TYPE_MAX or 31) do
+    if typeLabel(Types, t) then
+      axis[#axis + 1] = t
+      if not known[t] then fresh[#fresh + 1] = t end
+    end
+  end
+  if #fresh == 0 then return rows end
+  local extra = {}
+  local function add(a, d)
+    local m = probeMult(Types, a, d)
+    if m then
+      extra[#extra + 1] = a; extra[#extra + 1] = d; extra[#extra + 1] = m
+    end
+  end
+  local isFresh = {}
+  for _, t in ipairs(fresh) do isFresh[t] = true end
+  for _, n in ipairs(fresh) do
+    for _, t in ipairs(axis) do
+      add(n, t)
+      if not isFresh[t] then add(t, n) end
+    end
+  end
+  if #extra == 0 then return rows end
+  local cut = #rows + 1
+  for i = 1, #rows - 2, 3 do
+    if rows[i] == -1 then cut = i; break end
+  end
+  local out = {}
+  for i = 1, cut - 1 do out[#out + 1] = rows[i] end
+  for i = 1, #extra do out[#out + 1] = extra[i] end
+  for i = cut, #rows do out[#out + 1] = rows[i] end
+  if #out > M.TYPE_TABLE_MAX * 3 then
+    if mod and mod.log then
+      mod.log:warn("a type mod's matchups do not fit the battle chart (%d rows), so "
+        .. "its types fight neutral in MMO battles -- report this with the mod list",
+        math.floor(#out / 3))
+    end
+    return rows
+  end
   return out
 end
 
@@ -981,8 +1086,8 @@ function M.movePool()
     local info = Gen3.moveInfo(id)
     if info then
       out[#out + 1] = table.concat({
-        id, clamp(int(info.effect, 0), 0, 213), clamp(int(info.power, 0), 0, 255),
-        clamp(int(info.type, 0), 0, 17), clamp(int(info.accuracy, 0), 0, 100),
+        id, M.refereeEffect(info.effect, info.power), clamp(int(info.power, 0), 0, 255),
+        M.wireType(info.type, 0), clamp(int(info.accuracy, 0), 0, 100),
         clamp(int(info.pp, 0), 0, 64), clamp(int(info.secondaryChance, 0), 0, 100),
         max(0, int(info.target, 0)), clamp(int(info.priority, 0), -7, 7),
         clamp(int(info.flags, 0), 0, 63), tokenFor(info, id),
