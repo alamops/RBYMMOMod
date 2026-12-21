@@ -41,6 +41,7 @@ src/Exp3.lua         post-battle EXP/EVs on Gen 3 (pret Cmd_getexp)
 src/Trade2.lua src/Trade3.lua  Gold / Gen 3 trade codecs over SessionNet
 src/Battlefield.lua  the arena: seat layout, HUD plates, and every battle effect drawn
 src/Vfx.lua          the particle catalogue: which look a move / item / status wears
+src/MonArt.lua       monster pics from sprite mods (battle.mon_pic / frontArt) + stand-in for unknown species
 src/World.lua        guarded mod.world:current()
 src/Client.lua       wiring: options, hooks, events, inbound dispatch
 server/hub.js        the hub (node, no deps, newline-JSON over TCP)

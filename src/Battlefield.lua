@@ -34,6 +34,8 @@ local Toast = need("Toast")
 -- only thing in the mod that touches a canvas -- and it requires nothing, so
 -- the suite can assert a frame's worth of particles with no LOVE in process.
 local Vfx = need("Vfx")
+-- Sprite-mod art caches (issue #115), dropped with the arena's own.
+local MonArt = need("MonArt")
 -- The status token's three letters, the carts' way (ClassicBattle.statusLabel:
 -- a Red / Gold TOX shows PSN).  ClassicBattle requires nothing of this file.
 local ClassicBattle = need("ClassicBattle")
@@ -382,6 +384,7 @@ function M.reloadArena()
   -- Keyed by image, so it would otherwise pin the images just dropped above.
   quadCache = {}
   G3.platform = nil
+  MonArt.reset()
 end
 
 local function clamp(v, lo, hi)

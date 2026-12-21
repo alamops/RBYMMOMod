@@ -4,6 +4,23 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.5] - 2026-12-21
+
+### Fixed
+
+- **Sprite mods now show up in MMO battles on Red, Blue, Yellow, Gold,
+  Silver and Crystal** ([#115](https://github.com/alamops/RBYMMOMod/issues/115)).
+  With WoobleDex and WoobleSpritePack installed, every Pokemon past #151 was a
+  floating "?" sphere in party battles, because the sprite pack draws on the
+  game's own battle screen and the MMO arena and classic stage are not that
+  screen. Both now ask installed sprite mods for their art directly (the
+  `battle.mon_pic` hook, then a sprite pack's `frontArt` export), fitted to the
+  cart's pic box on the classic stage. With no sprite mod installed nothing
+  changes.
+- **A Pokemon your game doesn't have no longer leaves an empty seat.** When
+  the other player runs a species mod and you don't, their new species is
+  drawn as DITTO (with its real name on the nameplate) instead of a blank box.
+
 ## [1.5.4] - 2026-12-17
 
 ### Fixed
