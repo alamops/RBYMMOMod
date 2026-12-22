@@ -2569,7 +2569,7 @@ do
     local f = badgeFight({ id = "bd1", mode = "coop_npc", seed = SEED, trainerId = 401,
       ann = annP, bob = bobP,
       annParty = { lead(4, 50, annP, { 70 }),
-                   lead(151, 5, annP, { 10 }, { fatefulEncounter = false }) },
+                   lead(151, 5, annP, { 10 }, { modernFatefulEncounter = false }) },
       bobParty = { lead(16, 50, bobP, { 71 }),
                    lead(151, 30, bobP, { 10 }, { otId = 999, otName = "ZED" }) } })
 
@@ -2804,7 +2804,7 @@ do
     -- own catch, so it obeys.  The referee reads `unfateful == true`; an
     -- absent flag can never cost a MEW its obedience.
     local mewClear = obeyRun({ id = "ob8", seed = 5, annBadges = { 8 },
-                               annLead = { 151, { fatefulEncounter = false } } })
+                               annLead = { 151, { modernFatefulEncounter = false } } })
     local mewUp = uploadOf(mewClear.hostT, "a")
     eq(mewUp and mewUp.mons[1].unfateful, true, "obey (MEW, bit clear): ANN's sheet names the clear bit")
     eq(mewUp and mewUp.mons[1].traded, nil, "obey (MEW, bit clear): ...of her own catch")

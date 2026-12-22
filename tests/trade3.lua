@@ -110,7 +110,9 @@ function FakeProtocol.packMon3(mon)
   for _, k in ipairs(PACKED) do out[k] = mon[k] end
   out.item = tonumber(mon.item or mon.heldItem) or 0
   out.isEgg = mon.isEgg == true
-  out.fatefulEncounter = mon.fatefulEncounter == true
+  -- both names go out, only the current one comes back in
+  out.modernFatefulEncounter = mon.modernFatefulEncounter == true
+  out.fatefulEncounter = out.modernFatefulEncounter
   out.moves = { { id = 33, pp = 35, ppUps = 0 } }
   return out
 end
@@ -130,6 +132,7 @@ function FakeProtocol.unpackMon3(_, packed, opts)
   if not lv or lv < 1 or lv > 100 then return nil, "bad level" end
   local mon = {}
   for k, v in pairs(packed) do mon[k] = v end
+  mon.fatefulEncounter = nil
   mon.speciesId = sp
   mon.heldItem = mon.item
   mon.maxHp = tonumber(packed.hp) or 20
@@ -616,7 +619,7 @@ end
 
 do
   local sa = newSession({ national = true,
-    party = { mon(151, 30, { fatefulEncounter = false }), mon(16, 5) } })
+    party = { mon(151, 30, { modernFatefulEncounter = false }), mon(16, 5) } })
   local sb = newSession({ national = true, party = { mon(19, 4), mon(20, 22) } })
   local ta = Trade3.TradeSession.new({ generation = 3, session = sa, data = {} }, {})
   local tb = Trade3.TradeSession.new({ generation = 3, session = sb, data = {} }, {})
@@ -626,8 +629,11 @@ do
   tb:handle({ type = "pick", index = 1 })
   tb:pick(1)
   check(tb:theirRefusal() ~= nil, "nor received")
-  sa.party[1].fatefulEncounter = true
+  sa.party[1].modernFatefulEncounter = true
   eq(ta:refusal(1), nil, "an event MEW can")
+  -- one caught before the field was renamed goes out with its bit
+  sa.party[1].modernFatefulEncounter, sa.party[1].fatefulEncounter = nil, true
+  eq(ta:partyMessage().mons[1].modernFatefulEncounter, true, "an event MEW from an older release is still one")
 end
 
 -- ------- FireRed <-> Emerald
@@ -1730,7 +1736,7 @@ else
       .. "imported Emerald cache directory (the one holding its meta.json) to run it")
   else
     local s = newSession({ name = "RED", trainerId = 12345, national = true })
-    local deoxys = give(s, 410, 30, { fatefulEncounter = true })
+    local deoxys = give(s, 410, 30, { modernFatefulEncounter = true })
     local treecko = give(s, 277, 10, { item = 199, heldItem = 199 })
     local frStats = { deoxys.attack, deoxys.defense, deoxys.speed }
     local line = Json.encode({ Protocol.packMon3(deoxys), Protocol.packMon3(treecko) })

@@ -1110,7 +1110,7 @@ local function buildMon(P, spec, opts)
   }
   -- A fateful encounter (seteventmon / the event legends) stays one: it is
   -- what lets Mew and Deoxys obey, and what a trade reads.
-  if spec.fatefulEncounter ~= nil then mon.fatefulEncounter = spec.fatefulEncounter and true or false end
+  Gen3.setFateful(mon, Gen3.fateful(spec))
   if not try3(function() P.applyStats(mon) return true end) then
     return nil, "no stats"
   end

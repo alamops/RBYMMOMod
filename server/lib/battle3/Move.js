@@ -1235,7 +1235,7 @@ Bm._obeyLine = function _obeyLine(b, token, tail) {
 // instead). Only for a fighter with `badgeRules` (side a against the computer),
 // badges or none; the rest is the engine line for line, its draws in its order,
 // each only when reached. The Mew / Deoxys rule fires only on `unfateful`
-// (K2': the engine mon's `fatefulEncounter` is explicitly false, engine.lua:1299),
+// (K2': the engine mon's `modernFatefulEncounter` is explicitly false, engine.lua:1299),
 // so a sheet that says nothing obeys under the ordinary traded / cap rule. See
 // the Lua twin for the prose.
 Bm._disobey = function _disobey(C) {

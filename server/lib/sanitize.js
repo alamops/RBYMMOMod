@@ -2071,7 +2071,7 @@ function cleanBattleMon3(raw) {
   // absent and anything that is not a boolean refuses the mon -- the ruleset's
   // `underwater` posture. `unfateful` names a Mew / Deoxys whose
   // fateful-encounter bit is explicitly clear (the engine's
-  // `fatefulEncounter == false`); its absence is the ordinary rules, so the
+  // `modernFatefulEncounter == false`); its absence is the ordinary rules, so the
   // retired `fateful` is not copied and a sheet still carrying one fights as
   // if it said nothing. `unfateful` is Gen 3's alone (neither Kanto nor Johto
   // cart has an event-Mew rule): the Gen 1 / Gen 2 reader builds its sheet

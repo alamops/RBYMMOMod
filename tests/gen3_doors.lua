@@ -698,9 +698,9 @@ do
     if (legend.enemyParty[1].heldItem or 0) ~= 0 then seen = seen + 1 end
   end
   eq(seen, 0, "a legend never rolls a wild held item (pret SetWildMonHeldItem: LEGENDARY)")
-  local fateful = CoopField.wildStand3({ species = 151, level = 30, fatefulEncounter = true },
+  local fateful = CoopField.wildStand3({ species = 151, level = 30, modernFatefulEncounter = true },
     { game = GAME, solo = true }, { wild = true, legendary = true })
-  eq(fateful and fateful.enemyParty[1].fatefulEncounter, true,
+  eq(fateful and fateful.enemyParty[1].modernFatefulEncounter, true,
      "a fateful encounter stays one (what lets Mew obey)")
   local exempt = 0
   for _ = 1, 20 do

@@ -410,7 +410,7 @@ function copyMon(raw, fallback) {
     otId: int(raw.otId, null),
     // K2' (docs/plans/gen3-battle-sheet.md §2): obedience's two facts about the
     // mon, decided by its owner's client -- `traded` (pret IsOtherTrainer) and
-    // `unfateful` (the engine mon's `fatefulEncounter` is explicitly false, the
+    // `unfateful` (the engine mon's `modernFatefulEncounter` is explicitly false, the
     // only value engine.lua:1299 acts on; read for Mew and Deoxys only). true or
     // absent; absent never triggers the Mew / Deoxys rule.
     traded: raw.traded === true ? true : null,

@@ -1081,7 +1081,7 @@ end
 -- in its order and each only when reached; a mon at or under its cap draws
 -- nothing.  The Mew / Deoxys rule (engine.lua:1299) is on every cart, as the
 -- engine has it (docs/plans/gen3-badge-rules.md §8), and fires as the engine's
--- does: only on `unfateful` (K2', the engine mon's `fatefulEncounter` is
+-- does: only on `unfateful` (K2', the engine mon's `modernFatefulEncounter` is
 -- explicitly false), so a sheet that says nothing obeys under the ordinary
 -- traded / cap rule, as the engine's nil field does.  Focus Punch skips the
 -- random-move branch on FireRed / LeafGreen only (BattleProfile

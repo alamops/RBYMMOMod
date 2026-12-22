@@ -29,6 +29,11 @@ here must match `manifest.version`.
 - **A mod type with a dot in its id** ("mymod.FAIRY") no longer switches off
   Gold's badge type boosts and Red's Poison and Fire side-effect checks.
   CONVERSION names such a type by the part after the dot.
+- **Event-only monsters are recognised again on current Gen1Recomp releases**
+  (FireRed, LeafGreen and Emerald). The game renamed the mark that says a MEW or
+  DEOXYS came from its event, and the mod still read the old name. One caught in
+  an MMO battle lost its mark, so it could be refused in a trade, and one without
+  the mark was offered in trades and obeyed in MMO battles.
 
 ### Changed
 
