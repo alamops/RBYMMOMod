@@ -547,7 +547,7 @@ events never carry it.
   after the cart's own secondary; on a power-0 move it is the whole move, and
   the move fails when nothing changed.
 - **Not described, so not played:** switching out, hazards, terrain, rooms and
-  other field effects, trapping, damage from an unusual stat, Z-Moves.
+  other field effects, trapping, a boost for an ally, damage from an unusual stat, Z-Moves.
 - **Held together by** `tests/move_extra.lua` (`--update` writes the fixture)
   and `server/move_extra.test.js`.
 

@@ -1966,10 +1966,12 @@ local function extraStages(C, b, set, flags)
   return any
 end
 
--- The HP a move takes from its user (`cost`), once an action, hit or miss.
+-- The HP a move takes from its user (`cost`), once an action, hit or miss --
+-- owed until the last target when the move has several (Move forEachTarget).
 function M.extraCost(C)
   local x, user = C.move.extra, C.user
   if not (x and x.cost) or C.extraPaid or user.mon.hp <= 0 then return end
+  if C.extraLater then C.extraOwed = true return end
   C.extraPaid = true
   C.B:loseHp(user, max(1, ceil(user.mon.maxHp * x.cost / 100)))
   C.B:say(nm(C.B, user) .. " lost some of its HP!")
@@ -2001,7 +2003,7 @@ function M.extraHit(C)
   if open and x.double == "sleep" and Status.normalise(target.mon.status) == "SLP" then
     B:cure(target, nm(B, target) .. " woke up!")
   end
-  local dealt = int(C.hpDealt, 0)
+  local dealt = int(C.extraDealt, 0)
   if x.drain and dealt > 0 and user.mon.hp > 0 then
     local amount = max(1, floor(dealt * abs(x.drain) / 100))
     if x.drain < 0 then
@@ -2034,6 +2036,15 @@ local function extraStatus(C, x)
   if (x.foe or x.status) and target == user then return C:fail() end
   if aimed then
     if int(target.substituteHP, 0) > 0 then return C:fail() end
+    -- Only paralysis asks the type chart about the move itself (H[E.PARALYZE]);
+    -- the other statuses' own immunities are M.set's.
+    if x.status == "PAR" and not (x.self or x.foe or x.heal) then
+      local mt = int(C.move.type, 0)
+      local _, flags = Types.typeCalc(B.typeTable, mt, target.type1, target.type2, nil, target.identified)
+      if flags.immune or (target.ability == "LEVITATE" and mt == Types.ID.GROUND) then
+        return notAffected(C, target)
+      end
+    end
     if not C:accuracyCheck("normal", true) then return end
   end
   local played = false

@@ -4995,9 +4995,11 @@ class Battle {
   }
 
   // After the last hit of a move that landed (a doll it broke ends it here, as
-  // `.nullifyEffect` does): the drain or recoil on the HP the hits took, the
+  // `.nullifyEffect` does): the drain on the HP the hits took, or the recoil
+  // on wDamage (`hit`), which a doll's damage counts in as the cart's does; the
   // user's own stages, then the target's stages, status and flinch.
-  _extraHit(fighter, mon, target, defender, move, x, dealt) {
+  _extraHit(fighter, mon, target, defender, move, x, dealt, hit) {
+    if (x.drain < 0) dealt = hit;
     if (x.drain && dealt > 0 && mon.hp > 0) {
       const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
       if (x.drain > 0) {
@@ -6007,6 +6009,7 @@ class Battle {
     let hits = 1;
     let counted = false;
     let totalDealt = 0;
+    let totalHit = 0;
     let effectLive = true;
     let h = 0;
     while (h < hits) {
@@ -6034,6 +6037,7 @@ class Battle {
       }
       if (effectLine) this._say(effectLine);
       totalDealt += hpBefore - defender.hp;
+      totalHit += Math.max(0, int(this.lastDamage, 0));
       if (subUp && !Effects.hasSubstitute(defender)) effectLive = false;
       if (effectLive) {
         if (h === 1 && multihit) {
@@ -6069,7 +6073,7 @@ class Battle {
     if (defender.hp > 0 && effectLive) {
       this._applySide(fighter, mon, target, defender, effectId, move);
     }
-    if (x && effectLive) this._extraHit(fighter, mon, target, defender, move, x, totalDealt);
+    if (x && effectLive) this._extraHit(fighter, mon, target, defender, move, x, totalDealt, totalHit);
 
     // A substitute absorbs HP (including the breaking hit), so totalDealt
     // stays 0. Do not then apply a foe primary onto the mon behind it. Nor onto

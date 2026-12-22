@@ -2051,6 +2051,8 @@ M.hit = function hit(C) {
     lastStatus = status;
     if (status !== 'ok' && status !== 'endured' && status !== 'hung') break;
     landed += 1;
+    // what a content mod's drain or recoil is a share of: every strike
+    C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0);
     if (status === 'endured') {
       // battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       // FOE_ENDURED jump; a single hit prints it straight away.
@@ -2638,9 +2640,10 @@ function resetTargetValues(C) {
   C.absorbed = null;
   C.endFrom = null;
   C.subStrike = null;
+  C.extraDealt = null;
 }
 
-function forEachTarget(C, body) {
+function eachTarget(C, body) {
   const { B } = C;
   const ttype = int(C.move.target, 0);
   if (!truthy(B.double)) return body(C);
@@ -2692,6 +2695,20 @@ function forEachTarget(C, body) {
     return undefined;
   }
   return body(C);
+}
+
+// A spread move's HP cost (Effects.extraCost) is paid after its last target,
+// so a user it knocks out has still hit everyone.
+function forEachTarget(C, body) {
+  const ttype = int(C.move.target, 0);
+  C.extraLater = truthy(C.B.double) && (ttype === T.FOES_AND_ALLY || ttype === T.BOTH);
+  eachTarget(C, body);
+  C.extraLater = false;
+  if (truthy(C.extraOwed)) {
+    C.extraOwed = false;
+    Effects.extraCost(C);
+    C.tryFaintUser();
+  }
 }
 
 // ------------------------------------------------------------------

@@ -2368,11 +2368,16 @@ function extraStages(C, b, set, flags) {
   return any;
 }
 
-// The HP a move takes from its user (`cost`), once an action, hit or miss.
+// The HP a move takes from its user (`cost`), once an action, hit or miss --
+// owed until the last target when the move has several (Move forEachTarget).
 M.extraCost = function extraCost(C) {
   const x = C.move.extra;
   const { user } = C;
   if (!(truthy(x) && truthy(x.cost)) || truthy(C.extraPaid) || user.mon.hp <= 0) return;
+  if (truthy(C.extraLater)) {
+    C.extraOwed = true;
+    return;
+  }
   C.extraPaid = true;
   C.B.loseHp(user, Math.max(1, Math.ceil(user.mon.maxHp * x.cost / 100)));
   C.B.say(nm(C.B, user) + ' lost some of its HP!');
@@ -2402,7 +2407,7 @@ M.extraHit = function extraHit(C) {
   if (open && x.double === 'sleep' && Status.normalise(target.mon.status) === 'SLP') {
     B.cure(target, nm(B, target) + ' woke up!');
   }
-  const dealt = int(C.hpDealt, 0);
+  const dealt = int(C.extraDealt, 0);
   if (truthy(x.drain) && dealt > 0 && user.mon.hp > 0) {
     const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
     if (x.drain < 0) {
@@ -2441,6 +2446,16 @@ function extraStatus(C, x) {
     if (int(target.substituteHP, 0) > 0) {
       C.fail();
       return;
+    }
+    // Only paralysis asks the type chart about the move itself (H[E.PARALYZE]);
+    // the other statuses' own immunities are M.set's.
+    if (x.status === 'PAR' && !(truthy(x.self) || truthy(x.foe) || truthy(x.heal))) {
+      const mt = int(C.move.type, 0);
+      const [, flags] = Types.typeCalc(B.typeTable, mt, target.type1, target.type2, null, target.identified);
+      if (flags.immune || (target.ability === 'LEVITATE' && mt === Types.ID.GROUND)) {
+        notAffected(C, target);
+        return;
+      }
     }
     if (!truthy(C.accuracyCheck('normal', true))) return;
   }

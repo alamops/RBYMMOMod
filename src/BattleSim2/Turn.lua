@@ -6350,9 +6350,10 @@ function Battle:_extraAilment(fighter, mon, target, defender, status, chance, mo
 end
 
 -- The drain or recoil, after the damage and before `checkfaint` as SapHealth
--- and BattleCommand_Recoil are, on the HP the hits took.
+-- and BattleCommand_Recoil are, on the HP the hits took; a recoil is at least
+-- 1, so 1 when a substitute took them.
 function Battle:_extraDrain(fighter, mon, defender, x, dealt)
-  if not x.drain or dealt <= 0 or mon.hp <= 0 then return end
+  if not x.drain or (x.drain > 0 and dealt <= 0) or mon.hp <= 0 then return end
   local amount = max(1, floor(dealt * abs(x.drain) / 100))
   if x.drain > 0 then
     self:_heal(fighter, mon, amount)

@@ -134,7 +134,7 @@ local function fight(gen, name, move, opts)
   local aMon = { fast = true }
   for k, v in pairs(opts.a or {}) do aMon[k] = v end
   local create = { id = "x", mode = opts.mode or "1v1", seed = opts.seed or 7, generation = gen,
-    typeIds = { "NORMAL", "FIRE", "WATER", "POISON" }, sides = {
+    typeIds = { "NORMAL", "FIRE", "WATER", "POISON" }, typeTable = opts.typeTable, sides = {
     a = { { playerId = "a", name = "Ann", mons = { mon(gen, "ALPHA", { move }, aMon) } } },
     b = { { playerId = "b", name = "Bob", mons = { mon(gen, "BETA", { opts.reply or idle }, opts.b) } } } } }
   if opts.mode then
@@ -274,6 +274,25 @@ for gen = 1, 3 do
   f = fight(gen, "co-op against a trainer", row(gen, "BULK", { self = { atk = 2 } }), { mode = "coop_npc" })
   eq(f.aStages.atk, 2, G .. "co-op against a trainer")
 
+  -- a drain and a recoil are a share of every strike together
+  f = fight(gen, "three strikes drain", row(gen, "TRIPLE", { hits = 3, drain = 50 }, { power = 20 }), { a = { hp = 50 } })
+  eq(f.a.hp, 50 + math.floor((300 - f.b.hp) / 2), G .. "half of all three strikes")
+  -- a substitute takes the hit: recoil is still paid, a drain is not
+  local function behindDoll(name, extra)
+    local doll = row(gen, "DOLL"); doll.effect = 79
+    if gen == 3 then doll.num = 164; doll.target = 16 end
+    return fight(gen, name, row(gen, "RAM", extra, { power = 20 }),
+      { a = { hp = 100 }, reply = doll, turns = 2 })
+  end
+  local none = behindDoll("a plain hit on a substitute", nil)
+  check(encode(none.events):upper():find("SUBSTITUTE", 1, true) ~= nil, G .. "the doll stood")
+  local ram = behindDoll("a recoil on a substitute", { drain = -50 })
+  local before = fight(gen, "one recoil", row(gen, "RAM", { drain = -50 }, { power = 20 }), { a = { hp = 100 } }).a.hp
+  check(ram.a.hp < before, G .. "a substitute does not save the user its recoil", ram.a.hp .. " vs " .. before)
+  local sip = behindDoll("a drain on a substitute", { drain = 50 })
+  local once = fight(gen, "one drain", row(gen, "SIP", { drain = 50 }, { power = 20 }), { a = { hp = 100 } }).a.hp
+  eq(sip.a.hp, once, G .. "a drain takes nothing from one")
+
   -- a move that knocks its target out
   f = fight(gen, "a knockout", row(gen, "CRUSH", { foe = { def = -1 }, status = "PSN", flinch = 50, drain = 50 },
     { power = 200 }), { a = { hp = 100 }, b = { hp = 5 } })
@@ -298,6 +317,17 @@ do
   check(power("always critical", { crit = true }) > base * 1.7, "gen 3: always critical")
   local cost = fight(3, "costs HP", row(3, "RULE", { cost = 50 }, { power = 40 }))
   eq(cost.a.hp, 150, "gen 3: half the user's HP")
+  -- co-op: a cost that knocks the user out waits for the last target
+  local blast = fight(3, "a spread move's cost", row(3, "BLAST", { cost = 50 }, { power = 40, target = 32 }),
+    { mode = "coop_pvp", a = { hp = 100 } })
+  eq(blast.a.hp, 0, "gen 3: the cost knocks the user out")
+  for _, id in ipairs({ "a2", "b", "b2" }) do
+    check(blast.battle.byId[id].mons[1].hp < 300, "gen 3: after the blast reached " .. id)
+  end
+  -- paralysis asks the chart about the move, as the cart's does
+  local grounded = fight(3, "paralysis on an immune type", row(3, "WAVE", { status = "PAR" }, { type = 13 }),
+    { b = { types = { 4 } }, typeTable = { 13, 4, 0 } })
+  eq(statusOf(grounded.b), nil, "gen 3: an immune type is not paralyzed")
   local idle = fight(3, "needs an attack", row(3, "RULE", { needs = "attack" }, { power = 40 }))
   eq(idle.b.hp, 300, "gen 3: fails against a target that does not attack")
   local open = fight(3, "gets its attack", row(3, "RULE", { needs = "attack" }, { power = 40 }),
@@ -361,6 +391,12 @@ maps(facts({ category = "damage-ailment", ailment = "burn", ailmentChance = 30, 
 maps(facts({ category = "damage", minHits = 2, maxHits = 5 }, 1), { multi = true }, "2-5 hits")
 maps(facts({ category = "damage", minHits = 2, maxHits = 2 }, 1), { hits = 2 }, "always two")
 maps(facts({ category = "heal", target = "selected-pokemon", healing = 50 }, 2), { heal = 50, healFoe = true }, "a heal by target")
+maps(facts({ category = "damage+ailment", ailment = "burn", ailmentChance = 10 }, 2),
+  { status = "BRN", statusChance = 10 }, "PokeAPI's own spelling of a category")
+for _, target in ipairs({ "ally", "all-pokemon", "entire-field" }) do
+  maps(facts({ category = "net-good-stats", target = target,
+    statChanges = { { stat = "defense", change = 1 } } }, 2), nil, "a boost for " .. target .. " never reaches the foe")
+end
 maps(facts({ category = "whole-field-effect" }, 2), nil, "a field move says nothing")
 maps(facts("junk", 2), nil, "junk says nothing")
 eq(select(2, ModMoves.fromFacts({ category = "damage", critRate = 1 }, 2)), true, "a high critical rate")

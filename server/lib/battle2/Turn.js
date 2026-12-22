@@ -5409,7 +5409,7 @@ class Battle {
   // The drain or recoil, after the damage and before `checkfaint` as SapHealth
   // and BattleCommand_Recoil are, on the HP the hits took.
   _extraDrain(fighter, mon, defender, x, dealt) {
-    if (!x.drain || dealt <= 0 || mon.hp <= 0) return;
+    if (!x.drain || (x.drain > 0 && dealt <= 0) || mon.hp <= 0) return;
     const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
     if (x.drain > 0) {
       this._heal(fighter, mon, amount);

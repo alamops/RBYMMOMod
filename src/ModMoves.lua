@@ -155,13 +155,23 @@ local OWN = {
   ["user-or-ally"] = true, ["all-allies"] = true,
 }
 
+-- ...and the ones that reach the opponent.  A power-0 move aimed at neither (an
+-- ally, everybody, the field) sends nothing: the row has no way to say it.
+local FOE = {
+  ["selected-pokemon"] = true, ["selected-pokemon-me-first"] = true,
+  ["random-opponent"] = true, ["all-opponents"] = true,
+  ["all-other-pokemon"] = true, ["opponents-field"] = true,
+}
+
 -- moveById's shape -> a row's `extra`, and whether the move crits more often.
 -- An odds of 0 on a move whose category says it has the effect is PokeAPI's
 -- "always".
 function M.fromFacts(rec, generation)
   if type(rec) ~= "table" or type(rec.category) ~= "string" then return nil, false end
   local names = generation == 1 and STATS1 or STATS
-  local kind, own, out = rec.category, OWN[rec.target] == true, {}
+  -- PokeAPI's own spelling is "damage+lower"; WoobleDex's is "damage-lower".
+  local kind, own, out = rec.category:gsub("+", "-"), OWN[rec.target] == true, {}
+  if kind:sub(1, 6) ~= "damage" and not own and not FOE[rec.target] then return nil, false end
   local side
   if kind == "net-good-stats" then side = own and "self" or "foe"
   elseif kind == "damage-raise" then side = "self"

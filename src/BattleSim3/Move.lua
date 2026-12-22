@@ -1830,6 +1830,8 @@ function M.hit(C)
     lastInfo, lastStatus = info, status
     if status ~= "ok" and status ~= "endured" and status ~= "hung" then break end
     landed = landed + 1
+    -- what a content mod's drain or recoil is a share of: every strike
+    C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0)
     if status == "endured" then
       -- battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       -- FOE_ENDURED jump; a single hit prints it straight away.
@@ -2374,9 +2376,10 @@ local function resetTargetValues(C)
   C.missed = false
   C.absorbed = nil
   C.endFrom, C.subStrike = nil, nil
+  C.extraDealt = nil
 end
 
-local function forEachTarget(C, body)
+local function eachTarget(C, body)
   local B = C.B
   local ttype = int(C.move.target, 0)
   if not B.double then return body(C) end
@@ -2426,6 +2429,20 @@ local function forEachTarget(C, body)
     return
   end
   return body(C)
+end
+
+-- A spread move's HP cost (Effects.extraCost) is paid after its last target,
+-- so a user it knocks out has still hit everyone.
+local function forEachTarget(C, body)
+  local ttype = int(C.move.target, 0)
+  C.extraLater = C.B.double and (ttype == T.FOES_AND_ALLY or ttype == T.BOTH) or nil
+  eachTarget(C, body)
+  C.extraLater = nil
+  if C.extraOwed then
+    C.extraOwed = nil
+    Effects.extraCost(C)
+    C:tryFaintUser()
+  end
 end
 
 -- ------------------------------------------------------------------

@@ -5061,9 +5061,11 @@ function Battle:_extraAilment(fighter, mon, target, defender, status, chance, mo
 end
 
 -- After the last hit of a move that landed (a doll it broke ends it here, as
--- `.nullifyEffect` does): the drain or recoil on the HP the hits took, the
+-- `.nullifyEffect` does): the drain on the HP the hits took, or the recoil on
+-- wDamage (`hit`), which a doll's damage counts in as the cart's does; the
 -- user's own stages, then the target's stages, status and flinch.
-function Battle:_extraHit(fighter, mon, target, defender, move, x, dealt)
+function Battle:_extraHit(fighter, mon, target, defender, move, x, dealt, hit)
+  if x.drain and x.drain < 0 then dealt = hit end
   if x.drain and dealt > 0 and mon.hp > 0 then
     local amount = max(1, floor(dealt * abs(x.drain) / 100))
     if x.drain > 0 then
@@ -6031,7 +6033,7 @@ function Battle:_useMove(fighter, mon, opts)
   local x = extraOf(move, effectId)
   local hits = 1
   local counted = false
-  local totalDealt = 0
+  local totalDealt, totalHit = 0, 0
   local effectLive = true
   local h = 0
   while h < hits do
@@ -6059,6 +6061,7 @@ function Battle:_useMove(fighter, mon, opts)
     end
     if effectLine then self:_say(effectLine) end
     totalDealt = totalDealt + (hpBefore - defender.hp)
+    totalHit = totalHit + max(0, int(self.lastDamage, 0))
     if subUp and not Effects.hasSubstitute(defender) then effectLive = false end
     if effectLive then
       if h == 1 and multihit then
@@ -6093,7 +6096,7 @@ function Battle:_useMove(fighter, mon, opts)
   if defender.hp > 0 and effectLive then
     self:_applySide(fighter, mon, target, defender, effectId, move)
   end
-  if x and effectLive then self:_extraHit(fighter, mon, target, defender, move, x, totalDealt) end
+  if x and effectLive then self:_extraHit(fighter, mon, target, defender, move, x, totalDealt, totalHit) end
 
   -- A substitute absorbs HP (including the breaking hit), so totalDealt stays
   -- 0. Do not then apply a foe primary onto the mon behind it.  Nor onto one
