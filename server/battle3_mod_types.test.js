@@ -46,10 +46,13 @@ test('a ranked fight\'s charts lose every row naming a mod type', () => {
   assert.equal(Types.cartChart(V), V);
   assert.equal(Types.cartChart(undefined), undefined);
   assert.deepEqual(Types.cartChart(M), [11, 10, 20, 7, 0, 0, -1, -1, 0]);
+  assert.deepEqual(Types.cartChart([0, 9, 0, 9, 9, 0, 11, 10, 20]), [11, 10, 20]);
+  assert.deepEqual([Types.unknownTo(V, 18, 18), Types.unknownTo(M, 18, 18), Types.unknownTo(V, 18, 8),
+    Types.unknownTo(null, 18)], [true, false, false, true]);
 
   const { Relay, PROTOCOL } = require('./lib/relay');
   const { createLog } = require('./lib/log');
-  const duel = (chartA, chartB, a, b) => {
+  const duel = (chartA, chartB, a, b, bobs = {}) => {
     const relay = new Relay({ maxPlayers: 4, generation: 3, log: createLog({ level: 'error' }) });
     relay.forceBattleSeed = 11;
     const join = (name, fill) => {
@@ -66,7 +69,8 @@ test('a ranked fight\'s charts lose every row naming a mod type', () => {
     const battle = ann.peer.outbox.find((m) => m.type === 'mmo.session').id;
     relay.handle(ann.id, { type: 'mmo.battle_ruleset', battle, generation: 3, typeTable: chartA });
     for (const [who, typeTable, t] of [[ann, chartA, a], [bob, chartB, b]]) {
-      relay.handle(who.id, { type: 'mmo.battle_party', battle, generation: 3, typeTable, mons: [mon(t)] });
+      const mine = { ...mon(t), ...(who === bob ? bobs : {}) };
+      relay.handle(who.id, { type: 'mmo.battle_party', battle, generation: 3, typeTable, mons: [mine] });
     }
     ann.peer.outbox = [];
     for (const who of [ann, bob]) {
@@ -81,6 +85,13 @@ test('a ranked fight\'s charts lose every row naming a mod type', () => {
     assert.equal(hits, 2, 'both hit');
   }
   assert.ok(duel(V, M, 11, 10).said.includes('super effective'), 'the cart\'s own matchups stand');
+  const cheat = [11, 10, 20, 10, 11, 20, -1, -1, 0, 0, 7, 0];
+  assert.equal(duel(V, cheat, 11, 10).said.split('super effective').length, 2,
+    'a player\'s own copy cannot rewrite the cart\'s matchups');
+  const guard = { ability: 25, abilityName: 'WONDER_GUARD' };
+  assert.equal(duel(V, M, 16, 18, guard).hits, 2, 'WONDER GUARD on a mod type does not stop everything');
+  const held = duel(V, M, 16, 16, guard);
+  assert.ok(held.said.includes('WONDER GUARD') && held.hits === 1, 'on a cart type it is what it was');
   const { RANKED } = require('./lib/battle/TypeShare');
   RANKED.delete('1v1');
   assert.ok(duel(V, M, 16, 18).said.includes('super effective'), 'not ranked: the matchups count');

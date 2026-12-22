@@ -1446,6 +1446,8 @@ local function wonderGuard(C, info)
   if C.mnum == MOVE.STRUGGLE then return false end
   local f = info and info.typeFlags or {}
   if f.super and not f.notVery then return false end
+  -- A mod's type no chart here knows has no weakness to hit.
+  if Types.unknownTo(B.typeTable, C.target.type1, C.target.type2) then return false end
   B:emitAbility(C.target)
   B:say(B:nameOf(C.target) .. " avoided damage with WONDER GUARD!")
   return true

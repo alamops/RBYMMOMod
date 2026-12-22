@@ -1629,6 +1629,8 @@ function wonderGuard(C, info) {
   if (C.mnum === MOVE.STRUGGLE) return false;
   const f = (truthy(info) && truthy(info.typeFlags)) ? info.typeFlags : {};
   if (truthy(f.super) && !truthy(f.notVery)) return false;
+  // A mod's type no chart here knows has no weakness to hit.
+  if (Types.unknownTo(B.typeTable, C.target.type1, C.target.type2)) return false;
   B.emitAbility(C.target);
   B.say(`${B.nameOf(C.target)} avoided damage with WONDER GUARD!`);
   return true;

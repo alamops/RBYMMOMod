@@ -2266,11 +2266,6 @@ function M:tryStartSim(record)
     record.typeMaps = shared and shared.maps or nil
   end
 
-  local function chart3(chart)
-    if not TypeShare.RANKED[record.mode] then return chart end
-    return need("BattleSim3/Types").cartChart(chart)
-  end
-
   local function fighterOf(seat)
     local party = record.parties[seat]
     if not party then return nil end
@@ -2309,8 +2304,9 @@ function M:tryStartSim(record)
       countSpeciesTypes = npc and party.countSpeciesTypes or nil,
       -- PROTOCOL 35: a Gen 3 human seat's own type chart, as Wire.battleParty
       -- read it; its moves fight on it (BattleSim3 Types.mergeCharts).
-      -- Ranked, no mod's type has a matchup (Types.cartChart).
-      typeTable = (self.generation == 3 and not npc) and chart3(party.typeTable) or nil,
+      -- A ranked fight has one chart for everybody, the ruleset's (below).
+      typeTable = (self.generation == 3 and not npc and not TypeShare.RANKED[record.mode])
+        and party.typeTable or nil,
       typeRules = shared and shared.own[seat] or nil,
       mons = TypeShare.mons(party.mons, shared and shared.maps[seat], Config.BATTLE_TYPE_MAX),
       badges = party.badges,
@@ -2369,7 +2365,12 @@ function M:tryStartSim(record)
   -- Gen 3's ruleset is the ordered type table and the packed move pool, plus
   -- the field a wild fight opens on (docs/plans/gen3-battle-sheet.md §3).
   if self.generation == 3 then
-    createOpts.typeTable = chart3(rules.typeTable)
+    createOpts.typeTable = rules.typeTable
+    -- Ranked, no mod's type has a matchup, and the cart's are the host's for
+    -- everybody, as TypeShare.merge has it on Red and Gold.
+    if TypeShare.RANKED[record.mode] then
+      createOpts.typeTable = need("BattleSim3/Types").cartChart(rules.typeTable)
+    end
     createOpts.movePool = rules.movePool
     createOpts.terrain = rules.terrain
     createOpts.weather = rules.weather

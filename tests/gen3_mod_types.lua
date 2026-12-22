@@ -51,6 +51,12 @@ eq(Types.cartChart(V), V, 'a cart chart is untouched')
 eq(Types.cartChart(nil), nil, 'no chart')
 same(Types.cartChart(M), { 11, 10, 20, 7, 0, 0, -1, -1, 0 }, 'every row naming type 18 is dropped')
 
+same(Types.cartChart({ 0, 9, 0, 9, 9, 0, 11, 10, 20 }), { 11, 10, 20 }, 'and so is every row naming MYSTERY')
+eq(Types.unknownTo(V, 18, 18), true, 'a type no chart names')
+eq(Types.unknownTo(M, 18, 18), false, '...one it does')
+eq(Types.unknownTo(V, 18, 8), false, '...and a cart type beside it')
+eq(Types.unknownTo(nil, 18), true, '...with no chart at all')
+
 -- ------- the referee
 local function row(num, t)
   return { id = 'MOVE_' .. num, num = num, effect = 0, power = 60, accuracy = 100, pp = 15,
@@ -113,7 +119,7 @@ eq(Config.BATTLE_TYPE_TABLE3_MAX, 200, 'the chart cap leaves room for a type mod
 -- ------- a real fight through the hub: ANN and BOB, one of them modded
 do
   local Hub, TypeShare = need('Hub'), need('BattleSim/TypeShare')
-  local function duel(chartA, chartB, a, b)
+  local function duel(chartA, chartB, a, b, ability)
     local hub = Hub.new({ maxPlayers = 4, generation = 3 })
     hub.forceBattleSeed = 11
     local function join(name, fill)
@@ -134,6 +140,7 @@ do
     for client, seat in pairs({ [ann] = { chartA, a }, [bob] = { chartB, b } }) do
       local p = party(seat[1])
       p.type, p.battle, p.mons[1].types, p.mons[1].moves[1].type = Wire.BATTLE_PARTY, id, { seat[2] }, seat[2]
+      if client == bob and ability then p.mons[1].ability, p.mons[1].abilityName = ability, 'WONDER_GUARD' end
       hub:receive(client, p)
     end
     eq(hub.battles[id].sim ~= nil, true, 'the fight starts')
@@ -155,6 +162,13 @@ do
     eq(hits, 2, 'ranked: both hit, modded ' .. name)
   end
   eq(has((duel(V, M, 11, 10)), 'super effective'), true, "ranked: the cart's own matchups stand")
+  local cheat = { 11, 10, 20, 10, 11, 20, -1, -1, 0, 0, 7, 0 }
+  eq(select(2, (duel(V, cheat, 11, 10)):gsub('super effective', '')), 1,
+    "ranked: a player's own copy cannot rewrite the cart's matchups")
+  local said, hits = duel(V, M, 16, 18, 25)
+  eq(hits, 2, 'ranked: WONDER GUARD on a mod type does not stop everything')
+  said, hits = duel(V, M, 16, 16, 25)
+  eq(has(said, 'WONDER GUARD') and hits, 1, 'ranked: ...and on a cart type it is what it was')
   -- The rule goes by the fight's mode alone: the same parties, not ranked.
   TypeShare.RANKED['1v1'] = nil
   eq(has((duel(V, M, 16, 18)), 'super effective'), true, 'not ranked: the mod type keeps its matchups')

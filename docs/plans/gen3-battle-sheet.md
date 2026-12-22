@@ -524,9 +524,11 @@ player's own game at runtime.
   the plain hit; their extras are not played.
 - **Cap.** `BATTLE_TYPE_TABLE3_MAX` is 200 triples (was 150) so a type mod's
   rows fit.
-- In a ranked fight (1v1, coop_pvp) the hub first drops every row naming a type
-  past 17 from the ruleset's chart and every seat's (`Types.cartChart`), so a
-  mod's types are neutral there.
+- **Ranked fights (1v1, coop_pvp) have one chart, the ruleset's.** The hub drops
+  every row of it naming a type the cart's has none for (`Types.cartChart`) and
+  hands the seats none of their own, so a mod's types are neutral there and
+  nobody's copy rewrites the cart's matchups. WONDER GUARD does not hold for a
+  monster whose types are all unknown to the chart (`Types.unknownTo`).
 
 ---------------------------------------------------------------------------------------------------
 
