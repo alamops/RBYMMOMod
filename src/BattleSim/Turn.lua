@@ -1023,6 +1023,22 @@ local function chartRowsOf(raw)
   return rows
 end
 
+-- The ruleset's Special type indices as a set, or nil.
+local function specialSetOf(raw)
+  if type(raw) ~= "table" then return nil end
+  local set = {}
+  for i = 1, #raw do set[max(0, int(raw[i], 0))] = true end
+  return set
+end
+
+-- A seat's own chart, order and Special split (BattleSim/TypeShare), in the
+-- shape `create` keeps the ruleset's, or nil.
+local function typeRulesOf(raw)
+  if type(raw) ~= "table" or type(raw.chart) ~= "table" then return nil end
+  return { chart = raw.chart, chartRows = chartRowsOf(raw.chartOrder),
+           specialTypes = specialSetOf(raw.specialTypes) }
+end
+
 -- opts:
 --   id, mode, seed, chart, chartOrder, specialTypes, typeIds, metronomePool,
 --   choiceTimeout, reconnectGrace, resolveTimeout, now
@@ -1136,13 +1152,7 @@ function M.create(opts)
     resolveDeadline = nil,
   }, Battle)
 
-  if type(opts.specialTypes) == "table" then
-    local set = {}
-    for i = 1, #opts.specialTypes do
-      set[max(0, int(opts.specialTypes[i], 0))] = true
-    end
-    self.specialTypes = set
-  end
+  self.specialTypes = specialSetOf(opts.specialTypes)
   if type(opts.metronomePool) == "table" then
     local pool = {}
     for i = 1, #opts.metronomePool do
@@ -1198,6 +1208,7 @@ function M.create(opts)
       end
       local fighter = {
         playerId  = playerId,
+        typeRules = typeRulesOf(entry.typeRules),
         name      = str(entry.name) or playerId,
         side      = side,
         index     = index,
@@ -5298,7 +5309,17 @@ function Battle:_hitTimesText(fighter, hits)
   return "Hit " .. hits .. " times!"
 end
 
+-- One use of a move, on its owner's own type rules when that seat has some
+-- (`typeRules`: a mod's type fights as its owner's copy says).
 function Battle:_useMove(fighter, mon, opts)
+  local chart, rows, special = self.chart, self.chartRows, self.specialTypes
+  local own = fighter.typeRules
+  if own then self.chart, self.chartRows, self.specialTypes = own.chart, own.chartRows, own.specialTypes end
+  self:_useMoveBody(fighter, mon, opts)
+  self.chart, self.chartRows, self.specialTypes = chart, rows, special
+end
+
+function Battle:_useMoveBody(fighter, mon, opts)
   opts = opts or {}
   local choice = fighter.choice
   -- No animation of this move is out yet (`moveAnim`): a gate that stops it

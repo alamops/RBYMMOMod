@@ -1,0 +1,175 @@
+'use strict';
+
+/*
+ * One fight, several type charts (Gen 1 / Gen 2, PROTOCOL 38).
+ *
+ * Node twin of src/BattleSim/TypeShare.lua, line for line; the reasoning is in
+ * that header. In short: each human party states its own type axis by name and
+ * the matchups of the types a mod added. merge() puts every seat on one axis,
+ * gives the base chart the types the host lacks, and keeps a player's own
+ * matchups for that player's moves. A matchup between two of the cart's own
+ * types is always the host's.
+ *
+ * Nothing here throws. The caller passes the width.
+ */
+
+const GEN1 = new Set(['NORMAL', 'FIGHTING', 'FLYING', 'POISON', 'GROUND', 'ROCK', 'BUG', 'GHOST',
+  'FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC_TYPE', 'ICE', 'DRAGON', 'BIRD']);
+const GEN2 = new Set([...GEN1, 'DARK', 'STEEL', 'CURSE_TYPE']);
+
+function isCart(generation, id) {
+  return (generation === 2 ? GEN2 : GEN1).has(id);
+}
+
+const copyChart = (chart) => chart.map((row) => row.slice());
+
+// rules: { chart, typeIds, specialTypes?, chartOrder? }; seats: [{ id, typeChart }].
+// Returns null when there is nothing to share, else { rules, maps, own } with
+// maps: Map(seat id -> [merged index by seat index]) and own: Map(seat id ->
+// { chart, chartOrder, specialTypes }), each only where that seat differs.
+function merge(generation, rules, seats, width) {
+  if (!rules || !Array.isArray(rules.typeIds) || !Array.isArray(rules.chart)
+      || rules.typeIds.length !== rules.chart.length) {
+    return null;
+  }
+  const ids = rules.typeIds.slice();
+  const index = new Map();
+  ids.forEach((id, i) => { if (!index.has(id)) index.set(id, i); });
+  const chart = copyChart(rules.chart);
+  const order = rules.chartOrder ? rules.chartOrder.slice() : null;
+  const special = (rules.specialTypes || []).slice();
+  const maps = new Map();
+  const own = new Map();
+  const mapOf = new Map();
+  let added = false;
+
+  // The axis and the base chart.
+  for (const seat of seats) {
+    const tc = seat.typeChart;
+    if (!tc) continue;
+    const map = [];
+    const fresh = new Set();
+    let moved = false;
+    tc.ids.forEach((id, i) => {
+      if (!index.has(id) && ids.length < width) {
+        ids.push(id);
+        index.set(id, ids.length - 1);
+        fresh.add(ids.length - 1);
+        added = true;
+        for (const row of chart) row.push(100);
+        chart.push(new Array(ids.length).fill(100));
+      }
+      map[i] = index.has(id) ? index.get(id) : width;
+      if (map[i] !== i) moved = true;
+    });
+    if (moved) maps.set(seat.id, map);
+    mapOf.set(seat, map);
+    for (let i = 0; i + 2 < tc.rows.length; i += 3) {
+      const a = map[tc.rows[i]];
+      const d = map[tc.rows[i + 1]];
+      if (a < width && d < width && (fresh.has(a) || fresh.has(d))) {
+        chart[a][d] = tc.rows[i + 2];
+        if (order) order.push(a, d);
+      }
+    }
+    for (const entry of tc.special) {
+      if (fresh.has(map[entry])) special.push(map[entry]);
+    }
+  }
+
+  // What each seat's own copy says about the types a mod added.
+  const baseSpecial = new Set(special);
+  for (const seat of seats) {
+    const tc = seat.typeChart;
+    if (!tc) continue;
+    const map = mapOf.get(seat);
+    const mine = new Map();
+    for (let i = 0; i + 2 < tc.rows.length; i += 3) {
+      mine.set(tc.rows[i] * 256 + tc.rows[i + 1], tc.rows[i + 2]);
+    }
+    const says = new Set(tc.special);
+    let rows = null;
+    const owned = new Map(); // merged pair -> its percent, or false when unstated
+    const sort = new Map();
+    let sortDiffers = false;
+    for (let a = 0; a < tc.ids.length; a += 1) {
+      const modA = !isCart(generation, tc.ids[a]);
+      if (modA && map[a] < width) {
+        sort.set(map[a], says.has(a));
+        if (says.has(a) !== baseSpecial.has(map[a])) sortDiffers = true;
+      }
+      for (let d = 0; d < tc.ids.length; d += 1) {
+        if ((!modA && isCart(generation, tc.ids[d])) || map[a] >= width || map[d] >= width) continue;
+        const pct = mine.get(a * 256 + d);
+        owned.set(map[a] * 256 + map[d], pct === undefined ? false : pct);
+        const cell = pct === undefined ? 100 : pct;
+        if (chart[map[a]][map[d]] !== cell) {
+          if (!rows) rows = copyChart(chart);
+          rows[map[a]][map[d]] = cell;
+        }
+      }
+    }
+    if (!rows && !sortDiffers) continue;
+    const out = { chart: rows || chart, chartOrder: order, specialTypes: special };
+    // Red's walk: the rows this copy does not state drop out, the ones it adds
+    // go last, and everything else keeps its place.
+    if (rows && order) {
+      const walk = [];
+      const seen = new Set();
+      for (let i = 0; i + 1 < order.length; i += 2) {
+        const key = order[i] * 256 + order[i + 1];
+        if (owned.get(key) !== false) {
+          walk.push(order[i], order[i + 1]);
+          seen.add(key);
+        }
+      }
+      for (let i = 0; i + 2 < tc.rows.length; i += 3) {
+        const ma = map[tc.rows[i]];
+        const md = map[tc.rows[i + 1]];
+        const key = ma * 256 + md;
+        // A percent of 0 is a stated row (Lua's 0 is true).
+        if (owned.has(key) && owned.get(key) !== false && !seen.has(key)) {
+          seen.add(key);
+          walk.push(ma, md);
+        }
+      }
+      out.chartOrder = walk;
+    }
+    if (sortDiffers) {
+      const list = special.filter((t) => !sort.has(t));
+      for (let a = 0; a < tc.ids.length; a += 1) {
+        if (sort.get(map[a])) list.push(map[a]);
+      }
+      out.specialTypes = list;
+    }
+    own.set(seat.id, out);
+  }
+
+  let merged = rules;
+  if (added) {
+    merged = { chart, typeIds: ids };
+    if (order) merged.chartOrder = order;
+    if (rules.specialTypes || special.length) merged.specialTypes = special;
+  }
+  return { rules: merged, maps, own };
+}
+
+const place = (map, t, width) => (map[t] === undefined ? width : map[t]);
+
+// Move rows with their types on the merged axis: copies, never the input.
+function moves(list, map, width) {
+  if (!map || !Array.isArray(list)) return list;
+  return list.map((move) => ({ ...move, type: place(map, move.type, width) }));
+}
+
+// ...and a whole party.
+function mons(list, map, width) {
+  if (!map || !Array.isArray(list)) return list;
+  return list.map((mon) => {
+    const out = { ...mon, moves: moves(mon.moves, map, width) };
+    if (Array.isArray(mon.types)) out.types = mon.types.map((t) => place(map, t, width));
+    return out;
+  });
+}
+
+module.exports = { isCart, merge, moves, mons };

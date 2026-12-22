@@ -654,9 +654,9 @@ if goldRules.typeIds then
 end
 
 -- A registry id is any non-empty string, and a content mod's type need not fit
--- the wire's id alphabet.  The client leaves the axis off rather than send one
--- a hub would drop -- naming the id and how to fix it -- and the ruleset, chart
--- and all, still goes up: the fight is lost a 1/8 boost, not refereeing.
+-- the wire's id alphabet.  The client respells it for the wire; an axis that
+-- still cannot ride (two ids reading as one) is left off, naming the id, and
+-- the ruleset, chart and all, still goes up.
 do
   local modded = { type_chart = {
     types = { NORMAL = { name = "NORMAL", category = "physical" },
@@ -666,12 +666,22 @@ do
   local mark = #warns
   local rules = Mediated.snapshotRuleset(goldWith(modded))
   eq(#rules.chart, 2, "typeIds (modded): the chart still names both types")
-  eq(rules.typeIds, nil, "typeIds (modded): an id off the wire's alphabet leaves the axis off")
-  local named = false
-  for i = mark + 1, #warns do
-    if tostring(warns[i]):find("mymod.FAIRY", 1, true) then named = true end
-  end
-  check(named, "typeIds (modded): ...and the warning names the id")
+  eq(table.concat(rules.typeIds or {}, ","), "NORMAL,mymod_FAIRY",
+     "typeIds (modded): an id off the wire's alphabet is respelled")
+  eq(#warns, mark, "typeIds (modded): ...with nothing to warn about")
+  local chart = Mediated.typeChart(goldWith(modded))
+  eq(table.concat(chart.ids, ","), "NORMAL,mymod_FAIRY", "typeChart: the axis by name")
+  eq(table.concat(chart.rows, ","), "1,0,20", "typeChart: the mod type's matchups, in percent")
+  eq(table.concat(chart.special, ","), "1", "typeChart: and that it is Special")
+  local vanilla = Mediated.typeChart(goldWith(DATA))
+  check(vanilla and vanilla.rows == nil and vanilla.special == nil,
+        "typeChart: a game with no type mod states its axis alone")
+  modded.type_chart.types.mymod_FAIRY = { name = "FAIRY", category = "special" }
+  local clash = { type_chart = modded.type_chart, moves = {} }
+  eq(Mediated.snapshotRuleset(goldWith(clash)).typeIds, nil,
+     "typeIds (modded): two ids that read as one leave the axis off")
+  check(#warns > mark, "typeIds (modded): ...with a warning")
+  eq(Mediated.typeChart(goldWith(clash)), nil, "typeChart: ...and no chart is sent")
   local clean = Wire.battleRuleset(rules, 2)
   check(clean ~= nil and clean.chart ~= nil, "typeIds (modded): the ruleset survives its sanitiser")
   -- A hub handed one anyway (an older client, a hand-made upload) drops the

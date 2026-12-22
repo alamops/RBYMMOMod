@@ -951,6 +951,21 @@ local function seatBadges(mode, side, raw)
   return copyBadges(raw)
 end
 
+-- The ruleset's Special type indices as a set, or nil.
+local function specialSetOf(raw)
+  if type(raw) ~= "table" then return nil end
+  local set = {}
+  for i = 1, #raw do set[max(0, int(raw[i], 0))] = true end
+  return set
+end
+
+-- A seat's own chart and Special split (BattleSim/TypeShare), in the shape
+-- `create` keeps the ruleset's, or nil.
+local function typeRulesOf(raw)
+  if type(raw) ~= "table" or type(raw.chart) ~= "table" then return nil end
+  return { chart = raw.chart, specialTypes = specialSetOf(raw.specialTypes) }
+end
+
 -- The ruleset's type registry ids in chart-axis order, so `typeIds[i + 1]`
 -- names the type a move or a monster calls `i` (MediatedBattle.typeOrder
 -- builds that axis).  Kept dense: an entry that is not a string reads as
@@ -1230,13 +1245,7 @@ function M.create(opts)
     resolveDeadline = nil,
   }, Battle)
 
-  if type(opts.specialTypes) == "table" then
-    local set = {}
-    for i = 1, #opts.specialTypes do
-      set[max(0, int(opts.specialTypes[i], 0))] = true
-    end
-    self.specialTypes = set
-  end
+  self.specialTypes = specialSetOf(opts.specialTypes)
   if type(opts.metronomePool) == "table" then
     local pool = {}
     for i = 1, #opts.metronomePool do
@@ -1290,6 +1299,7 @@ function M.create(opts)
 
       local fighter = {
         playerId  = playerId,
+        typeRules = typeRulesOf(entry.typeRules),
         name      = str(entry.name) or playerId,
         side      = side,
         index     = index,
@@ -5786,7 +5796,13 @@ end
 function Battle:_useMove(fighter, mon, opts)
   local outer = self.useAnim
   self.useAnim = nil
+  -- On its owner's own type rules when that seat has some (`typeRules`: a
+  -- mod's type fights as its owner's copy says).
+  local chart, special = self.chart, self.specialTypes
+  local own = fighter.typeRules
+  if own then self.chart, self.specialTypes = own.chart, own.specialTypes end
   self:_useMoveBody(fighter, mon, opts)
+  self.chart, self.specialTypes = chart, special
   self.useAnim = outer
 end
 

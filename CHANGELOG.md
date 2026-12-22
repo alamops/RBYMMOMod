@@ -4,6 +4,31 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.13] - 2026-12-22
+
+### Fixed
+
+- **Mod types on Red, Blue, Yellow, Gold, Silver and Crystal keep their real
+  matchups whoever starts the fight.** A type only your partner's or opponent's
+  mod adds fought as neutral. Each player's game now sends the matchups of the
+  types its own mods add when the battle starts, and everybody fights on them.
+  If two players' mods disagree about a type, the attacker's version decides.
+- **Two mods that add different types no longer share a slot.** Types are
+  matched by name, not by their place in the list.
+- **A mod type with a dot in its id** ("mymod.FAIRY") no longer switches off
+  Gold's badge type boosts and Red's Poison and Fire side-effect checks.
+
+### Changed
+
+- **Protocol 38.** Players and the hub must all be on 1.5.13 or newer to meet.
+  Matchups between two of the game's own types still come from the player who
+  hosts the battle, so a mod cannot change those for anybody else. Nothing is
+  bundled: every type and matchup is read from the player's own game and mods.
+
+### Known limits
+
+- A Red or Gold battle holds 20 types in all. A mod type past that is neutral.
+
 ## [1.5.11] - 2026-12-22
 
 ### Fixed

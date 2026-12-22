@@ -78,6 +78,7 @@ local need, mod = ...
 local Config = need("Config")
 local Wire = need("Wire")
 local Effects1 = need("BattleSim/Effects")
+local TypeShare = need("BattleSim/TypeShare")
 local Gen = need("Gen")
 -- The Gen 3 engine adapters and the modal-stack toolkit (lazy and guarded:
 -- nothing of src.core.game3.* is reached off a Gen 3 boot).
@@ -419,6 +420,71 @@ end
 
 M.typeOrder = typeOrder
 
+-- A type's registry id as the wire spells it.  A registry id is any non-empty
+-- string and the wire's ids are letters, digits, _ and -, so a mod's
+-- "mymod.FAIRY" travels as "mymod_FAIRY" -- the same spelling on every copy
+-- that runs the mod, which is what lets two of them be matched by name.
+local function wireTypeId(id) return (tostring(id):gsub("[^%w_%-]", "_")) end
+
+-- A whole axis so spelled, or nil when one id still cannot ride (too long) or
+-- two would read as one type.
+function M.wireTypeIds(ids)
+  local out, seen = {}, {}
+  for i, id in ipairs(ids) do
+    out[i] = wireTypeId(id)
+    if seen[out[i]] then return nil end
+    seen[out[i]] = true
+  end
+  return Wire.typeIds(out)
+end
+
+-- Whether a type's moves are Special, off its own record; nil when it has none.
+local function categoryOf(data, id)
+  local records = type(data.type_chart) == "table" and data.type_chart.types or nil
+  local record = type(records) == "table" and records[id] or nil
+  return type(record) == "table" and record.category or nil
+end
+
+-- This copy's type axis by name, and what it says about the types a mod added
+-- to the cart's (PROTOCOL 38): each player's party carries it, so a type only
+-- one player's game knows fights with its real matchups for everybody
+-- (BattleSim/TypeShare).  All read from this player's own game.  nil on Gen 3,
+-- whose parties carry a `typeTable`, and when the axis cannot ride the wire.
+function M.typeChart(game)
+  local generation = Gen.generation(game)
+  local data = game and game.data
+  local order = generation <= 2 and typeOrder(data) or nil
+  local ids = order and M.wireTypeIds(order.ids) or nil
+  if not ids then return nil end
+  local rows, special = {}, {}
+  for i, id in ipairs(ids) do
+    if not TypeShare.isCart(generation, id) and categoryOf(data, order.ids[i]) == "special" then
+      special[#special + 1] = i - 1
+    end
+  end
+  for _, entry in ipairs(type(data.type_chart.matchups) == "table" and data.type_chart.matchups or {}) do
+    local a = type(entry) == "table" and order.index[entry.attacker] or nil
+    local d = type(entry) == "table" and order.index[entry.defender] or nil
+    local mult = type(entry) == "table" and tonumber(entry.multiplier) or nil
+    if a and d and mult and not (TypeShare.isCart(generation, ids[a + 1])
+        and TypeShare.isCart(generation, ids[d + 1])) then
+      rows[#rows + 1] = a
+      rows[#rows + 1] = d
+      rows[#rows + 1] = min(Wire.CHART_MAX, max(0, floor(mult * 10)))
+    end
+  end
+  if #rows > Config.BATTLE_TYPE_SHARE_MAX * 3 then
+    mod.log:warn("the types your mods add have %d matchups, more than the %d a battle can "
+      .. "carry, so other players' games read them as neutral. Trim the type_chart "
+      .. "registry's matchups", #rows / 3, Config.BATTLE_TYPE_SHARE_MAX)
+    return nil
+  end
+  local out = { ids = ids }
+  if #rows > 0 then out.rows = rows end
+  if #special > 0 then out.special = special end
+  return out
+end
+
 local moveOf
 
 -- The moves each cart's METRONOME can never call, by registry id (the pool
@@ -740,14 +806,16 @@ function M.snapshotRuleset(game, opts)
   -- hub to drop, and the fight -- solo too, which reads this same ruleset, so
   -- both fight alike -- goes on without the rules that read a type by name.
   if order and #order.ids > 0 and Gen.generation(game) <= 2 then
-    local ids = Wire.typeIds(order.ids)
+    local ids = M.wireTypeIds(order.ids)
     if ids then
       out.typeIds = ids
     else
       local bad = {}
       for _, id in ipairs(order.ids) do
-        if not Wire.typeIds({ id }) then bad[#bad + 1] = ("%q"):format(id) end
+        if not Wire.typeIds({ wireTypeId(id) }) then bad[#bad + 1] = ("%q"):format(id) end
       end
+      -- Every one fits alone: two of them read as one on the wire.
+      if #bad == 0 then bad = order.ids end
       mod.log:warn("type chart id %s cannot ride the wire, so this fight has "
         .. "no rule that names a type (Gold's badge type boost; Red's POISON "
         .. "and FIRE side-effect checks) -- the type chart is unchanged. Give "
@@ -1700,7 +1768,8 @@ end
 -- `seat` is optional too, and only an NPC upload's (`M.npcSeat`): the
 -- trainer's `name` and Red move-choice layers (`aiMods`), which the hub hands
 -- the computer seat it fills (Wire.battleParty, wave 6).
-function M.sendParty(transport, battle, mons, side, bag, badges, seat)
+-- `game` is optional, and a human seat's: whose type axis the sheets are on.
+function M.sendParty(transport, battle, mons, side, bag, badges, seat, game)
   if not (transport and battle) then return false end
   if type(mons) ~= "table" or #mons == 0 then return false end
   local msg = { battle = battle, mons = mons, side = side, bag = bag }
@@ -1734,6 +1803,8 @@ function M.sendParty(transport, battle, mons, side, bag, badges, seat)
     local ok, chart = pcall(Sheet3.typeTable)
     if ok and type(chart) == "table" then msg.typeTable = chart end
   end
+  -- PROTOCOL 38: and a Red or Gold player's own type axis (`M.typeChart`).
+  if type(seat) ~= "table" and game then msg.typeChart = M.typeChart(game) end
   transport:send(Wire.BATTLE_PARTY, msg)
   return true
 end
@@ -4573,7 +4644,8 @@ function M:start(game)
   local bag = self.bagEntries or M.snapshotBag(self.game)
   self.bagSheet = M.bagCounts(bag)
   -- The badges count only against the computer (`badgesOf`): a 1v1 sends none.
-  M.sendParty(self.transport, self.battle, mons, nil, bag, M.badgesOf(self.game, self.mode))
+  M.sendParty(self.transport, self.battle, mons, nil, bag, M.badgesOf(self.game, self.mode),
+    nil, self.game)
   if self.mode == "wild" and type(self.wildParty) == "table" and #self.wildParty > 0 then
     M.sendParty(self.transport, self.battle, self.wildParty, "b")
   elseif type(self.npcParty) == "table" and #self.npcParty > 0 then

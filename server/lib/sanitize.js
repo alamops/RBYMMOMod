@@ -782,6 +782,7 @@ const GEN3_ABILITY_MAX = 65535; // Config.GEN3_ABILITY_MAX
 const GEN3_NATURE_COUNT = 25; // Config.GEN3_NATURE_COUNT
 const GEN3_IV_MAX = 31; // Config.GEN3_IV_MAX
 const GEN3_EV_MAX = 255; // Config.GEN3_EV_MAX
+const BATTLE_TYPE_SHARE_MAX = 200; // Config.BATTLE_TYPE_SHARE_MAX (rows)
 const BATTLE_TYPE_TABLE3_MAX = 200; // Config.BATTLE_TYPE_TABLE3_MAX (triples)
 const BATTLE_MOVE_POOL3_MAX = 360; // Config.BATTLE_MOVE_POOL3_MAX
 const POWER3_MAX = 255;
@@ -1564,6 +1565,34 @@ function cleanChartOrder(value) {
     out.push(index);
   }
   return out;
+}
+
+/*
+ * A Gen 1 / Gen 2 player's own type axis and the matchups of the types a mod
+ * added to it (PROTOCOL 38), which lib/battle/TypeShare folds into the field:
+ * { ids, rows: [attacker, defender, percent, ...], special }. Read whole or not
+ * at all. Twin of Wire.lua's typeChartOf.
+ */
+function cleanTypeChart(raw) {
+  if (raw === null || typeof raw !== 'object') return null;
+  const ids = cleanIdList(luaList(raw.ids), BATTLE_TYPE_MAX);
+  if (!ids || new Set(ids).size !== ids.length) return null;
+  const indices = (value, limit, step) => {
+    if (value === undefined || value === null) return [];
+    const list = luaList(value);
+    if (!list || list.length > limit || list.length % step !== 0) return null;
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const top = step === 3 && i % 3 === 2 ? CHART_MAX : ids.length - 1;
+      const n = luaInt(list[i], 0, top);
+      if (n === null) return null;
+      out.push(n);
+    }
+    return out;
+  };
+  const rows = indices(raw.rows, BATTLE_TYPE_SHARE_MAX * 3, 3);
+  const special = indices(raw.special, ids.length, 1);
+  return rows && special ? { ids, rows, special } : null;
 }
 
 // `generation` (optional) is the hub's; Gen 1 / Gen 2 rulesets are read
@@ -2639,6 +2668,12 @@ function cleanBattleParty(raw, hubGeneration) {
     const typeTable = cleanTypeTable3(raw.typeTable);
     if (typeTable) party.typeTable = typeTable;
   }
+  // PROTOCOL 38: a Gen 1 / Gen 2 player's own type axis (cleanTypeChart).
+  // Unreadable is dropped, not refused. Twin of Wire.battleParty.
+  if ((partyGen === 1 || partyGen === 2) && stated(raw.typeChart)) {
+    const typeChart = cleanTypeChart(raw.typeChart);
+    if (typeChart) party.typeChart = typeChart;
+  }
 
   // A Gen 3 party's list is read as the Lua decoder leaves it (luaList).
   const monList = partyGen === 3 ? luaList(raw.mons) : raw.mons;
@@ -3457,6 +3492,7 @@ module.exports = {
   GEN3_IV_MAX,
   GEN3_EV_MAX,
   BATTLE_TYPE_TABLE3_MAX,
+  BATTLE_TYPE_SHARE_MAX,
   BATTLE_MOVE_POOL3_MAX,
   POWER3_MAX,
   ACCURACY3_MAX,

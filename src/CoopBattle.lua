@@ -11677,7 +11677,7 @@ function M:uploadMediated()
   -- obedience caps against a trainer or a wild mon; coop_pvp is a link battle
   -- and sends none (Mediated.badgesOf).
   Mediated.sendParty(self.transport, self.battleId, mons, mine.side, bag,
-    Mediated.badgesOf(self.game, self.mode))
+    Mediated.badgesOf(self.game, self.mode), nil, self.game)
 
   -- ...and the trainer's team, from the initiator alone. `Hub:battleSeat`
   -- maps a side-"b" party from the host of a coop_npc onto the synthetic npc
@@ -17651,7 +17651,7 @@ function M:start(game)
   -- The badges as a solo trainer fight sends them (coop_npc: the save's
   -- badge numbers); the referee hands the one entry's set to both seats.
   Mediated.sendParty(self.transport, self.battleId, mons, nil, bag,
-    Mediated.badgesOf(self.game, self.mode))
+    Mediated.badgesOf(self.game, self.mode), nil, self.game)
   if type(self.npcParty) == "table" and #self.npcParty > 0 then
     self.medNpcSheets = self.npcParty
     Mediated.sendParty(self.transport, self.battleId, self.npcParty, "b",

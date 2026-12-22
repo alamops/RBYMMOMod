@@ -1838,6 +1838,40 @@ local function typeIdsOf(raw)
 end
 M.typeIds = typeIdsOf
 
+-- A Gen 1 / Gen 2 player's own type axis and the matchups of the types a mod
+-- added to it (`typeChart`, PROTOCOL 38), which BattleSim/TypeShare folds into
+-- the field: { ids, rows, special }.
+--   ids      the axis by name, the indices this party's sheets use; no id twice
+--   rows     flat { attacker, defender, percent, ... }, indices into `ids`
+--   special  the added types that are Special, as indices
+-- Read whole or not at all, like every ordered list here: an index that lost
+-- its neighbour names another type.
+local function typeChartOf(raw)
+  if type(raw) ~= "table" then return nil end
+  local ids = typeIdsOf(raw.ids)
+  if not ids then return nil end
+  local seen = {}
+  for i = 1, #ids do
+    if seen[ids[i]] then return nil end
+    seen[ids[i]] = true
+  end
+  local function indices(list, limit, step)
+    if list == nil then return {} end
+    if not isList(list) or #list > limit or #list % step ~= 0 then return nil end
+    local out = {}
+    for i = 1, #list do
+      local top = (step == 3 and i % 3 == 0) and M.CHART_MAX or #ids - 1
+      out[i] = M.int(list[i], 0, top)
+      if out[i] == nil then return nil end
+    end
+    return out
+  end
+  local rows = indices(raw.rows, Config.BATTLE_TYPE_SHARE_MAX * 3, 3)
+  local special = indices(raw.special, #ids, 1)
+  if not (rows and special) then return nil end
+  return { ids = ids, rows = rows, special = special }
+end
+
 -- Red's type chart as the cart walks it (`chartOrder`, wave 5 of
 -- docs/plans/gen12-referee-gaps-fix.md): pokered's TypeEffects rows
 -- (data/types/type_matchups.asm) in table order, each row's attacker and
@@ -3123,6 +3157,12 @@ function M.battleParty(raw, generation)
   -- chart, the way every seat did before.
   if partyGen == 3 and raw.typeTable ~= nil then
     out.typeTable = typeTable3(raw.typeTable)
+  end
+  -- PROTOCOL 38: a Gen 1 / Gen 2 player's own type axis (typeChartOf).
+  -- Unreadable is dropped, not refused: the seat then fights on the host's
+  -- chart, the way every seat did before.
+  if (partyGen == 1 or partyGen == 2) and raw.typeChart ~= nil then
+    out.typeChart = typeChartOf(raw.typeChart)
   end
 
   if type(raw.mons) ~= "table" then return nil end

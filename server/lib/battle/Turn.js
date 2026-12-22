@@ -1006,6 +1006,25 @@ function chartRowsOf(raw) {
   return rows;
 }
 
+// The ruleset's Special type indices as a set, or null.
+function specialSetOf(raw) {
+  if (!Array.isArray(raw)) return null;
+  const set = Object.create(null);
+  for (const t of raw) set[Math.max(0, int(t, 0))] = true;
+  return set;
+}
+
+// A seat's own chart, order and Special split (lib/battle/TypeShare), in the
+// shape the ruleset's are kept in, or null.
+function typeRulesOf(raw) {
+  if (!isTable(raw) || !Array.isArray(raw.chart)) return null;
+  return {
+    chart: raw.chart,
+    chartRows: chartRowsOf(raw.chartOrder),
+    specialTypes: specialSetOf(raw.specialTypes),
+  };
+}
+
 function hasType(mon, typeId) {
   return mon.types.includes(typeId);
 }
@@ -1225,7 +1244,6 @@ class Battle {
     this.aim = Rng.create(int(opts.seed, 0) + AIM_SEED_OFFSET);
     this.chart = isTable(opts.chart) ? opts.chart : null;
     this.chartRows = chartRowsOf(opts.chartOrder);
-    this.specialTypes = null;
     // The two types a side effect's routine asks about by name (attempt).
     this.poisonType = typeIndexOf(opts.typeIds, 'POISON');
     this.fireType = typeIndexOf(opts.typeIds, 'FIRE');
@@ -1259,11 +1277,7 @@ class Battle {
     // whenever an enemy faints with a player's monster still standing.
     // "The player" is side a, the side a fight against the computer pays.
     this.battleResult = 0;
-    if (Array.isArray(opts.specialTypes)) {
-      const set = Object.create(null);
-      for (const t of opts.specialTypes) set[Math.max(0, int(t, 0))] = true;
-      this.specialTypes = set;
-    }
+    this.specialTypes = specialSetOf(opts.specialTypes);
     this.metronomePool = null;
     if (Array.isArray(opts.metronomePool)) {
       const pool = [];
@@ -5236,7 +5250,16 @@ class Battle {
     return `Hit ${hits} times!`;
   }
 
+  // One use of a move, on its owner's own type rules when that seat has some
+  // (`typeRules`: a mod's type fights as its owner's copy says).
   _useMove(fighter, mon, opts = {}) {
+    const { chart, chartRows, specialTypes } = this;
+    if (fighter.typeRules) Object.assign(this, fighter.typeRules);
+    this._useMoveBody(fighter, mon, opts);
+    Object.assign(this, { chart, chartRows, specialTypes });
+  }
+
+  _useMoveBody(fighter, mon, opts = {}) {
     const choice = fighter.choice;
     // No animation of this move is out yet (`moveAnim`): a gate that stops it
     // has nothing to take back, and a called move's is its own.
@@ -7001,6 +7024,7 @@ function attempt(opts) {
         if (!aiClass) return refuse(`${playerId} brought an unreadable aiClass`);
       }
       const fighter = {
+        typeRules: typeRulesOf(entry.typeRules),
         playerId,
         name: str(entry.name) || playerId,
         side,

@@ -291,7 +291,12 @@ M.MOD_ID = "rby_mmo"
 -- Gold count their types in (MediatedBattle.typeOrder): the carts' own types
 -- first, a mod's after, so a player with a type mod and one without mean the
 -- same type by the same index.  An older client counts them alphabetically.
-M.PROTOCOL = 36
+-- 38 lets a Red or Gold `mmo.battle_party` carry its player's own type axis
+-- and a mod's matchups (`typeChart`), so a type only one player's game knows
+-- fights with its real matchups for everybody (BattleSim/TypeShare).  A
+-- protocol-36 hub would drop it and fight that type as neutral, or as whatever
+-- the host's mod keeps at the same index.  37 is the modded move effects.
+M.PROTOCOL = 38
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -727,6 +732,9 @@ M.MOVE_NAME_MAX = 16
 -- so a data pack that adds a type has to fit, and a cap of exactly fifteen
 -- would refuse the modded ruleset instead of the malformed one.
 M.BATTLE_TYPE_MAX = 20
+-- How many matchups of mod-added types a Gen 1 / Gen 2 party may state
+-- (PROTOCOL 38, BattleSim/TypeShare).  Mirrored in server/lib/sanitize.js.
+M.BATTLE_TYPE_SHARE_MAX = 200
 
 -- Cap on the ephemeral Metronome pick list uploaded with a ruleset.  Gen 1 has
 -- 165 moves and Gold 251; the spare is for data packs.  The pool is

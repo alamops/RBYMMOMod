@@ -45,6 +45,7 @@ local Config = need("Config")
 local Wire = need("Wire")
 local Sha256 = need("Sha256")
 local Rank = need("Rank")
+local TypeShare = need("BattleSim/TypeShare")
 
 -- Wave 2 T2d: pick the mediated-battle twin at Hub.new from hub generation.
 -- Gen1 (default) keeps BattleSim; Gen2 never loads Gen1 Turn for refereeing.
@@ -2047,7 +2048,12 @@ function M:applyBattleMoveset(record, client, payload)
   if not mon then return false end
   local applied
   if self.generation == 3 then applied = applyBattleMoveset3(fighter, payload)
-  else applied = learnTo(self.generation, mon, payload.moves) end
+  else
+    -- The rows name types on the sender's own axis (tryStartSim's typeMaps).
+    local map = record.typeMaps and record.typeMaps[client.id]
+    applied = learnTo(self.generation, mon,
+      TypeShare.moves(payload.moves, map, Config.BATTLE_TYPE_MAX))
+  end
   local evolved = self.generation == 3 and (
     payload.speciesNum ~= nil or payload.species ~= nil or payload.speciesId ~= nil
     or payload.types ~= nil or payload.ability ~= nil or payload.abilityName ~= nil
@@ -2239,6 +2245,25 @@ function M:tryStartSim(record)
     if not record.parties[seat] then return false end
   end
 
+  local rules = record.ruleset
+  -- PROTOCOL 38: on Red and Gold, one type axis for every player's copy, and
+  -- each player's own matchups for the types a mod added.  An NPC seat's sheet
+  -- is the host's, and is on the host's axis already.
+  local shared = nil
+  if self.generation ~= 3 then
+    local seats = {}
+    for _, side in ipairs({ "a", "b" }) do
+      for _, seat in ipairs(record.sides[side] or {}) do
+        local party = record.parties[seat]
+        if party and not self:isNpcSeat(record, seat) then
+          seats[#seats + 1] = { id = seat, typeChart = party.typeChart }
+        end
+      end
+    end
+    shared = TypeShare.merge(self.generation, rules, seats, Config.BATTLE_TYPE_MAX)
+    record.typeMaps = shared and shared.maps or nil
+  end
+
   local function fighterOf(seat)
     local party = record.parties[seat]
     if not party then return nil end
@@ -2278,7 +2303,8 @@ function M:tryStartSim(record)
       -- PROTOCOL 35: a Gen 3 human seat's own type chart, as Wire.battleParty
       -- read it; its moves fight on it (BattleSim3 Types.mergeCharts).
       typeTable = (self.generation == 3 and not npc) and party.typeTable or nil,
-      mons = party.mons,
+      typeRules = shared and shared.own[seat] or nil,
+      mons = TypeShare.mons(party.mons, shared and shared.maps[seat], Config.BATTLE_TYPE_MAX),
       badges = party.badges,
       bag = bag,
       -- Gen 2 and Gen 3 only, and only a human seat's: an NPC seat has no
@@ -2313,18 +2339,18 @@ function M:tryStartSim(record)
   -- constructed, which is not something a connection can reach.
   local seed = (type(self.forceBattleSeed) == "number")
     and self.forceBattleSeed or self:battleSeed()
-  local rules = record.ruleset
+  local typed = shared and shared.rules or rules
   local createOpts = {
     id = record.id,
     mode = record.mode,
     seed = seed,
-    chart = rules.chart,
-    specialTypes = rules.specialTypes,
+    chart = typed.chart,
+    specialTypes = typed.specialTypes,
     -- Gen 1 / Gen 2: the chart's axis by name, which the referee names a move's
     -- type through -- Gold's badge type boost and side-effect type checks
     -- (BattleSim2 `_typeIdOf`), Red's POISON immunity and FIRE thaw (BattleSim
     -- `typeIndexOf`); never on Gen 3.
-    typeIds = rules.typeIds,
+    typeIds = typed.typeIds,
     metronomePool = rules.metronomePool,
     choiceTimeout = Config.BATTLE_CHOICE_TIMEOUT,
     reconnectGrace = Config.BATTLE_RECONNECT_GRACE,
@@ -2360,7 +2386,7 @@ function M:tryStartSim(record)
   -- applied (BattleSim Turn.create's `opts.chartOrder`; absent is its
   -- product reading).
   if self.generation == 1 then
-    createOpts.chartOrder = rules.chartOrder
+    createOpts.chartOrder = typed.chartOrder
   end
   local battle, why = self.Turn.create(createOpts)
   if not battle then

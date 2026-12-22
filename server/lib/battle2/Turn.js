@@ -1103,6 +1103,24 @@ function inSet(only, fighter) {
 // the battle
 // ------------------------------------------------------------------
 
+// The ruleset's Special type indices as a set, or null.
+function specialSetOf(raw) {
+  if (!Array.isArray(raw)) return null;
+  const set = Object.create(null);
+  for (const t of raw) set[Math.max(0, int(t, 0))] = true;
+  return set;
+}
+
+// A seat's own chart and Special split (lib/battle/TypeShare), in the
+// shape the ruleset's are kept in, or null.
+function typeRulesOf(raw) {
+  if (!isTable(raw) || !Array.isArray(raw.chart)) return null;
+  return {
+    chart: raw.chart,
+    specialTypes: specialSetOf(raw.specialTypes),
+  };
+}
+
 class Battle {
   constructor(opts) {
     this.id = str(opts.id) || 'battle';
@@ -1111,7 +1129,6 @@ class Battle {
     this.rng = Rng.create(int(opts.seed, 0));
     this.aim = Rng.create(int(opts.seed, 0) + AIM_SEED_OFFSET);
     this.chart = isTable(opts.chart) ? opts.chart : null;
-    this.specialTypes = null;
     this.typeIds = copyTypeIds(opts.typeIds);
     this.poisonType = typeIndexOf(opts.typeIds, 'POISON');
     this.normalType = typeIndexOf(opts.typeIds, 'NORMAL');
@@ -1120,11 +1137,7 @@ class Battle {
     // BattleCommand_Curse's `cp GHOST` and SpikesDamage's `cp FLYING` (wave 4).
     this.ghostType = typeIndexOf(opts.typeIds, 'GHOST');
     this.flyingType = typeIndexOf(opts.typeIds, 'FLYING');
-    if (Array.isArray(opts.specialTypes)) {
-      const set = Object.create(null);
-      for (const t of opts.specialTypes) set[Math.max(0, int(t, 0))] = true;
-      this.specialTypes = set;
-    }
+    this.specialTypes = specialSetOf(opts.specialTypes);
     this.metronomePool = null;
     if (Array.isArray(opts.metronomePool)) {
       const pool = [];
@@ -4913,7 +4926,12 @@ class Battle {
   _useMove(fighter, mon, opts = {}) {
     const outer = this.useAnim;
     this.useAnim = null;
+    // On its owner's own type rules when that seat has some (`typeRules`: a
+    // mod's type fights as its owner's copy says).
+    const { chart, specialTypes } = this;
+    if (fighter.typeRules) Object.assign(this, fighter.typeRules);
     this._useMoveBody(fighter, mon, opts);
+    Object.assign(this, { chart, specialTypes });
     this.useAnim = outer;
   }
 
@@ -7716,6 +7734,7 @@ function attempt(opts) {
       const computerSide = isComputerSeat(self.mode, { side });
 
       const fighter = {
+        typeRules: typeRulesOf(entry.typeRules),
         playerId,
         name: str(entry.name) || playerId,
         side,

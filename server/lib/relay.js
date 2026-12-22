@@ -44,10 +44,11 @@ const {
   cleanPartyEvent, PARTY_MAX,
   cleanBattleRuleset, cleanBattleParty, cleanBattleChoice, cleanBattleReconnect,
   cleanBattleMoveset,
-  BATTLE_MOVE_MAX,
+  BATTLE_MOVE_MAX, BATTLE_TYPE_MAX,
   cleanGeneration, cleanVersion, GENERATION_MAX,
   effectsFor, cleanItemId3,
 } = require('./sanitize');
+const TypeShare = require('./battle/TypeShare');
 const {
   Board, keyOf, RANK_START, RANK_TOP, RANK_REPORT_GRACE_MS,
   RANK_QUERY_GATE_MS,
@@ -220,7 +221,9 @@ function defaultSpriteFor(generation) {
 // 36: a Gen 3 sheet's heldItem and ability read 0..65535, not 0..376 / 0..77,
 // so item and ability mods ride whole; and Red / Gold clients count the carts'
 // own types before a mod's. Fuller note in src/Config.lua.
-const PROTOCOL = 36;
+// 38: a Red / Gold mmo.battle_party may carry its player's own type axis and a
+// mod's matchups (typeChart, lib/battle/TypeShare); 37 is modded move effects.
+const PROTOCOL = 38;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long
@@ -3396,7 +3399,10 @@ class Relay {
     const mon = fighter.mons[payload.mon];
     if (!mon) return false;
     let applied = this.generation === 3
-      ? applyBattleMoveset3(fighter, payload) : learnTo(this.generation, mon, payload.moves);
+      ? applyBattleMoveset3(fighter, payload)
+      // The rows name types on the sender's own axis (tryStartSim's typeMaps).
+      : learnTo(this.generation, mon, TypeShare.moves(payload.moves,
+        record.typeMaps && record.typeMaps.get(client.id), BATTLE_TYPE_MAX));
     const evolved = this.generation === 3 && (
       payload.speciesNum != null || payload.species != null || payload.speciesId != null
       || payload.types != null || payload.ability != null || payload.abilityName != null
@@ -3786,6 +3792,23 @@ class Relay {
       if (!record.parties.has(seat)) return false;
     }
 
+    const rules = record.ruleset;
+    // PROTOCOL 38: on Red and Gold, one type axis for every player's copy, and
+    // each player's own matchups for the types a mod added. An NPC seat's sheet
+    // is the host's, and is on the host's axis already.
+    let shared = null;
+    if (this.generation !== 3) {
+      const seats = [];
+      for (const seat of [...(record.sides.a || []), ...(record.sides.b || [])]) {
+        const party = record.parties.get(seat);
+        if (party && !this.isNpcSeat(record, seat)) {
+          seats.push({ id: seat, typeChart: party.typeChart });
+        }
+      }
+      shared = TypeShare.merge(this.generation, rules, seats, BATTLE_TYPE_MAX);
+      record.typeMaps = shared ? shared.maps : null;
+    }
+
     const fighterOf = (seat) => {
       const party = record.parties.get(seat);
       if (!party) return null;
@@ -3809,11 +3832,13 @@ class Relay {
         playerId: seat,
         name: (client && client.name)
           || (npc ? (party.name || 'TRAINER') : seat),
-        mons: party.mons,
+        mons: TypeShare.mons(party.mons, shared && shared.maps.get(seat), BATTLE_TYPE_MAX),
         badges: party.badges,
         bag: bagCopy || undefined,
       };
       if (npc && party.aiMods) entry.aiMods = party.aiMods;
+      const typeRules = shared ? shared.own.get(seat) : null;
+      if (typeRules) entry.typeRules = typeRules;
       // The computer's item / switch facts (K16): Red's TrainerAI record and
       // Gold's TrainerClassAttributes bytes, on the NPC seat alone, as
       // cleanBattleParty read them. A number by `!== undefined`, never by
@@ -3866,18 +3891,18 @@ class Relay {
     const seed = typeof this.forceBattleSeed === 'number'
       ? this.forceBattleSeed
       : (1 + Math.floor(Math.random() * BATTLE_SEED_MAX));
-    const rules = record.ruleset;
+    const typed = shared ? shared.rules : rules;
     const createOpts = {
       id: record.id,
       mode: record.mode,
       seed,
-      chart: rules.chart,
-      specialTypes: rules.specialTypes,
+      chart: typed.chart,
+      specialTypes: typed.specialTypes,
       // Gen 1 / Gen 2: the chart's axis by name, which the referee names a
       // move's type through -- Gold's badge type boost and side-effect type
       // checks (lib/battle2 `_typeIdOf`), Red's POISON immunity and FIRE thaw
       // (lib/battle `typeIndexOf`); never on Gen 3.
-      typeIds: rules.typeIds,
+      typeIds: typed.typeIds,
       metronomePool: rules.metronomePool,
       choiceTimeout: BATTLE_CHOICE_TIMEOUT,
       reconnectGrace: BATTLE_RECONNECT_GRACE,
@@ -3915,7 +3940,7 @@ class Relay {
     // applied (lib/battle Turn.create's `opts.chartOrder`; absent is its
     // product reading).
     if (this.generation === 1) {
-      createOpts.chartOrder = rules.chartOrder;
+      createOpts.chartOrder = typed.chartOrder;
     }
     const created = this.Turn.attempt(createOpts);
     if (!created.battle) {

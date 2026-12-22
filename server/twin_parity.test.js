@@ -467,7 +467,7 @@ test('Gen 3 battle caps match Config.lua and sanitize.js', () => {
   // The ruleset's two lists and the sheet's id caps. A one-sided cap is a
   // ruleset or a sheet one hosting path fights and the other refuses.
   const config = read('src/Config.lua');
-  for (const name of ['BATTLE_TYPE_TABLE3_MAX', 'BATTLE_MOVE_POOL3_MAX', 'GEN3_SPECIES_MAX',
+  for (const name of ['BATTLE_TYPE_TABLE3_MAX', 'BATTLE_TYPE_SHARE_MAX', 'BATTLE_MOVE_POOL3_MAX', 'GEN3_SPECIES_MAX',
     'GEN3_MOVE_MAX', 'GEN3_ITEM_MAX', 'GEN3_ABILITY_MAX', 'GEN3_NATURE_COUNT', 'GEN3_IV_MAX',
     'GEN3_EV_MAX']) {
     assert.strictEqual(luaNumber(config, name, 'Config.lua'), sanitize[name],
@@ -1338,9 +1338,9 @@ test('Red\'s chartOrder rides a Gen 1 ruleset only, refused whole when unreadabl
   assert.ok(/out\.chartOrder = chartOrderOf\(raw\.chartOrder\)\s+if out\.chartOrder == nil then return nil end/
     .test(wire), '...and refuses the ruleset on an unreadable one');
   // Both hubs hand it to the Red referee's create, and only there.
-  assert.ok(/if self\.generation == 1 then\s+createOpts\.chartOrder = rules\.chartOrder\s+end/
+  assert.ok(/if self\.generation == 1 then\s+createOpts\.chartOrder = typed\.chartOrder\s+end/
     .test(read('src/Hub.lua')), 'Hub.lua passes chartOrder into Turn.create on a Gen 1 hub');
-  assert.ok(/if \(this\.generation === 1\) \{\s+createOpts\.chartOrder = rules\.chartOrder;\s+\}/
+  assert.ok(/if \(this\.generation === 1\) \{\s+createOpts\.chartOrder = typed\.chartOrder;\s+\}/
     .test(read('server/lib/relay.js')), 'relay.js passes chartOrder into Turn.attempt on a Gen 1 hub');
   assert.ok(/chartRowsOf\(opts\.chartOrder\)/.test(read('src/BattleSim/Turn.lua')), 'BattleSim reads opts.chartOrder');
   assert.ok(/chartRowsOf\(opts\.chartOrder\)/.test(read('server/lib/battle/Turn.js')),
