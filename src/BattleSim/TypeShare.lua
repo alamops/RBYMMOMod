@@ -23,6 +23,11 @@
 -- chart from the guest's seat.  Seats that know the same types change nothing:
 -- the ruleset comes back as it went in.
 --
+-- **A fight between players is ranked, and there a mod's type is neutral**, the
+-- host's as well as the guest's (`neutral`): it attacks and defends at 100
+-- percent, so no mod can add a type nothing damages.  Its Physical / Special
+-- split and its same-type bonus still hold.
+--
 -- Twin of server/lib/battle/TypeShare.js, line for line.  Nothing raises; no
 -- engine, no Config: the caller passes the width.
 
@@ -38,6 +43,9 @@ local GEN1 = { NORMAL = true, FIGHTING = true, FLYING = true, POISON = true,
 local GEN2 = { DARK = true, STEEL = true, CURSE_TYPE = true }
 for id in pairs(GEN1) do GEN2[id] = true end
 M.CART = { GEN1, GEN2 }
+
+-- The modes that settle rating points: the ones with players on both sides.
+M.RANKED = { ["1v1"] = true, coop_pvp = true }
 
 function M.isCart(generation, id)
   return (generation == 2 and GEN2 or GEN1)[id] == true
@@ -63,6 +71,7 @@ end
 -- `seats`: a list of { id, typeChart } -- every seat, in field order.  A seat
 -- with no `typeChart` (the computer's, or a copy that stated none) is read on
 -- the host's axis.
+-- `neutral`: a ranked fight, where no matchup of a mod's type counts.
 -- Returns nil when there is nothing to share (no axis by name, or a chart of
 -- another height), else { rules, maps, own }:
 --   rules  the ruleset's four fields for the merged field (never the input
@@ -72,7 +81,7 @@ end
 --          anybody's), and otherwise only where they differ
 --   own    seat id -> { chart, chartOrder, specialTypes }, only where that
 --          player's copy disagrees with the base about a mod's type
-function M.merge(generation, rules, seats, width)
+function M.merge(generation, rules, seats, width, neutral)
   if type(rules) ~= "table" or type(rules.typeIds) ~= "table"
       or type(rules.chart) ~= "table" or #rules.typeIds ~= #rules.chart then
     return nil
@@ -97,6 +106,23 @@ function M.merge(generation, rules, seats, width)
     if t < base then special[#special + 1] = t end
   end
   local maps, own, added = {}, {}, false
+  if neutral then
+    local kept = order and {} or nil
+    for a = 1, base do
+      for d = 1, base do
+        if not (M.isCart(generation, ids[a]) and M.isCart(generation, ids[d])) then
+          chart[a][d] = 100
+        end
+      end
+    end
+    for i = 1, #(order or {}) - 1, 2 do
+      if M.isCart(generation, ids[order[i] + 1]) and M.isCart(generation, ids[order[i + 1] + 1]) then
+        kept[#kept + 1] = order[i]
+        kept[#kept + 1] = order[i + 1]
+      end
+    end
+    order = kept
+  end
 
   -- The axis and the base chart.
   for _, seat in ipairs(seats) do
@@ -119,7 +145,7 @@ function M.merge(generation, rules, seats, width)
       if moved then maps[seat.id] = map end
       seat.map = map
       local stated = {}
-      for i = 1, #tc.rows - 2, 3 do
+      for i = 1, neutral and 0 or #tc.rows - 2, 3 do
         local a, d = map[tc.rows[i]], map[tc.rows[i + 1]]
         -- A cart type the host's axis lacks is still the cart's.
         if a < width and d < width and (fresh[a] or fresh[d])
@@ -154,7 +180,7 @@ function M.merge(generation, rules, seats, width)
     local tc, map = seat.typeChart, seat.map
     if tc then
       local mine = {}
-      for i = 1, #tc.rows - 2, 3 do
+      for i = 1, neutral and 0 or #tc.rows - 2, 3 do
         mine[tc.rows[i] * 256 + tc.rows[i + 1]] = tc.rows[i + 2]
       end
       local says = setOf(tc.special)
@@ -222,7 +248,7 @@ function M.merge(generation, rules, seats, width)
   end
 
   local merged = rules
-  if added then
+  if added or neutral then
     merged = { chart = chart, typeIds = ids, chartOrder = order,
       specialTypes = (rules.specialTypes or #special > 0) and special or nil }
   end

@@ -120,8 +120,13 @@ local function mistRules(g)
   return rules(g, MIST.ids, { { 1, 2, 200 }, { 3, 1, 50 }, { 4, 1, 50 }, { 1, 4, 200 } })
 end
 
+-- The duels are 1v1s, which are ranked; a co-op or wild fight reads the same
+-- parties by its mode alone, so the first ones run with ranking switched off.
+eq(TypeShare.RANKED["1v1"] and TypeShare.RANKED.coop_pvp and not TypeShare.RANKED.coop_wild
+   and not TypeShare.RANKED.coop_npc and not TypeShare.RANKED.wild, true, "PvP is ranked, and nothing else is")
 local lines = {}
 for generation = 1, 2 do
+  TypeShare.RANKED["1v1"] = nil
   local tag = "Gen " .. generation .. ": "
   local function run(name, ruleset, ann, bob)
     local line, dealt = duel(generation, ruleset, ann, bob)
@@ -157,6 +162,13 @@ for generation = 1, 2 do
       { chart = GLOW_SPECIAL, mon = 1, move = 0, counter = true })
     eq(back.a, back.b * 2, tag .. "COUNTER reads the move on its own user's split")
   end
+  TypeShare.RANKED["1v1"] = true
+  local guest = run("rankedGuest", rules(generation), { chart = CART, mon = 1, move = 2 }, { chart = GLOW, mon = 3, move = 3 })
+  eq(guest.b > 0 and guest.a < glow.a * 0.6, true, tag .. "ranked: the guest's mod type is neutral both ways")
+  local host = run("rankedHost", mistRules(generation), { chart = MIST, mon = 1, move = 3 }, { chart = CART, mon = 1, move = 0 })
+  eq(host.b > plain.b * 0.8, true, tag .. "ranked: and so is the host's")
+  local cart = run("rankedCart", rules(generation), { chart = CART, mon = 2, move = 0 }, { chart = GLOW, mon = 3, move = 1 })
+  eq(cart.a > plain.a * 1.8, true, tag .. "ranked: the cart's own matchups stand")
 end
 
 -- ------- merge itself: seeded cases, one line each
@@ -214,9 +226,21 @@ for case = 1, 200 do
     if roll(6) == 0 then seats[s].typeChart = nil end
   end
   local snapshot = chartLine(ruleset.chart)
-  local got = TypeShare.merge(generation, ruleset, seats, width)
+  local got = TypeShare.merge(generation, ruleset, seats, width, case % 4 == 0)
   eq(chartLine(ruleset.chart), snapshot, "merge never writes into the ruleset, case " .. case)
   eq(#got.rules.typeIds <= width, true, "the axis stays within its width, case " .. case)
+  if case % 4 == 0 then
+    local ranked = 0
+    for a, from in ipairs(got.rules.typeIds) do
+      for d, to in ipairs(got.rules.typeIds) do
+        if not (TypeShare.isCart(generation, from) and TypeShare.isCart(generation, to)) then
+          if got.rules.chart[a][d] ~= 100 then ranked = ranked + 1 end
+          for _, own in pairs(got.own) do if own.chart[a][d] ~= 100 then ranked = ranked + 1 end end
+        end
+      end
+    end
+    eq(ranked, 0, "ranked: nobody's mod type has a matchup, case " .. case)
+  end
   local index = {}
   for i, id in ipairs(got.rules.typeIds) do index[id] = i end
   local dark = index.DARK

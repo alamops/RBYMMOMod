@@ -2261,7 +2261,8 @@ function M:tryStartSim(record)
         end
       end
     end
-    shared = TypeShare.merge(self.generation, rules, seats, Config.BATTLE_TYPE_MAX)
+    shared = TypeShare.merge(self.generation, rules, seats, Config.BATTLE_TYPE_MAX,
+      TypeShare.RANKED[record.mode] == true)
     record.typeMaps = shared and shared.maps or nil
   end
 

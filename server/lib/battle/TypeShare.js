@@ -8,7 +8,8 @@
  * the matchups of the types a mod added. merge() puts every seat on one axis,
  * gives the base chart the types the host lacks, and keeps a player's own
  * matchups for that player's moves. A matchup between two of the cart's own
- * types is always the host's.
+ * types is always the host's. In a ranked fight (`neutral`) no matchup of a
+ * mod's type counts, the host's included.
  *
  * Nothing here throws. The caller passes the width.
  */
@@ -16,6 +17,9 @@
 const GEN1 = new Set(['NORMAL', 'FIGHTING', 'FLYING', 'POISON', 'GROUND', 'ROCK', 'BUG', 'GHOST',
   'FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC_TYPE', 'ICE', 'DRAGON', 'BIRD']);
 const GEN2 = new Set([...GEN1, 'DARK', 'STEEL', 'CURSE_TYPE']);
+
+// The modes that settle rating points: the ones with players on both sides.
+const RANKED = new Set(['1v1', 'coop_pvp']);
 
 function isCart(generation, id) {
   return (generation === 2 ? GEN2 : GEN1).has(id);
@@ -31,7 +35,7 @@ const copyChart = (chart, n) => Array.from({ length: n }, (_, r) => (
 // maps: Map(seat id -> [merged index by seat index]) and own: Map(seat id ->
 // { chart, chartOrder, specialTypes }) only where that seat differs. Once a type
 // was added every seat has a map: an index past its own axis is nobody's type.
-function merge(generation, rules, seats, width) {
+function merge(generation, rules, seats, width, neutral = false) {
   if (!rules || !Array.isArray(rules.typeIds) || !Array.isArray(rules.chart)
       || rules.typeIds.length !== rules.chart.length) {
     return null;
@@ -43,7 +47,7 @@ function merge(generation, rules, seats, width) {
   let chart = copyChart(rules.chart, base);
   // An index past the host's own axis named no type, and must not come to name
   // one a guest adds.
-  const order = rules.chartOrder ? [] : null;
+  let order = rules.chartOrder ? [] : null;
   for (let i = 0; order && i + 1 < rules.chartOrder.length; i += 2) {
     const a = rules.chartOrder[i];
     const d = rules.chartOrder[i + 1];
@@ -54,6 +58,17 @@ function merge(generation, rules, seats, width) {
   const own = new Map();
   const mapOf = new Map();
   let added = false;
+  if (neutral) {
+    const cart = (t) => isCart(generation, ids[t]);
+    chart = chart.map((row, a) => row.map((cell, d) => (cart(a) && cart(d) ? cell : 100)));
+    if (order) {
+      const kept = [];
+      for (let i = 0; i + 1 < order.length; i += 2) {
+        if (cart(order[i]) && cart(order[i + 1])) kept.push(order[i], order[i + 1]);
+      }
+      order = kept;
+    }
+  }
 
   // The axis and the base chart.
   for (const seat of seats) {
@@ -77,7 +92,7 @@ function merge(generation, rules, seats, width) {
     if (moved) maps.set(seat.id, map);
     mapOf.set(seat, map);
     const stated = new Set();
-    for (let i = 0; i + 2 < tc.rows.length; i += 3) {
+    for (let i = 0; !neutral && i + 2 < tc.rows.length; i += 3) {
       const a = map[tc.rows[i]];
       const d = map[tc.rows[i + 1]];
       // A cart type the host's axis lacks is still the cart's.
@@ -110,7 +125,7 @@ function merge(generation, rules, seats, width) {
     if (!tc) continue;
     const map = mapOf.get(seat);
     const mine = new Map();
-    for (let i = 0; i + 2 < tc.rows.length; i += 3) {
+    for (let i = 0; !neutral && i + 2 < tc.rows.length; i += 3) {
       mine.set(tc.rows[i] * 256 + tc.rows[i + 1], tc.rows[i + 2]);
     }
     const says = new Set(tc.special);
@@ -172,7 +187,7 @@ function merge(generation, rules, seats, width) {
   }
 
   let merged = rules;
-  if (added) {
+  if (added || neutral) {
     merged = { chart, typeIds: ids };
     if (order) merged.chartOrder = order;
     if (rules.specialTypes || special.length) merged.specialTypes = special;
@@ -205,4 +220,4 @@ function mons(list, map, width) {
   });
 }
 
-module.exports = { isCart, merge, moves, mons };
+module.exports = { RANKED, isCart, merge, moves, mons };

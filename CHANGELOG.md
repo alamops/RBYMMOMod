@@ -13,6 +13,7 @@ here must match `manifest.version`.
   mod adds fought as neutral. Each player's game now sends the matchups of the
   types its own mods add when the battle starts, and everybody fights on them.
   If two players' mods disagree about a type, the attacker's version decides.
+  This is for wild, trainer and co-op battles.
 - **Two mods that add different types no longer share a slot.** Types are
   matched by name, not by their place in the list.
 - **A mod type with a dot in its id** ("mymod.FAIRY") no longer switches off
@@ -21,6 +22,9 @@ here must match `manifest.version`.
 
 ### Changed
 
+- **Mod types are neutral in battles against other players** on Red, Blue,
+  Yellow, Gold, Silver and Crystal, whoever has the mod. Those battles are
+  ranked, and a mod could add a type that nothing damages.
 - **Protocol 38.** Players and the hub must all be on 1.5.13 or newer to meet.
   Matchups between two of the game's own types still come from the player who
   hosts the battle, so a mod cannot change those for anybody else. Nothing is

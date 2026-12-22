@@ -72,6 +72,7 @@ function duel(generation, ruleset, ann, bob) {
 function fights() {
   const out = [];
   for (const g of [1, 2]) {
+    TypeShare.RANKED.delete('1v1');
     const run = (name, ruleset, ann, bob) => out.push(`${g} ${name} ${duel(g, ruleset, ann, bob)}`);
     run('plain', rules(g), { chart: CART, mon: 1, move: 0 }, { chart: CART, mon: 1, move: 0 });
     run('absent', rules(g), { mon: 1, move: 0 }, { mon: 1, move: 0 });
@@ -88,6 +89,10 @@ function fights() {
       run('counter', mistRules(2), { chart: MIST, mon: 1, move: 4 },
         { chart: GLOW_SPECIAL, mon: 1, move: 0, counter: true });
     }
+    TypeShare.RANKED.add('1v1');
+    run('rankedGuest', rules(g), { chart: CART, mon: 1, move: 2 }, { chart: GLOW, mon: 3, move: 3 });
+    run('rankedHost', mistRules(g), { chart: MIST, mon: 1, move: 3 }, { chart: CART, mon: 1, move: 0 });
+    run('rankedCart', rules(g), { chart: CART, mon: 2, move: 0 }, { chart: GLOW, mon: 3, move: 1 });
   }
   return out;
 }
@@ -133,7 +138,7 @@ function merges() {
       typeChart.special = [roll(axis.length)];
       return roll(6) === 0 ? { id: `p${s}` } : { id: `p${s}`, typeChart };
     });
-    const got = TypeShare.merge(generation, ruleset, seats, width);
+    const got = TypeShare.merge(generation, ruleset, seats, width, c % 4 === 0);
     const line = ['merge', c, got.rules.typeIds.join(','), chartLine(got.rules.chart),
       (got.rules.chartOrder || []).join(','), (got.rules.specialTypes || []).join(',')];
     for (const seat of seats) {
@@ -157,6 +162,10 @@ test('a mod type fights on its owner\'s matchups', () => {
     assert.equal(by[`${g}glow`][1], 0, 'and the host\'s move reads the guest\'s immunity');
     assert.equal(by[`${g}forged`][0], by[`${g}plain`][0], 'the cart\'s own matchups are the host\'s');
   }
+});
+
+test('PvP is ranked, and nothing else is', () => {
+  assert.deepEqual([...TypeShare.RANKED].sort(), ['1v1', 'coop_pvp']);
 });
 
 test('both twins referee and merge alike', (t) => {

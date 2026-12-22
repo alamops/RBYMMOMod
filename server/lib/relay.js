@@ -3806,7 +3806,8 @@ class Relay {
             typeChart: this.isNpcSeat(record, seat) ? undefined : party.typeChart });
         }
       }
-      shared = TypeShare.merge(this.generation, rules, seats, BATTLE_TYPE_MAX);
+      shared = TypeShare.merge(this.generation, rules, seats, BATTLE_TYPE_MAX,
+        TypeShare.RANKED.has(record.mode));
       record.typeMaps = shared ? shared.maps : null;
     }
 
