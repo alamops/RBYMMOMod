@@ -14841,6 +14841,7 @@ function M:applyState3(row)
   elseif row.what == "form" then
     if row.speciesId ~= nil then
       slot.transformId = self:localSpecies3(row.speciesId, slot.side)
+      slot.transformRaw = tonumber(row.speciesId)
     else
       slot.form = tonumber(row.form)
     end
@@ -17505,6 +17506,9 @@ function M:seatIsGhost3(slot)
   local battler = slot.battler
   local types = battler and battler.curTypes
   if slot.transformId then
+    -- A mod's species may be drawn here as another one (localSpecies3), whose
+    -- types are not its own: ask for CURSE's target rather than guess it away.
+    if (slot.transformRaw or 0) > Config.GEN3_SPECIES_LAST then return true end
     local info = Gen3.speciesInfo(slot.transformId)
     if type(info) == "table" and type(info.types) == "table" then types = info.types end
   end

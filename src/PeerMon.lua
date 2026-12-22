@@ -68,7 +68,7 @@ end
 
 -- The experience yield a peer states, held to the most this copy will pay.
 local function yieldOf(value)
-  local n = whole(value, 0, 2 ^ 31)
+  local n = whole(value, 0, math.huge)
   return n and math.min(n, Config.PEER_YIELD_MAX) or nil
 end
 
