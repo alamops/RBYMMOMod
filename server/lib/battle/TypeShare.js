@@ -31,10 +31,11 @@ const copyChart = (chart, n) => Array.from({ length: n }, (_, r) => (
 
 // rules: { chart, typeIds, specialTypes?, chartOrder? }; seats: every seat's
 // { id, typeChart }, one without a typeChart being read on the host's axis.
-// Returns null when there is nothing to share, else { rules, maps, own } with
+// Returns null when there is nothing to share, else { rules, maps, own, host } with
 // maps: Map(seat id -> [merged index by seat index]) and own: Map(seat id ->
 // { chart, chartOrder, specialTypes }) only where that seat differs. Once a type
-// was added every seat has a map: an index past its own axis is nobody's type.
+// was added every seat has a map, and `host` is the one for the host's own indices
+// (its Metronome pool): an index past its own axis is nobody's type.
 function merge(generation, rules, seats, width, neutral = false) {
   if (!rules || !Array.isArray(rules.typeIds) || !Array.isArray(rules.chart)
       || rules.typeIds.length !== rules.chart.length) {
@@ -89,7 +90,7 @@ function merge(generation, rules, seats, width, neutral = false) {
       map[i] = index.has(id) ? index.get(id) : width;
       if (map[i] !== i) moved = true;
     });
-    if (moved) maps.set(seat.id, map);
+    if (moved || map.length < ids.length) maps.set(seat.id, map);
     mapOf.set(seat, map);
     const stated = new Set();
     for (let i = 0; !neutral && i + 2 < tc.rows.length; i += 3) {
@@ -110,11 +111,11 @@ function merge(generation, rules, seats, width, neutral = false) {
       if (fresh.has(t) && !isCart(generation, ids[t])) special.push(t);
     }
   }
+  let host = null;
   if (added) {
+    host = Array.from({ length: base }, (_, i) => i);
     for (const seat of seats) {
-      if (maps.has(seat.id)) continue;
-      const length = seat.typeChart ? seat.typeChart.ids.length : base;
-      maps.set(seat.id, Array.from({ length }, (_, i) => i));
+      if (!maps.has(seat.id)) maps.set(seat.id, mapOf.get(seat) || host);
     }
   }
 
@@ -192,7 +193,7 @@ function merge(generation, rules, seats, width, neutral = false) {
     if (order) merged.chartOrder = order;
     if (rules.specialTypes || special.length) merged.specialTypes = special;
   }
-  return { rules: merged, maps, own };
+  return { rules: merged, maps, own, host };
 }
 
 const place = (map, t, width) => (map[t] === undefined ? width : map[t]);

@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const TypeShare = require('./lib/battle/TypeShare');
 const sanitize = require('./lib/sanitize');
@@ -169,14 +170,28 @@ test('PvP is ranked, and nothing else is', () => {
 });
 
 test('both twins referee and merge alike', (t) => {
-  const root = path.join(__dirname, '..');
-  const run = spawnSync('luajit', [path.join(root, 'tests/type_share.lua'), 'digest'], { encoding: 'utf8' });
+  const driver = path.join(__dirname, '../tests/type_share.lua');
+  if (!fs.existsSync(driver)) {
+    t.skip('the release archive leaves tests/ out');
+    return;
+  }
+  const run = spawnSync('luajit', [driver, 'digest'], { encoding: 'utf8' });
   if (run.error && run.error.code === 'ENOENT') {
     t.skip('luajit not on PATH');
     return;
   }
   assert.ok(!run.error && run.status === 0, `luajit failed: ${run.error || run.stderr}`);
   assert.deepEqual(run.stdout.trim().split('\n'), [...fights(), ...merges()]);
+});
+
+test('an index past a list names no type', () => {
+  const ruleset = { typeIds: MIST.ids, chart: MIST.ids.map(() => MIST.ids.map(() => 100)) };
+  const read = (rules0, ids) => TypeShare.merge(1, rules0, [{ id: 'b', typeChart: { ids, rows: [], special: [] } }], 20);
+  const short = read(ruleset, CART.ids);
+  assert.equal(TypeShare.moves([{ type: 3 }], short.maps.get('b'), 20)[0].type, 20);
+  assert.equal(short.host, null, 'nothing added: the host\'s pool is as it was');
+  const grown = read({ typeIds: CART.ids, chart: CART.ids.map(() => [100, 100, 100]) }, GLOW.ids);
+  assert.equal(TypeShare.moves([{ type: 3 }], grown.host, 20)[0].type, 20);
 });
 
 test('two types that did not fit are not one type', () => {

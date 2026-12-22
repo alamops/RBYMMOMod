@@ -73,12 +73,14 @@ end
 -- the host's axis.
 -- `neutral`: a ranked fight, where no matchup of a mod's type counts.
 -- Returns nil when there is nothing to share (no axis by name, or a chart of
--- another height), else { rules, maps, own }:
+-- another height), else { rules, maps, own, host }:
 --   rules  the ruleset's four fields for the merged field (never the input
 --          tables when anything was added)
 --   maps   seat id -> { [seat index] = merged index }, for every seat once a
 --          type was added (an index past a seat's own axis is no type of
 --          anybody's), and otherwise only where they differ
+--   host   the map of the host's own indices (its Metronome pool), once a type
+--          was added
 --   own    seat id -> { chart, chartOrder, specialTypes }, only where that
 --          player's copy disagrees with the base about a mod's type
 function M.merge(generation, rules, seats, width, neutral)
@@ -142,7 +144,7 @@ function M.merge(generation, rules, seats, width, neutral)
         map[i - 1] = index[id] or width
         if map[i - 1] ~= i - 1 then moved = true end
       end
-      if moved then maps[seat.id] = map end
+      if moved or #tc.ids < #ids then maps[seat.id] = map end
       seat.map = map
       local stated = {}
       for i = 1, neutral and 0 or #tc.rows - 2, 3 do
@@ -164,13 +166,12 @@ function M.merge(generation, rules, seats, width, neutral)
       end
     end
   end
+  local host = nil
   if added then
+    host = {}
+    for i = 0, base - 1 do host[i] = i end
     for _, seat in ipairs(seats) do
-      if not maps[seat.id] then
-        local map = {}
-        for i = 0, (seat.typeChart and #seat.typeChart.ids or base) - 1 do map[i] = i end
-        maps[seat.id] = map
-      end
+      if not maps[seat.id] then maps[seat.id] = seat.map or host end
     end
   end
 
@@ -252,7 +253,7 @@ function M.merge(generation, rules, seats, width, neutral)
     merged = { chart = chart, typeIds = ids, chartOrder = order,
       specialTypes = (rules.specialTypes or #special > 0) and special or nil }
   end
-  return { rules = merged, maps = maps, own = own }
+  return { rules = merged, maps = maps, own = own, host = host }
 end
 
 -- Move rows with their types on the merged axis: copies, never the input.  A
