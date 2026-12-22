@@ -654,9 +654,7 @@ if goldRules.typeIds then
 end
 
 -- A registry id is any non-empty string, and a content mod's type need not fit
--- the wire's id alphabet.  The client respells it for the wire; an axis that
--- still cannot ride (an id too long) is left off, naming the id, and the
--- ruleset, chart and all, still goes up.
+-- the wire's id alphabet.  The client respells it for the wire, whatever its length.
 do
   local modded = { type_chart = {
     types = { NORMAL = { name = "NORMAL", category = "physical" },
@@ -683,15 +681,15 @@ do
      "typeIds (modded): no two ids share a spelling, and the cart's are as they were")
   local long = ("mymod."):rep(7) .. "FAIRY"
   modded.type_chart.types[long] = { name = "FAIRY", category = "special" }
-  local over = { type_chart = modded.type_chart, moves = {} }
-  eq(Mediated.snapshotRuleset(goldWith(over)).typeIds, nil,
-     "typeIds (modded): an id too long for the wire leaves the axis off")
-  local named = false
-  for i = mark + 1, #warns do
-    if tostring(warns[i]):find(long, 1, true) then named = true end
-  end
-  check(named, "typeIds (modded): ...and the warning names the id")
-  eq(Mediated.typeChart(goldWith(over)), nil, "typeChart: ...and no chart is sent")
+  modded.type_chart.types[long .. "2"] = { name = "FAIRY", category = "special" }
+  table.insert(modded.type_chart.matchups, { attacker = "mymod.FAIRY", defender = "NORMAL", multiplier = 5 })
+  local over = goldWith({ type_chart = modded.type_chart, moves = {} })
+  local axis = Mediated.snapshotRuleset(over).typeIds or {}
+  eq(#axis, 4, "typeIds (modded): an id too long for the wire is shortened, not dropped")
+  check(axis[3] ~= axis[4] and #tostring(axis[3]) == 40, "typeIds (modded): ...and two stay apart")
+  local whole = Mediated.typeChart(over) or {}
+  eq(table.concat(whole.ids or {}, ","), table.concat(axis, ","), "typeChart: ...and the party spells them alike")
+  eq(table.concat(whole.rows or {}, ","), "1,0,50", "typeChart: a matchup stated twice is one row, the last")
   -- A type with no record of its own is split alike by the ruleset and the
   -- party that share a fight: a Red mod's DARK is Special in both.
   local bare = { moves = {}, type_chart = { types = { NORMAL = { category = "physical" } },

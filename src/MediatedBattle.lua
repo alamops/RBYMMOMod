@@ -79,6 +79,7 @@ local Config = need("Config")
 local Wire = need("Wire")
 local Effects1 = need("BattleSim/Effects")
 local TypeShare = need("BattleSim/TypeShare")
+local Sha256 = need("Sha256")
 local Gen = need("Gen")
 -- The Gen 3 engine adapters and the modal-stack toolkit (lazy and guarded:
 -- nothing of src.core.game3.* is reached off a Gen 3 boot).
@@ -425,12 +426,15 @@ M.typeOrder = typeOrder
 -- of a mod's id, and a - itself, travels as - and its two hex digits:
 -- "mymod.FAIRY" is "mymod-2EFAIRY".  Every copy that runs the mod spells it
 -- alike, which is what matches two of them by name, and no two ids share a
--- spelling.  The cart's own ids travel as they are.
+-- spelling.  The cart's own ids travel as they are.  One too long for the wire
+-- (40) ends in "--" and a digest of the whole id instead.
 local function wireTypeId(id)
-  return (tostring(id):gsub("[^%w_]", function(c) return ("-%02X"):format(c:byte()) end))
+  local out = tostring(id):gsub("[^%w_]", function(c) return ("-%02X"):format(c:byte()) end)
+  if #out > 40 then out = out:sub(1, 26) .. "--" .. Sha256.hex(out):sub(1, 12) end
+  return out
 end
 
--- A whole axis so spelled, or nil when one id still cannot ride (too long).
+-- A whole axis so spelled.
 function M.wireTypeIds(ids)
   local out = {}
   for i, id in ipairs(ids) do out[i] = wireTypeId(id) end
@@ -471,14 +475,14 @@ end
 -- to the cart's (PROTOCOL 38): each player's party carries it, so a type only
 -- one player's game knows fights with its real matchups for everybody
 -- (BattleSim/TypeShare).  All read from this player's own game.  nil on Gen 3,
--- whose parties carry a `typeTable`, and when the axis cannot ride the wire.
+-- whose parties carry a `typeTable`.
 function M.typeChart(game)
   local generation = Gen.generation(game)
   local data = game and game.data
   local order = generation <= 2 and typeOrder(data) or nil
   local ids = order and M.wireTypeIds(order.ids) or nil
   if not ids then return nil end
-  local rows, special = {}, {}
+  local rows, special, at = {}, {}, {}
   for i, id in ipairs(ids) do
     if not TypeShare.isCart(generation, id) and categoryOf(data, order.ids[i]) == "special" then
       special[#special + 1] = i - 1
@@ -490,16 +494,15 @@ function M.typeChart(game)
     local mult = type(entry) == "table" and tonumber(entry.multiplier) or nil
     if a and d and mult and not (TypeShare.isCart(generation, ids[a + 1])
         and TypeShare.isCart(generation, ids[d + 1])) then
-      rows[#rows + 1] = a
-      rows[#rows + 1] = d
-      rows[#rows + 1] = min(Wire.CHART_MAX, max(0, floor(mult * 10)))
+      -- One row a cell, and the last word on it, as `snapshotRuleset` reads it.
+      local key = a * 256 + d
+      if not at[key] then
+        at[key] = #rows
+        rows[#rows + 1] = a
+        rows[#rows + 1] = d
+      end
+      rows[at[key] + 3] = min(Wire.CHART_MAX, max(0, floor(mult * 10)))
     end
-  end
-  if #rows > Config.BATTLE_TYPE_SHARE_MAX * 3 then
-    mod.log:warn("the types your mods add have %d matchups, more than the %d a battle can "
-      .. "carry, so other players' games read them as neutral. Trim the type_chart "
-      .. "registry's matchups", #rows / 3, Config.BATTLE_TYPE_SHARE_MAX)
-    return nil
   end
   local out = { ids = ids }
   if #rows > 0 then out.rows = rows end
@@ -790,28 +793,10 @@ function M.snapshotRuleset(game, opts)
   -- side effects, which ask whether the target is POISON (PoisonEffect turns a
   -- Poison type away) and whether a FIRE move thaws it (CheckDefrost) --
   -- BattleSim `typeIndexOf`.  So it rides Gen 1 and Gen 2, never Gen 3 (whose
-  -- sheets name their types).  Read through Wire.typeIds, the hub's own
-  -- question, which answers with a copy (nothing downstream can write into
-  -- `typeOrder`'s cache) or nil when one id cannot ride the wire: spelled
-  -- for it (`wireTypeId`), a content mod's is over 40 characters.  Then the list is left off rather than sent for a
-  -- hub to drop, and the fight -- solo too, which reads this same ruleset, so
-  -- both fight alike -- goes on without the rules that read a type by name.
+  -- sheets name their types).  A copy, spelled for the wire (`wireTypeId`), so
+  -- nothing downstream can write into `typeOrder`'s cache.
   if order and #order.ids > 0 and Gen.generation(game) <= 2 then
-    local ids = M.wireTypeIds(order.ids)
-    if ids then
-      out.typeIds = ids
-    else
-      local bad = {}
-      for _, id in ipairs(order.ids) do
-        if not Wire.typeIds({ wireTypeId(id) }) then bad[#bad + 1] = ("%q"):format(id) end
-      end
-      mod.log:warn("type chart id %s cannot ride the wire, so this fight has "
-        .. "no rule that names a type (Gold's badge type boost; Red's POISON "
-        .. "and FIRE side-effect checks) -- the type chart is unchanged. Give "
-        .. "the type a shorter registry id (40 "
-        .. "characters at most)",
-        table.concat(bad, ", "))
-    end
+    out.typeIds = M.wireTypeIds(order.ids)
   end
   return out
 end

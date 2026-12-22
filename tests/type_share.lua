@@ -237,6 +237,14 @@ for case = 1, 200 do
   lines[#lines + 1] = table.concat(line, "|")
 end
 
+-- ------- two of a guest's types that did not fit are not one type
+do
+  local map = { [0] = 0, [1] = 5, [2] = 5 }
+  local mon = TypeShare.mons({ { types = { 1, 0 }, moves = { { type = 2 }, { type = 0 } } } }, map, 5)[1]
+  eq(list(mon.types), "6,0", "a monster's type past the axis")
+  eq(mon.moves[1].type .. "," .. mon.moves[2].type, "5,0", "...is never a move's")
+end
+
 -- ------- Red's order past an upload's 256 rows: the referee keeps it whole
 do
   local ids, full, rows = { "A1", "A2" }, {}, {}

@@ -733,8 +733,9 @@ M.MOVE_NAME_MAX = 16
 -- would refuse the modded ruleset instead of the malformed one.
 M.BATTLE_TYPE_MAX = 20
 -- How many matchups of mod-added types a Gen 1 / Gen 2 party may state
--- (PROTOCOL 38, BattleSim/TypeShare).  Mirrored in server/lib/sanitize.js.
-M.BATTLE_TYPE_SHARE_MAX = 200
+-- (PROTOCOL 38, BattleSim/TypeShare): every cell of the widest chart, each
+-- stated once.  Mirrored in server/lib/sanitize.js.
+M.BATTLE_TYPE_SHARE_MAX = 400
 
 -- Cap on the ephemeral Metronome pick list uploaded with a ruleset.  Gen 1 has
 -- 165 moves and Gold 251; the spare is for data packs.  The pool is

@@ -189,12 +189,18 @@ function moves(list, map, width) {
   return list.map((move) => ({ ...move, type: place(map, move.type, width) }));
 }
 
-// ...and a whole party.
+// ...and a whole party. A monster's type off the axis is one further out than a
+// move's, so two types that did not fit never read as the same one (STAB).
 function mons(list, map, width) {
   if (!map || !Array.isArray(list)) return list;
   return list.map((mon) => {
     const out = { ...mon, moves: moves(mon.moves, map, width) };
-    if (Array.isArray(mon.types)) out.types = mon.types.map((t) => place(map, t, width));
+    if (Array.isArray(mon.types)) {
+      out.types = mon.types.map((t) => {
+        const type = place(map, t, width);
+        return type < width ? type : width + 1;
+      });
+    }
     return out;
   });
 }

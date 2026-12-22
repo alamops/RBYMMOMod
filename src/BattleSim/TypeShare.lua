@@ -243,7 +243,8 @@ function M.moves(list, map, width)
   return out
 end
 
--- ...and a whole party.
+-- ...and a whole party.  A monster's type off the axis is one further out than
+-- a move's, so two types that did not fit never read as the same one (STAB).
 function M.mons(list, map, width)
   if not map or type(list) ~= "table" then return list end
   local out = {}
@@ -252,7 +253,10 @@ function M.mons(list, map, width)
     for k, v in pairs(list[i]) do mon[k] = v end
     if type(mon.types) == "table" then
       local types = {}
-      for t = 1, #mon.types do types[t] = map[mon.types[t]] or width end
+      for t = 1, #mon.types do
+        local type_ = map[mon.types[t]] or width
+        types[t] = type_ < width and type_ or width + 1
+      end
       mon.types = types
     end
     mon.moves = M.moves(mon.moves, map, width)

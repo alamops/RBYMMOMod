@@ -170,6 +170,11 @@ test('both twins referee and merge alike', (t) => {
   assert.deepEqual(run.stdout.trim().split('\n'), [...fights(), ...merges()]);
 });
 
+test('two types that did not fit are not one type', () => {
+  const [mon] = TypeShare.mons([{ types: [1, 0], moves: [{ type: 2 }, { type: 0 }] }], [0, 5, 5], 5);
+  assert.deepEqual([mon.types, mon.moves.map((m) => m.type)], [[6, 0], [5, 0]]);
+});
+
 test('an unreadable type chart is dropped, never the party', () => {
   const read = (typeChart) => {
     const party = sanitize.cleanBattleParty({ battle: 's1', typeChart, mons: [sheet(1, { mon: 0, move: 0 })] }, 1);
