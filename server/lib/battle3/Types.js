@@ -127,6 +127,20 @@ function mergeCharts(own, other) {
   return own.slice(0, cut - 1).concat(extra, own.slice(cut - 1));
 }
 
+// A chart without its mod types: every row naming a type past the cart's own is
+// dropped, so those types are neutral. The hubs cut a ranked fight's charts with
+// it (lib/battle/TypeShare RANKED), the ruleset's and every seat's, or a mod
+// could add a type nothing damages. Returns `chart` itself when there is
+// nothing to cut.
+function cartChart(chart) {
+  if (!Array.isArray(chart)) return chart;
+  const out = [];
+  for (let i = 0; i + 2 < chart.length; i += 3) {
+    if (chart[i] <= MAX && chart[i + 1] <= MAX) out.push(chart[i], chart[i + 1], chart[i + 2]);
+  }
+  return out.length === chart.length ? chart : out;
+}
+
 // pokefirered/src/battle_script_commands.c:1274
 //
 // Returns [dmg (null in, null out), flags { super, notVery, immune }, product]
@@ -183,5 +197,5 @@ function effectivenessOf(table, atkType, def1, def2, foresight) {
 }
 
 module.exports = {
-  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, mergeCharts, typeCalc, effectivenessOf,
+  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, mergeCharts, cartChart, typeCalc, effectivenessOf,
 };

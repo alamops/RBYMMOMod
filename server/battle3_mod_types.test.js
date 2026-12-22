@@ -42,6 +42,51 @@ test('mergeCharts borrows only the rows of a type its own chart never names', ()
   assert.deepEqual(Types.mergeCharts(M, V), M);
 });
 
+test('a ranked fight\'s charts lose every row naming a mod type', () => {
+  assert.equal(Types.cartChart(V), V);
+  assert.equal(Types.cartChart(undefined), undefined);
+  assert.deepEqual(Types.cartChart(M), [11, 10, 20, 7, 0, 0, -1, -1, 0]);
+
+  const { Relay, PROTOCOL } = require('./lib/relay');
+  const { createLog } = require('./lib/log');
+  const duel = (chartA, chartB, a, b) => {
+    const relay = new Relay({ maxPlayers: 4, generation: 3, log: createLog({ level: 'error' }) });
+    relay.forceBattleSeed = 11;
+    const join = (name, fill) => {
+      const peer = { outbox: [], remoteAddress: '127.0.0.1', close() {} };
+      peer.send = (msg) => peer.outbox.push(msg);
+      relay.handle(relay.accept(peer), { type: 'mmo.hello', proto: PROTOCOL, name, map: 'FR_TOWN',
+        x: 5, y: 5, facing: 'down', generation: 3, version: 'firered', playerId: fill.repeat(32) });
+      return { id: fill.repeat(32), peer };
+    };
+    const ann = join('ANN', 'a');
+    const bob = join('BOB', 'b');
+    relay.handle(ann.id, { type: 'mmo.request', to: bob.id, kind: 'battle' });
+    relay.handle(bob.id, { type: 'mmo.respond', to: ann.id, kind: 'battle', accept: true });
+    const battle = ann.peer.outbox.find((m) => m.type === 'mmo.session').id;
+    relay.handle(ann.id, { type: 'mmo.battle_ruleset', battle, generation: 3, typeTable: chartA });
+    for (const [who, typeTable, t] of [[ann, chartA, a], [bob, chartB, b]]) {
+      relay.handle(who.id, { type: 'mmo.battle_party', battle, generation: 3, typeTable, mons: [mon(t)] });
+    }
+    ann.peer.outbox = [];
+    for (const who of [ann, bob]) {
+      relay.handle(who.id, { type: 'mmo.battle_choice', battle, action: 'fight', move: 0 });
+    }
+    const events = ann.peer.outbox.filter((m) => m.type === 'mmo.battle_event');
+    return { said: events.map((e) => e.text).join('|'), hits: events.filter((e) => e.t === 'damage').length };
+  };
+  for (const [host, guest] of [[V, M], [M, V], [M, M]]) {
+    const { said, hits } = duel(host, guest, 16, 18);
+    assert.ok(!/effective|doesn't affect/.test(said), said);
+    assert.equal(hits, 2, 'both hit');
+  }
+  assert.ok(duel(V, M, 11, 10).said.includes('super effective'), 'the cart\'s own matchups stand');
+  const { RANKED } = require('./lib/battle/TypeShare');
+  RANKED.delete('1v1');
+  assert.ok(duel(V, M, 16, 18).said.includes('super effective'), 'not ranked: the matchups count');
+  RANKED.add('1v1');
+});
+
 test('each seat fights on its owner\'s chart', () => {
   const mixed = fight(V, V, M, mon(16), mon(18));
   assert.ok(mixed.includes("It's super effective!"), 'the mod\'s type-18 move is super effective');

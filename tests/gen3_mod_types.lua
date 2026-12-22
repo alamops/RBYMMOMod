@@ -46,6 +46,11 @@ same(Types.mergeCharts(V, M), { 11, 10, 20, 18, 16, 20, 16, 18, 0, -1, -1, 0, 0,
   'a vanilla chart borrows only the rows naming type 18, ahead of the sentinel')
 same(Types.mergeCharts(M, V), M, 'a modded chart borrows nothing it already has a type for')
 
+-- ------- cartChart, and the hub cutting a ranked fight's charts with it
+eq(Types.cartChart(V), V, 'a cart chart is untouched')
+eq(Types.cartChart(nil), nil, 'no chart')
+same(Types.cartChart(M), { 11, 10, 20, 7, 0, 0, -1, -1, 0 }, 'every row naming type 18 is dropped')
+
 -- ------- the referee
 local function row(num, t)
   return { id = 'MOVE_' .. num, num = num, effect = 0, power = 60, accuracy = 100, pp = 15,
@@ -104,6 +109,57 @@ same(p.typeTable, M, 'and keeps the chart')
 local bad = Wire.battleParty(party({ 1, 2 }), 3)
 eq(bad ~= nil and bad.typeTable == nil, true, 'a malformed chart is dropped, the party still reads')
 eq(Config.BATTLE_TYPE_TABLE3_MAX, 200, 'the chart cap leaves room for a type mod')
+
+-- ------- a real fight through the hub: ANN and BOB, one of them modded
+do
+  local Hub, TypeShare = need('Hub'), need('BattleSim/TypeShare')
+  local function duel(chartA, chartB, a, b)
+    local hub = Hub.new({ maxPlayers = 4, generation = 3 })
+    hub.forceBattleSeed = 11
+    local function join(name, fill)
+      local peer = { outbox = {} }
+      function peer:send(msg) self.outbox[#self.outbox + 1] = msg return true end
+      function peer:close() end
+      local client = hub:accept(peer)
+      hub:receive(client, { type = Wire.HELLO, proto = Config.PROTOCOL, name = name, map = 'FR_TOWN',
+        x = 5, y = 5, facing = 'down', generation = 3, version = 'firered', playerId = fill:rep(32) })
+      return client, peer
+    end
+    local ann, peer = join('ANN', 'a')
+    local bob = join('BOB', 'b')
+    hub:receive(ann, { type = Wire.REQUEST, to = bob.id, kind = 'battle' })
+    hub:receive(bob, { type = Wire.RESPOND, to = ann.id, kind = 'battle', accept = true })
+    local id = ann.sessionId
+    hub:receive(ann, { type = Wire.BATTLE_RULESET, battle = id, generation = 3, typeTable = chartA })
+    for client, seat in pairs({ [ann] = { chartA, a }, [bob] = { chartB, b } }) do
+      local p = party(seat[1])
+      p.type, p.battle, p.mons[1].types, p.mons[1].moves[1].type = Wire.BATTLE_PARTY, id, { seat[2] }, seat[2]
+      hub:receive(client, p)
+    end
+    eq(hub.battles[id].sim ~= nil, true, 'the fight starts')
+    peer.outbox = {}
+    hub:receive(ann, { type = Wire.BATTLE_CHOICE, battle = id, action = 'fight', move = 0 })
+    hub:receive(bob, { type = Wire.BATTLE_CHOICE, battle = id, action = 'fight', move = 0 })
+    local out, hits = {}, 0
+    for _, e in ipairs(peer.outbox) do
+      if e.type == Wire.BATTLE_EVENT then
+        out[#out + 1] = tostring(e.text)
+        if e.t == 'damage' then hits = hits + 1 end
+      end
+    end
+    return table.concat(out, '|'), hits
+  end
+  for name, charts in pairs({ guest = { V, M }, host = { M, V }, both = { M, M } }) do
+    local said, hits = duel(charts[1], charts[2], 16, 18)
+    eq(has(said, 'effective') or has(said, "doesn't affect"), false, 'ranked: neutral, modded ' .. name)
+    eq(hits, 2, 'ranked: both hit, modded ' .. name)
+  end
+  eq(has((duel(V, M, 11, 10)), 'super effective'), true, "ranked: the cart's own matchups stand")
+  -- The rule goes by the fight's mode alone: the same parties, not ranked.
+  TypeShare.RANKED['1v1'] = nil
+  eq(has((duel(V, M, 16, 18)), 'super effective'), true, 'not ranked: the mod type keeps its matchups')
+  TypeShare.RANKED['1v1'] = true
+end
 
 -- ------- the sheet
 eq(Sheet3.wireType(18, 0), 18, "a mod's type id rides as it is")

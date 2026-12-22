@@ -524,6 +524,9 @@ player's own game at runtime.
   the plain hit; their extras are not played.
 - **Cap.** `BATTLE_TYPE_TABLE3_MAX` is 200 triples (was 150) so a type mod's
   rows fit.
+- In a ranked fight (1v1, coop_pvp) the hub first drops every row naming a type
+  past 17 from the ruleset's chart and every seat's (`Types.cartChart`), so a
+  mod's types are neutral there.
 
 ---------------------------------------------------------------------------------------------------
 

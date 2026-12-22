@@ -4,6 +4,18 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.14] - 2026-12-22
+
+### Changed
+
+- **Mod types are neutral in battles against other players on FireRed,
+  LeafGreen and Emerald too**, whoever has the mod, as they are on the older
+  games since 1.5.13. Those battles are ranked, and a mod could add a type that
+  nothing damages. This includes WoobleDex's Fairy. Co-op, trainer and wild
+  battles keep the real matchups, and the game's own types are unchanged.
+
+The hub applies this rule, so a hub or host on an older version does not.
+
 ## [1.5.13] - 2026-12-22
 
 ### Fixed

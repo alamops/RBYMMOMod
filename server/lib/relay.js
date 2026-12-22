@@ -49,6 +49,7 @@ const {
   effectsFor, cleanItemId3,
 } = require('./sanitize');
 const TypeShare = require('./battle/TypeShare');
+const { cartChart } = require('./battle3/Types');
 const {
   Board, keyOf, RANK_START, RANK_TOP, RANK_REPORT_GRACE_MS,
   RANK_QUERY_GATE_MS,
@@ -3811,6 +3812,8 @@ class Relay {
       record.typeMaps = shared ? shared.maps : null;
     }
 
+    const chart3 = (chart) => (TypeShare.RANKED.has(record.mode) ? cartChart(chart) : chart);
+
     const fighterOf = (seat) => {
       const party = record.parties.get(seat);
       if (!party) return null;
@@ -3855,7 +3858,10 @@ class Relay {
       if (npc && party.countSpeciesTypes) entry.countSpeciesTypes = party.countSpeciesTypes;
       // PROTOCOL 35: a Gen 3 human seat's own type chart, as cleanBattleParty
       // read it; its moves fight on it (lib/battle3 Types.mergeCharts).
-      if (this.generation === 3 && !npc && party.typeTable) entry.typeTable = party.typeTable;
+      // Ranked, no mod's type has a matchup (Types.cartChart).
+      if (this.generation === 3 && !npc && party.typeTable) {
+        entry.typeTable = chart3(party.typeTable);
+      }
       // Gen 2 and Gen 3 only, and only a human seat's: an NPC seat has no
       // connection and so no cart, and the referees read side a's anyway.
       // Every human is still connected here -- a seat that drops while the
@@ -3918,7 +3924,7 @@ class Relay {
     // Gen 3's ruleset is the ordered type table and the packed move pool, plus
     // the field a wild fight opens on (docs/plans/gen3-battle-sheet.md §3).
     if (this.generation === 3) {
-      createOpts.typeTable = rules.typeTable;
+      createOpts.typeTable = chart3(rules.typeTable);
       createOpts.movePool = rules.movePool;
       createOpts.terrain = rules.terrain;
       createOpts.weather = rules.weather;

@@ -124,6 +124,24 @@ function M.mergeCharts(own, other)
   return out
 end
 
+-- A chart without its mod types: every row naming a type past the cart's own
+-- is dropped, so those types are neutral.  The hubs cut a ranked fight's charts
+-- with it (BattleSim/TypeShare RANKED), the ruleset's and every seat's, or a
+-- mod could add a type nothing damages.  Returns `chart` itself when there is
+-- nothing to cut.
+function M.cartChart(chart)
+  if type(chart) ~= "table" then return chart end
+  local out = {}
+  for i = 1, #chart - 2, 3 do
+    if chart[i] <= M.MAX and chart[i + 1] <= M.MAX then
+      out[#out + 1] = chart[i]
+      out[#out + 1] = chart[i + 1]
+      out[#out + 1] = chart[i + 2]
+    end
+  end
+  return #out == #chart and chart or out
+end
+
 -- pokefirered/src/battle_script_commands.c:1274
 --
 -- Returns dmg (nil in, nil out), flags { super, notVery, immune } and the
