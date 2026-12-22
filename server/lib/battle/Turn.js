@@ -4546,6 +4546,7 @@ class Battle {
       effectId,
       overwrite: x.overwrite === true,
       mimicSlot: x.mimicSlot,
+      toxic: x.toxic === true,
       rng: this.rng,
       userMon: mon,
       targetMon,
@@ -4605,6 +4606,7 @@ class Battle {
       moveType: move.type,
       poisonType: this.poisonType,
       fireType: this.fireType,
+      toxic: move.toxic === true,
       computerMover: isComputerSeat(this.mode, fighter),
       playerMover: isPlayerSeat(this.mode, fighter),
       rng: this.rng,
@@ -5007,7 +5009,7 @@ class Battle {
       return;
     }
     this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
-      { chance: int(chance, 100), type: move.type });
+      { chance: int(chance, 100), type: move.type, toxic: status === 'TOX' });
   }
 
   // After the last hit of a move that landed (a doll it broke ends it here, as
@@ -5042,11 +5044,12 @@ class Battle {
     }
   }
 
-  // A power-0 move. One that only inflicts a status the cart has a routine for
-  // is that routine, whole. Anything else aimed at the target takes one hit
+  // A power-0 move. One that only inflicts a status the cart has a routine for,
+  // and always does, is that routine, whole. Anything else aimed at the target takes one hit
   // test (Mist and a Substitute first), then stages, status and healing.
   _extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove) {
-    if (x.status && EXTRA_PRIMARY[x.status] && !(x.self || x.foe || x.heal)) {
+    if (x.status && EXTRA_PRIMARY[x.status] && int(x.statusChance, 100) >= 100
+        && !(x.self || x.foe || x.heal)) {
       this._statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
         usedSlot, choice, recordMove);
       return;
@@ -5078,7 +5081,7 @@ class Battle {
     if (x.status) {
       const { status } = defender;
       const confusion = int(defender.confusion, 0);
-      this._extraAilment(fighter, mon, target, defender, x.status, 100, move);
+      this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move);
       if (defender.status !== status || int(defender.confusion, 0) !== confusion) worked = true;
     }
     if (x.heal) {
@@ -5166,6 +5169,8 @@ class Battle {
         this._moveMissed(fighter, mon, target, defender, effectId, usedSlot);
         return;
       }
+      const mod = extraOf(move, move.effect);
+      if (mod && mod.status === 'TOX') extra = { toxic: true };
     } else if (plan === 'disable') {
       // DisableEffect (effects.asm :1286-1293): its MoveHitTest first, and a
       // miss is "But it failed!" (`.moveMissed`).

@@ -2349,6 +2349,8 @@ const EXTRA_STATUS = {
   SLP: 'SLEEP', PSN: 'POISON', TOX: 'TOXIC', BRN: 'BURN', FRZ: 'FREEZE', PAR: 'PARALYSIS', CNF: 'CONFUSION',
 };
 
+const DRAINS = new Set([E.ABSORB, E.DREAM_EATER, E.RECOIL, 198]);
+
 // An added effect's chance: no byte at 100, Serene Grace doubles it.
 function extraLands(C, chanceIn) {
   let chance = int(chanceIn, 100);
@@ -2396,19 +2398,22 @@ M.extraHit = function extraHit(C) {
     C.extraSelf = true;
     if (extraLands(C, x.chance)) extraStages(C, user, x.self, { user: true, certain: true });
   }
-  const open = target.mon.hp > 0 && target !== user && !truthy(C.hitSubstitute)
-    && int(target.substituteHP, 0) <= 0 && target.ability !== 'SHIELD_DUST';
+  const bare = target.mon.hp > 0 && target !== user && !truthy(C.hitSubstitute)
+    && int(target.substituteHP, 0) <= 0;
+  const open = bare && target.ability !== 'SHIELD_DUST';
   if (open && truthy(x.foe) && extraLands(C, x.chance)) extraStages(C, target, x.foe, {});
   if (open && truthy(x.status) && extraLands(C, x.statusChance)) {
     M.set(C, EXTRA_STATUS[x.status], false, false, false);
   }
   if (open && truthy(x.flinch) && extraLands(C, x.flinch)) M.set(C, 'FLINCH', false, false, false);
-  // the blow that wakes its target (`double = "sleep"`) leaves it awake
-  if (open && x.double === 'sleep' && Status.normalise(target.mon.status) === 'SLP') {
+  // the blow that wakes its target (`double = "sleep"`) leaves it awake; no
+  // added effect, so SHIELD DUST does not stop it
+  if (bare && x.double === 'sleep' && Status.normalise(target.mon.status) === 'SLP') {
     B.cure(target, nm(B, target) + ' woke up!');
   }
-  const dealt = int(C.extraDealt, 0);
-  if (truthy(x.drain) && dealt > 0 && user.mon.hp > 0) {
+  // A row whose cart effect already drains or recoils pays that once.
+  const dealt = int(x.drain > 0 ? C.extraReal : C.extraDealt, 0);
+  if (truthy(x.drain) && !DRAINS.has(C.effect) && dealt > 0 && user.mon.hp > 0) {
     const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
     if (x.drain < 0) {
       if (user.ability !== 'ROCK_HEAD') {
@@ -2416,16 +2421,14 @@ M.extraHit = function extraHit(C) {
         B.say(nm(B, user) + ' is hit with recoil!');
         C.checkUserFaint = true;
       }
-    } else if (truthy(C.targetDamaged)) {
-      if (target.ability === 'LIQUID_OOZE') {
-        B.emitAbility(target);
-        B.loseHp(user, amount);
-        B.say(nm(B, user) + ' sucked up the liquid ooze!');
-        C.checkUserFaint = true;
-      } else {
-        B.heal(user, amount);
-        B.say(nm(B, target) + ' had its energy drained!');
-      }
+    } else if (target.ability === 'LIQUID_OOZE') {
+      B.emitAbility(target);
+      B.loseHp(user, amount);
+      B.say(nm(B, user) + ' sucked up the liquid ooze!');
+      C.checkUserFaint = true;
+    } else {
+      B.heal(user, amount);
+      B.say(nm(B, target) + ' had its energy drained!');
     }
   }
   M.extraCost(C);
@@ -2433,6 +2436,7 @@ M.extraHit = function extraHit(C) {
 
 // A power-0 move: the accuracy check when anything is aimed at the target
 // (Protect and a vanished target stop it there), then stages, status, healing.
+// One that changed nothing has failed.
 function extraStatus(C, x) {
   const { B, user, target } = C;
   const who = truthy(x.healFoe) ? target : user;
@@ -2460,6 +2464,7 @@ function extraStatus(C, x) {
     if (!truthy(C.accuracyCheck('normal', true))) return;
   }
   let played = false;
+  let worked = false;
   const animate = () => {
     if (!played) C.attackAnimation();
     played = true;
@@ -2467,19 +2472,22 @@ function extraStatus(C, x) {
   if (truthy(x.self) && !truthy(C.extraSelf)) {
     C.extraSelf = true;
     animate();
-    extraStages(C, user, x.self, { user: true, certain: true, allowPtr: true });
+    if (extraStages(C, user, x.self, { user: true, certain: true, allowPtr: true })) worked = true;
   }
   if (truthy(x.foe)) {
     animate();
-    extraStages(C, target, x.foe, { allowPtr: true, by: user });
+    if (extraStages(C, target, x.foe, { allowPtr: true, by: user })) worked = true;
   }
   if (truthy(x.status)) {
     if (int(B.sideState(target.side).safeguardTurns, 0) > 0) {
       B.say(nm(B, target) + ' is protected by SAFEGUARD!');
+    } else if (!extraLands(C, x.statusChance)) {
+      if (!(truthy(x.self) || truthy(x.foe) || truthy(x.heal))) C.fail();
     } else {
       animate();
-      if (!truthy(M.set(C, EXTRA_STATUS[x.status], true, false, false))
-          && !(truthy(x.self) || truthy(x.foe))) {
+      if (truthy(M.set(C, EXTRA_STATUS[x.status], true, false, false))) {
+        worked = true;
+      } else if (!(truthy(x.self) || truthy(x.foe))) {
         C.fail();
       }
     }
@@ -2492,8 +2500,10 @@ function extraStatus(C, x) {
       animate();
       B.heal(who, Math.max(1, Math.floor(who.mon.maxHp * pct / 100)));
       B.say(nm(B, who) + ' regained health!');
+      worked = true;
     }
   }
+  C.failed = worked ? null : true;
 }
 
 // The power a hit is calculated with, or null for the row's own.

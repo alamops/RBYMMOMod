@@ -208,7 +208,7 @@ for gen = 1, 3 do
   -- (a target of another type: Red's added burn does not take on the move's own)
   for _, status in ipairs({ "PAR", "PSN", "BRN", "SLP", "TOX" }) do
     f = fight(gen, "inflicts " .. status, row(gen, "MIST", { status = status }), { b = { types = { 1 } } })
-    check(statusOf(f.b) ~= nil, G .. status .. " is inflicted")
+    eq(statusOf(f.b), status, G .. status .. " is inflicted")
   end
   f = fight(gen, "heals its user", row(gen, "REST", { heal = 50 }), { a = { hp = 100 } })
   eq(f.a.hp, 250, G .. "half the maximum HP back")
@@ -232,6 +232,8 @@ for gen = 1, 3 do
   eq(f.bStages.def, -1, G .. "a sure drop on a hit")
   f = fight(gen, "hits and poisons", row(gen, "STING", { status = "PSN" }, { power = 40 }))
   eq(statusOf(f.b), "PSN", G .. "poisoned")
+  f = fight(gen, "hits and badly poisons", row(gen, "FANG", { status = "TOX" }, { power = 40 }), { b = { types = { 1 } } })
+  eq(statusOf(f.b), "TOX", G .. "badly poisoned")
   -- a flinch: the slower side never gets its hit in
   f = fight(gen, "flinches", row(gen, "FAKE", { flinch = 100 }, { power = 40 }),
     { reply = row(gen, "PLAIN", nil, { power = 40 }) })
@@ -249,6 +251,15 @@ for gen = 1, 3 do
     if statusOf(f.b) == "BRN" then landed = landed + 1 end
   end
   check(landed >= 4 and landed <= 22, G .. "a 30% burn lands about that often", landed)
+
+  -- a power-0 move's status has odds too
+  landed = 0
+  for seed = 1, 40 do
+    f = fight(gen, "30% powder, seed " .. seed, row(gen, "POWDER", { status = "PAR", statusChance = 30 }),
+      { seed = seed * 7919, b = { types = { 1 } } })
+    if statusOf(f.b) == "PAR" then landed = landed + 1 end
+  end
+  check(landed >= 4 and landed <= 22, G .. "a 30% powder lands about that often", landed)
 
   -- what already answers a cart's effect answers these
   f = fight(gen, "a type's immunity", row(gen, "STING", { status = "PSN" }, { power = 40 }),
@@ -303,6 +314,32 @@ for gen = 1, 3 do
   end
 end
 
+local function says(f, text)
+  local n = 0
+  for _, e in ipairs(f.events) do
+    if e.t == "msg" and tostring(e.text):find(text, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+-- A stat at 999 still takes one of two stages, and the players' copies hear it.
+for gen = 1, 2 do
+  local f = fight(gen, "a stat at its cap", row(gen, "BULK", { self = { atk = 2 } }),
+    { a = { stats = { atk = 999, def = 60, spd = 200, spc = 60, spe = 200, spa = 60 } } })
+  local told
+  for _, e in ipairs(f.events) do if e.t == "stat" then told = e.stage end end
+  eq(told or 0, f.aStages.atk, "gen " .. gen .. ": the stage kept is the stage told")
+  eq(f.aStages.atk, 1, "gen " .. gen .. ": one of the two")
+end
+
+-- A berry that cures the status again: the move still worked.
+do
+  local f = fight(2, "a berry cures it", row(2, "MIST", { status = "PAR", heal = 50 }),
+    { b = { heldItem = "HEAL_ALL", holdEffect = "HELD_HEAL_STATUS" } })
+  eq(statusOf(f.b), nil, "gen 2: cured at once")
+  eq(says(f, "But it failed"), 0, "gen 2: and the move did not fail")
+end
+
 -- Gen 3's own rules
 do
   local function power(name, extra, opts)
@@ -324,6 +361,32 @@ do
   for _, id in ipairs({ "a2", "b", "b2" }) do
     check(blast.battle.byId[id].mons[1].hp < 300, "gen 3: after the blast reached " .. id)
   end
+  -- the cost is paid whatever the target's type or ability makes of the hit
+  local immune = fight(3, "a cost against an immune type", row(3, "RULE", { cost = 50 }, { power = 40, type = 13 }),
+    { b = { types = { 4 } }, typeTable = { 13, 4, 0 } })
+  eq(immune.b.hp .. "/" .. immune.a.hp, "300/150", "gen 3: an immune type does not save the user its cost")
+  local soaked = fight(3, "a cost against an absorbing ability", row(3, "RULE", { cost = 50 }, { power = 40, type = 11 }),
+    { b = { ability = 11 } })
+  eq(soaked.b.hp .. "/" .. soaked.a.hp, "300/150", "gen 3: nor does an ability that absorbs it")
+  -- the blow that wakes its target is no added effect
+  local woken = fight(3, "wakes a dusted target", row(3, "RULE", { double = "sleep" }, { power = 40 }),
+    { b = { status = "SLP", sleepTurns = 4, ability = 19 } })
+  eq(statusOf(woken.b), nil, "gen 3: SHIELD DUST does not keep it asleep")
+  -- a drain is a share of the strikes no substitute took
+  local doll = row(3, "DOLL"); doll.effect = 79; doll.num = 164; doll.target = 16
+  local through = fight(3, "a drain through a breaking substitute", row(3, "TRIPLE", { hits = 5, drain = 50 }, { power = 60 }),
+    { a = { hp = 50 }, b = { stats = { atk = 60, def = 60, spe = 250, spa = 60, spd = 60 } }, reply = doll })
+  local lost = 300 - 75 - through.b.hp
+  check(lost > 0, "gen 3: the substitute broke", lost)
+  eq(through.a.hp, 50 + math.floor(lost / 2), "gen 3: only what reached the target is drained")
+  -- a row whose own effect drains does it once
+  local twice = row(3, "SIP", { drain = 50 }, { power = 40 }); twice.effect = 3
+  local sipped = fight(3, "a drain on a draining effect", twice, { a = { hp = 50 } })
+  eq(sipped.a.hp, 50 + math.floor((300 - sipped.b.hp) / 2), "gen 3: drained once")
+  -- a power-0 move that changed nothing says why, and only that
+  local full = fight(3, "a heal at full HP", row(3, "RULE", { heal = 50 }))
+  eq(says(full, "HP is full"), 1, "gen 3: full HP says so")
+  eq(says(full, "But it failed"), 0, "gen 3: once")
   -- paralysis asks the chart about the move, as the cart's does
   local grounded = fight(3, "paralysis on an immune type", row(3, "WAVE", { status = "PAR" }, { type = 13 }),
     { b = { types = { 4 } }, typeTable = { 13, 4, 0 } })

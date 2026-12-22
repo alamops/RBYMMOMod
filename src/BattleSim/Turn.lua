@@ -4576,6 +4576,7 @@ function Battle:_applyPrimary(fighter, mon, targetFighter, targetMon, moveIndex,
     effectId = effectId,
     overwrite = extra.overwrite == true,
     mimicSlot = extra.mimicSlot,
+    toxic = extra.toxic == true,
     rng = self.rng,
     userMon = mon,
     targetMon = targetMon,
@@ -4632,6 +4633,7 @@ function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, mov
     moveType = move.type,
     poisonType = self.poisonType,
     fireType = self.fireType,
+    toxic = move.toxic == true,
     computerMover = isComputerSeat(self.mode, fighter),
     playerMover = isPlayerSeat(self.mode, fighter),
     rng = self.rng,
@@ -5071,7 +5073,7 @@ function Battle:_extraAilment(fighter, mon, target, defender, status, chance, mo
     return
   end
   self:_applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
-    { chance = int(chance, 100), type = move.type })
+    { chance = int(chance, 100), type = move.type, toxic = status == "TOX" })
 end
 
 -- After the last hit of a move that landed (a doll it broke ends it here, as
@@ -5106,11 +5108,12 @@ function Battle:_extraHit(fighter, mon, target, defender, move, x, dealt, hit)
   end
 end
 
--- A power-0 move.  One that only inflicts a status the cart has a routine for
--- is that routine, whole.  Anything else aimed at the target takes one hit
+-- A power-0 move.  One that only inflicts a status the cart has a routine for,
+-- and always does, is that routine, whole.  Anything else aimed at the target takes one hit
 -- test (Mist and a Substitute first), then stages, status and healing.
 function Battle:_extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove)
-  if x.status and EXTRA_PRIMARY[x.status] and not (x.self or x.foe or x.heal) then
+  if x.status and EXTRA_PRIMARY[x.status] and int(x.statusChance, 100) >= 100
+     and not (x.self or x.foe or x.heal) then
     return self:_statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
       usedSlot, choice, recordMove)
   end
@@ -5135,7 +5138,7 @@ function Battle:_extraStatus(fighter, mon, target, defender, move, x, usedSlot, 
   if x.foe and self:_extraStages(target, defender, x.foe, fighter, defender) then worked = true end
   if x.status then
     local status, confusion = defender.status, int(defender.confusion, 0)
-    self:_extraAilment(fighter, mon, target, defender, x.status, 100, move)
+    self:_extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move)
     if defender.status ~= status or int(defender.confusion, 0) ~= confusion then worked = true end
   end
   if x.heal then
@@ -5217,6 +5220,8 @@ function Battle:_statusMove(fighter, mon, target, defender, move, effectId, used
       self:_say("It didn't affect\n" .. named(target, defender) .. "!")
       return self:_moveMissed(fighter, mon, target, defender, effectId, usedSlot)
     end
+    local x = extraOf(move, move.effect)
+    if x and x.status == "TOX" then extra = { toxic = true } end
   elseif plan == "disable" then
     -- DisableEffect (effects.asm :1286-1293): its MoveHitTest first, and a
     -- miss is "But it failed!" (`.moveMissed`).

@@ -4556,7 +4556,7 @@ class Battle {
   // exemption) and whether the move is the computer's -- BattleCommand_StatDown
   // draws its extra miss on the enemy's turn outside a link battle, the seat
   // isComputerSeat names.
-  _applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move) {
+  _applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move, toxic) {
     const before = { status: targetMon.status, confusion: targetMon.confusion };
     const result = Effects.applySide({
       effectId,
@@ -4569,6 +4569,7 @@ class Battle {
       statusToWire: STATUS_TO_WIRE,
       moveType: move ? move.type : undefined,
       poisonType: this.poisonType,
+      toxic: toxic === true,
       normalType: this.normalType,
       computerMover: isComputerSeat(this.mode, fighter),
       // The bytes the effect draws itself (TRI ATTACK, DEFENSE_DOWN_HIT's
@@ -4592,6 +4593,7 @@ class Battle {
       targetMon.mustRecharge = false;
       targetMon.justFrozen = true;
     }
+    return result.proc === true;
   }
 
   // SafeCheckSafeguard / BattleCommand_CheckSafeguard: whether the side a seat
@@ -5429,17 +5431,18 @@ class Battle {
     return null;
   }
 
+  // Whether it landed: a held berry may have cured it again by the return.
   _extraAilment(fighter, mon, target, defender, status, chance, move) {
     if (status === 'SLP') {
       if (extraSub(defender) || Effects.hasMajorStatus(defender) || this._safeguarded(target)
           || !this._extraLands(chance)) {
-        return;
+        return false;
       }
-      this._applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move);
-      return;
+      const result = this._applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move);
+      return result.failed !== true;
     }
-    this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
-      this._extraLands(chance), move);
+    return this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+      this._extraLands(chance), move, status === 'TOX');
   }
 
   // The drain or recoil, after the damage and before `checkfaint` as SapHealth
@@ -5475,12 +5478,13 @@ class Battle {
     }
   }
 
-  // A power-0 move. One that only inflicts a status the cart has a routine for
-  // is that routine, whole. Anything else aimed at the target takes one
+  // A power-0 move. One that only inflicts a status the cart has a routine for,
+  // and always does, is that routine, whole. Anything else aimed at the target takes one
   // `checkhit` (PROTECT and a vanished target included), then Safeguard, Mist
   // and a substitute, then stages, status and healing.
   _extraStatus(fighter, mon, target, defender, move, x, targetSlot, called) {
-    if (x.status && EXTRA_PRIMARY[x.status] && !(x.self || x.foe || x.heal)) {
+    if (x.status && EXTRA_PRIMARY[x.status] && int(x.statusChance, 100) >= 100
+        && !(x.self || x.foe || x.heal)) {
       this._statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
         targetSlot, called);
       return;
@@ -5515,11 +5519,9 @@ class Battle {
     let worked = false;
     if (x.self && this._extraStages(fighter, mon, x.self)) worked = true;
     if (x.foe && this._extraStages(target, defender, x.foe)) worked = true;
-    if (x.status) {
-      const { status } = defender;
-      const confusion = int(defender.confusion, 0);
-      this._extraAilment(fighter, mon, target, defender, x.status, 100, move);
-      if (defender.status !== status || int(defender.confusion, 0) !== confusion) worked = true;
+    if (x.status
+        && this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move)) {
+      worked = true;
     }
     if (x.heal) {
       const seat = x.healFoe ? target : fighter;

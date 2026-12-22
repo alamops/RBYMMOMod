@@ -1213,7 +1213,8 @@ function M.applyPrimary(ctx)
       out.nothing = true
       return out
     end
-    local toxic = M.moveKey(ctx.moveId) == "TOXIC"
+    -- A mod move's TOX (`ctx.toxic`) is the same condition.
+    local toxic = ctx.toxic == true or M.moveKey(ctx.moveId) == "TOXIC"
     out.animates = true
     targetMon.status = toxic and "toxic" or "poison"
     targetMon.toxicLinger = nil
@@ -1655,6 +1656,7 @@ local INFLICTED = {
   poison = { token = "PSN", says = "\nwas poisoned!" },
   burn = { token = "BRN", says = "\nwas burned!" },
   freeze = { token = "FRZ", says = "\nwas frozen solid!" },
+  toxic = { token = "TOX", says = "'s\nbadly poisoned!" },
   paralysis = { token = "PAR", says = "'s\nparalyzed! It may\nnot attack!" },
 }
 
@@ -1693,9 +1695,16 @@ function M.extraStages(ctx)
   local out = { any = false, messages = {}, events = {} }
   for _, stat in ipairs(MoveExtra.STATS) do
     if ctx.set[stat] and ctx.mon.stages[stat] ~= nil then
+      local before = ctx.mon.stages[stat]
       if applyStatChange(out, ctx.fighter, ctx.mon, stat, ctx.set[stat],
            ctx.mover, ctx.nonMover, true) then
         out.any = true
+      elseif ctx.mon.stages[stat] ~= before then
+        -- a stat at 999 or 1 keeps all but one of the stages ("stuck")
+        local fields = fighterFields(ctx.fighter)
+        fields.stage = ctx.mon.stages[stat]
+        if fields.stage >= 0 then fields.amount = fields.stage end
+        out.events[#out.events + 1] = { kind = "stat", fields = fields }
       end
     end
   end
@@ -1761,7 +1770,11 @@ function M.applySide(ctx)
     end
     if not drawBelow(rng, threshold) then return out end
     out.proc = true
-    inflict(out, targetFighter, targetMon, "poison", wire)
+    if ctx.toxic then -- a mod move's TOX; no cart side effect badly poisons
+      targetMon.toxicLinger = nil
+      targetMon.toxicCounter = 1
+    end
+    inflict(out, targetFighter, targetMon, ctx.toxic and "toxic" or "poison", wire)
     out.shake = ctx.playerMover and "ENEMY_HUD_SHAKE_ANIM" or "SHAKE_SCREEN_ANIM"
     return out
   end

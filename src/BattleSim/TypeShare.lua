@@ -25,8 +25,8 @@
 --
 -- **A fight between players is ranked, and there a mod's type is neutral**, the
 -- host's as well as the guest's (`neutral`): it attacks and defends at 100
--- percent, so no mod can add a type nothing damages.  Its Physical / Special
--- split and its same-type bonus still hold.
+-- percent, so no mod can add a type nothing damages.  Its same-type bonus and
+-- its Physical / Special split still hold, one split for everybody.
 --
 -- Twin of server/lib/battle/TypeShare.js, line for line.  Nothing raises; no
 -- engine, no Config: the caller passes the width.
@@ -207,7 +207,9 @@ function M.merge(generation, rules, seats, width, neutral)
           end
         end
       end
-      if differs or sortDiffers then
+      -- In a ranked fight everybody shares one split: the host's, or the first
+      -- player's who brings a type the host does not know.
+      if differs or (sortDiffers and not neutral) then
         local out = { chart = rows or chart, chartOrder = order, specialTypes = special }
         -- Red's walk: the rows this copy does not state drop out, the ones it
         -- adds go last, and everything else keeps its place.

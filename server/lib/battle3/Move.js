@@ -1614,6 +1614,13 @@ function onMiss(C) {
   if (eff === E.SEMI_INVULNERABLE) delete user.semi;
 }
 
+// A mod move's HP cost (Effects.extraCost) when the attack did nothing: a miss,
+// a type or WONDER GUARD that is immune, an ability that absorbed it.
+function payExtra(C) {
+  Effects.extraCost(C);
+  if (truthy(C.checkUserFaint)) C.tryFaintUser();
+}
+
 function flagsImmune(C, info) {
   const { B, target } = C;
   const mt = int(truthy(info) ? info.moveType : info, C.moveType);
@@ -1935,8 +1942,7 @@ M.hit = function hit(C) {
   // ppreduce, then straight to critcalc / damagecalc.
   if (!truthy(C.opts.pursuit) && !C.accuracyCheck('normal', true)) {
     onMiss(C);
-    Effects.extraCost(C);
-    if (truthy(C.checkUserFaint)) C.tryFaintUser();
+    payExtra(C);
     return;
   }
 
@@ -2053,8 +2059,10 @@ M.hit = function hit(C) {
     lastStatus = status;
     if (status !== 'ok' && status !== 'endured' && status !== 'hung') break;
     landed += 1;
-    // what a content mod's drain or recoil is a share of: every strike
+    // what a content mod's recoil is a share of: every strike. Its drain is a
+    // share of the ones no substitute took.
     C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0);
+    if (!truthy(C.subStrike)) C.extraReal = int(C.extraReal, 0) + int(C.hpDealt, 0);
     if (status === 'endured') {
       // battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       // FOE_ENDURED jump; a single hit prints it straight away.
@@ -2085,6 +2093,7 @@ M.hit = function hit(C) {
   if (landed === 0) {
     C.noEffect = true;
     if (eff === E.ROLLOUT) B.cancelMultiTurn(user);
+    if (lastStatus === 'immune') payExtra(C);
     return;
   }
 
@@ -2643,6 +2652,7 @@ function resetTargetValues(C) {
   C.endFrom = null;
   C.subStrike = null;
   C.extraDealt = null;
+  C.extraReal = null;
 }
 
 function eachTarget(C, body) {
@@ -2749,6 +2759,7 @@ function body(C) {
     lightningRodTook(C);
     C.moveType = dynamicMoveType(C);
     if (absorbCheck(C)) {
+      if (int(C.move.power, 0) > 0) payExtra(C);
       moveEnd(C);
       return;
     }

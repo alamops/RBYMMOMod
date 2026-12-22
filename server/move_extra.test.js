@@ -17,8 +17,11 @@ const MoveExtra = require('./lib/moveExtra');
 const { cleanBattleMon } = require('./lib/sanitize');
 
 const TURNS = [null, require('./lib/battle').Turn, require('./lib/battle2').Turn, require('./lib/battle3').Turn];
-const fixture = JSON.parse(fs.readFileSync(
-  path.join(__dirname, '..', 'tests', 'fixtures', 'move_extra_vectors.json'), 'utf8'));
+// A release archive ships server/ without tests/ (server/battle_parity.test.js).
+const FIXTURE = path.join(__dirname, '..', 'tests', 'fixtures', 'move_extra_vectors.json');
+const present = fs.existsSync(FIXTURE);
+const skip = present ? false : 'the source checkout ships the fixture';
+const fixture = present ? JSON.parse(fs.readFileSync(FIXTURE, 'utf8')) : null;
 
 // The Lua writer's canonical form: sorted keys, and one empty table.
 function encode(value) {
@@ -30,7 +33,7 @@ function encode(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${encode(value[k])}`).join(',')}}`;
 }
 
-test('the reader gives the same answers', () => {
+test('the reader gives the same answers', { skip }, () => {
   assert.ok(fixture.reads.length > 10);
   for (const row of fixture.reads) {
     const [ok, extra] = MoveExtra.read(row.raw);
@@ -39,7 +42,7 @@ test('the reader gives the same answers', () => {
   }
 });
 
-test('the sanitiser keeps and refuses the same rows', () => {
+test('the sanitiser keeps and refuses the same rows', { skip }, () => {
   for (const row of fixture.wire) {
     const out = cleanBattleMon(row.mon, row.gen);
     assert.equal(out != null, row.ok, `gen ${row.gen}`);
@@ -48,7 +51,7 @@ test('the sanitiser keeps and refuses the same rows', () => {
 });
 
 for (const gen of [1, 2, 3]) {
-  test(`Gen ${gen} fights come out the same`, () => {
+  test(`Gen ${gen} fights come out the same`, { skip }, () => {
     const fights = fixture.fights.filter((f) => f.gen === gen);
     assert.ok(fights.length > 50);
     for (const f of fights) {

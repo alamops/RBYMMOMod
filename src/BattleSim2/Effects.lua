@@ -1485,12 +1485,15 @@ function M.extraStages(ctx)
     local delta = ctx.set[stat]
     if delta and mon.stages[stat] ~= nil then
       if delta > 0 then
+        local before = M.clampStage(mon.stages[stat])
         local raised, after = raiseStat(mon, badges, stat, delta)
         if raised then
           local text = M.statUpLine(mon, stat, delta)
           out.messages[#out.messages + 1] = text
           statEvent(out, fighter, after, text)
           out.any = true
+        elseif after ~= before then -- 999 keeps one stage of two (raisePrimary)
+          statEvent(out, fighter, after, M.wontRiseLine(mon, stat))
         end
       elseif M.clampStage(mon.stages[stat]) > -M.STAGE_MAX
           and not statAtFloor(mon, stat, badges) then
@@ -2499,15 +2502,16 @@ local SIDE_FLINCH = {
 local SIDE_TEXT = {
   poison = "\nwas poisoned!", burn = "\nwas burned!",
   freeze = "\nwas frozen solid!", paralysis = "'s\nparalyzed! Maybe\nit can't attack!",
+  toxic = "'s\nbadly poisoned!",
 }
-local SIDE_TOKEN = { poison = "PSN", burn = "BRN", freeze = "FRZ", paralysis = "PAR" }
+local SIDE_TOKEN = { toxic = "TOX", poison = "PSN", burn = "BRN", freeze = "FRZ", paralysis = "PAR" }
 -- The clip each command plays on the target ahead of its line (K20):
 -- PoisonTarget's ANIM_PSN, BurnTarget's ANIM_BRN, FreezeTarget's ANIM_FRZ,
 -- ParalyzeTarget's ANIM_PAR, each a PlayOpponentBattleAnim (pokegold
 -- engine/battle/effect_commands.asm :3662, :3924, :3989, :4037).  The
 -- primary status commands play the move's own animation instead.
 local SIDE_ANIM = {
-  poison = "PSN_ANIM", burn = "BRN_ANIM", freeze = "FRZ_ANIM", paralysis = "PAR_ANIM",
+  toxic = "PSN_ANIM", poison = "PSN_ANIM", burn = "BRN_ANIM", freeze = "FRZ_ANIM", paralysis = "PAR_ANIM",
 }
 
 -- The status lands the way the cart writes it (`setStatus`: a burn's or a
@@ -2555,7 +2559,11 @@ local function poisonTarget(out, s, hit)
   if Items.prevents(s.target, "poison") then return end
   if not hit or s.safeguard then return end
   out.proc = true
-  inflict(out, s.fighter, s.target, "poison", s.wire)
+  if s.toxic then -- a mod move's TOX; no cart side effect badly poisons
+    s.target.toxicCounter = 1
+    s.target.toxicLatent = nil
+  end
+  inflict(out, s.fighter, s.target, s.toxic and "toxic" or "poison", s.wire)
 end
 
 -- BattleCommand_BurnTarget (:3930-3968): a substitute returns; a target
@@ -2708,7 +2716,7 @@ function M.applySide(ctx)
     target = targetMon, fighter = targetFighter, wire = ctx.statusToWire or {},
     behindSub = behindSub, moveType = int(ctx.moveType, nil),
     normalType = ctx.normalType, poisonType = ctx.poisonType,
-    safeguard = ctx.targetSafeguard == true, sunny = ctx.sunny == true,
+    toxic = ctx.toxic == true, safeguard = ctx.targetSafeguard == true, sunny = ctx.sunny == true,
   }
 
   if effectId == M.TRI_ATTACK then

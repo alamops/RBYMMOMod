@@ -151,7 +151,9 @@ function merge(generation, rules, seats, width, neutral = false) {
         }
       }
     }
-    if (!rows && !sortDiffers) continue;
+    // In a ranked fight everybody shares one split: the host's, or the first
+    // player's who brings a type the host does not know.
+    if (!rows && (!sortDiffers || neutral)) continue;
     const out = { chart: rows || chart, chartOrder: order, specialTypes: special };
     // Red's walk: the rows this copy does not state drop out, the ones it adds
     // go last, and everything else keeps its place.

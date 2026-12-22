@@ -1231,12 +1231,15 @@ function extraStages(ctx) {
     const delta = ctx.set[stat];
     if (delta && mon.stages[stat] !== undefined) {
       if (delta > 0) {
+        const before = clampStage(mon.stages[stat]);
         const { raised, stage: after } = raiseStat(mon, badges, stat, delta);
         if (raised) {
           const text = statUpLine(mon, stat, delta);
           out.messages.push(text);
           statEvent(out, fighter, after, text);
           out.any = true;
+        } else if (after !== before) { // 999 keeps one stage of two (raisePrimary)
+          statEvent(out, fighter, after, wontRiseLine(mon, stat));
         }
       } else if (clampStage(mon.stages[stat]) > -STAGE_MAX && !statAtFloor(mon, stat, badges)) {
         applyStatChange(out, fighter, mon, stat, delta);
@@ -2011,11 +2014,14 @@ const SIDE_FLINCH = {
 const SIDE_TEXT = {
   poison: '\nwas poisoned!', burn: '\nwas burned!',
   freeze: '\nwas frozen solid!', paralysis: "'s\nparalyzed! Maybe\nit can't attack!",
+  toxic: "'s\nbadly poisoned!",
 };
-const SIDE_TOKEN = { poison: 'PSN', burn: 'BRN', freeze: 'FRZ', paralysis: 'PAR' };
+const SIDE_TOKEN = {
+  toxic: 'TOX', poison: 'PSN', burn: 'BRN', freeze: 'FRZ', paralysis: 'PAR',
+};
 // Each command's PlayOpponentBattleAnim ahead of its line (K20).
 const SIDE_ANIM = {
-  poison: 'PSN_ANIM', burn: 'BRN_ANIM', freeze: 'FRZ_ANIM', paralysis: 'PAR_ANIM',
+  toxic: 'PSN_ANIM', poison: 'PSN_ANIM', burn: 'BRN_ANIM', freeze: 'FRZ_ANIM', paralysis: 'PAR_ANIM',
 };
 
 // The status lands the way the cart writes it (`setStatus`), on the target's
@@ -2059,7 +2065,11 @@ function poisonTarget(out, s, hit) {
   if (Items.prevents(s.target, 'poison')) return;
   if (!hit || s.safeguard) return;
   out.proc = true;
-  inflict(out, s.fighter, s.target, 'poison', s.wire);
+  if (s.toxic) { // a mod move's TOX; no cart side effect badly poisons
+    s.target.toxicCounter = 1;
+    s.target.toxicLatent = null;
+  }
+  inflict(out, s.fighter, s.target, s.toxic ? 'toxic' : 'poison', s.wire);
 }
 
 // BattleCommand_BurnTarget (:3930-3968): a substitute returns; a target with
@@ -2179,6 +2189,7 @@ function applySide(ctx) {
     moveType: int(c.moveType, null),
     normalType: c.normalType,
     poisonType: c.poisonType,
+    toxic: c.toxic === true,
     safeguard: c.targetSafeguard === true,
     sunny: c.sunny === true,
   };

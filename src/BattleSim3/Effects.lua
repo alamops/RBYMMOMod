@@ -1947,6 +1947,8 @@ local EXTRA_STATUS = {
   PAR = "PARALYSIS", CNF = "CONFUSION",
 }
 
+local DRAINS = { [E.ABSORB] = true, [E.DREAM_EATER] = true, [E.RECOIL] = true, [198] = true }
+
 -- An added effect's chance: no byte at 100, Serene Grace doubles it.
 local function extraLands(C, chance)
   chance = int(chance, 100)
@@ -1992,19 +1994,23 @@ function M.extraHit(C)
       extraStages(C, user, x.self, { user = true, certain = true })
     end
   end
-  local open = target.mon.hp > 0 and target ~= user and not C.hitSubstitute
-    and int(target.substituteHP, 0) <= 0 and target.ability ~= "SHIELD_DUST"
+  local bare = target.mon.hp > 0 and target ~= user and not C.hitSubstitute
+    and int(target.substituteHP, 0) <= 0
+  local open = bare and target.ability ~= "SHIELD_DUST"
   if open and x.foe and extraLands(C, x.chance) then extraStages(C, target, x.foe, {}) end
   if open and x.status and extraLands(C, x.statusChance) then
     M.set(C, EXTRA_STATUS[x.status], false, false, false)
   end
   if open and x.flinch and extraLands(C, x.flinch) then M.set(C, "FLINCH", false, false, false) end
-  -- the blow that wakes its target (`double = "sleep"`) leaves it awake
-  if open and x.double == "sleep" and Status.normalise(target.mon.status) == "SLP" then
+  -- the blow that wakes its target (`double = "sleep"`) leaves it awake; no
+  -- added effect, so SHIELD DUST does not stop it
+  if bare and x.double == "sleep" and Status.normalise(target.mon.status) == "SLP" then
     B:cure(target, nm(B, target) .. " woke up!")
   end
+  -- A row whose cart effect already drains or recoils pays that once.
   local dealt = int(C.extraDealt, 0)
-  if x.drain and dealt > 0 and user.mon.hp > 0 then
+  if x.drain and x.drain > 0 then dealt = int(C.extraReal, 0) end
+  if x.drain and not DRAINS[C.effect] and dealt > 0 and user.mon.hp > 0 then
     local amount = max(1, floor(dealt * abs(x.drain) / 100))
     if x.drain < 0 then
       if user.ability ~= "ROCK_HEAD" then
@@ -2012,16 +2018,14 @@ function M.extraHit(C)
         B:say(nm(B, user) .. " is hit with recoil!")
         C.checkUserFaint = true
       end
-    elseif C.targetDamaged then
-      if target.ability == "LIQUID_OOZE" then
-        B:emitAbility(target)
-        B:loseHp(user, amount)
-        B:say(nm(B, user) .. " sucked up the liquid ooze!")
-        C.checkUserFaint = true
-      else
-        B:heal(user, amount)
-        B:say(nm(B, target) .. " had its energy drained!")
-      end
+    elseif target.ability == "LIQUID_OOZE" then
+      B:emitAbility(target)
+      B:loseHp(user, amount)
+      B:say(nm(B, user) .. " sucked up the liquid ooze!")
+      C.checkUserFaint = true
+    else
+      B:heal(user, amount)
+      B:say(nm(B, target) .. " had its energy drained!")
     end
   end
   M.extraCost(C)
@@ -2029,6 +2033,7 @@ end
 
 -- A power-0 move: the accuracy check when anything is aimed at the target
 -- (Protect and a vanished target stop it there), then stages, status, healing.
+-- One that changed nothing has failed.
 local function extraStatus(C, x)
   local B, user, target = C.B, C.user, C.target
   local who = x.healFoe and target or user
@@ -2047,7 +2052,7 @@ local function extraStatus(C, x)
     end
     if not C:accuracyCheck("normal", true) then return end
   end
-  local played = false
+  local played, worked = false, false
   local function animate()
     if not played then C:attackAnimation() end
     played = true
@@ -2055,18 +2060,22 @@ local function extraStatus(C, x)
   if x.self and not C.extraSelf then
     C.extraSelf = true
     animate()
-    extraStages(C, user, x.self, { user = true, certain = true, allowPtr = true })
+    if extraStages(C, user, x.self, { user = true, certain = true, allowPtr = true }) then worked = true end
   end
   if x.foe then
     animate()
-    extraStages(C, target, x.foe, { allowPtr = true, by = user })
+    if extraStages(C, target, x.foe, { allowPtr = true, by = user }) then worked = true end
   end
   if x.status then
     if int(B:sideState(target.side).safeguardTurns, 0) > 0 then
       B:say(nm(B, target) .. " is protected by SAFEGUARD!")
+    elseif not extraLands(C, x.statusChance) then
+      if not (x.self or x.foe or x.heal) then C:fail() end
     else
       animate()
-      if not M.set(C, EXTRA_STATUS[x.status], true, false, false) and not (x.self or x.foe) then
+      if M.set(C, EXTRA_STATUS[x.status], true, false, false) then
+        worked = true
+      elseif not (x.self or x.foe) then
         C:fail()
       end
     end
@@ -2079,8 +2088,10 @@ local function extraStatus(C, x)
       animate()
       B:heal(who, max(1, floor(who.mon.maxHp * pct / 100)))
       B:say(nm(B, who) .. " regained health!")
+      worked = true
     end
   end
+  C.failed = not worked or nil
 end
 
 -- The power a hit is calculated with, or nil for the row's own.

@@ -252,6 +252,9 @@ for case = 1, 200 do
       end
     end
     eq(ranked, 0, "ranked: nobody's mod type has a matchup, case " .. case)
+    for _, own in pairs(got.own) do
+      eq(list(own.specialTypes), list(got.rules.specialTypes), "ranked: one Special split for everybody, case " .. case)
+    end
   end
   local index = {}
   for i, id in ipairs(got.rules.typeIds) do index[id] = i end
@@ -289,6 +292,21 @@ do
   eq(short.host, nil, "nothing added: the host's pool is as it was")
   eq(TypeShare.moves({ { type = 3 } }, read(CART.ids, GLOW.ids).host, 20)[1].type, 20,
      "the host's Metronome pool, once a guest's type is there")
+end
+
+-- ------- two copies that sort a mod's type differently
+do
+  local function seat(id, special)
+    return { id = id, typeChart = { ids = { "NORMAL", "GLOW" }, rows = {}, special = special } }
+  end
+  local function merge(neutral)
+    return TypeShare.merge(1, { typeIds = { "NORMAL" }, chart = { { 100 } }, specialTypes = {} },
+      { seat("p1", { 1 }), seat("p2", {}) }, 20, neutral)
+  end
+  local ranked = merge(true)
+  eq(list(ranked.rules.specialTypes), "1", "ranked: the first player's split")
+  eq(next(ranked.own), nil, "...is everybody's")
+  eq(merge(false).own.p2 ~= nil, true, "elsewhere each keeps its own")
 end
 
 -- ------- two of a guest's types that did not fit are not one type

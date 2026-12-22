@@ -1429,6 +1429,13 @@ local function onMiss(C)
   if eff == E.SEMI_INVULNERABLE then user.semi = nil end
 end
 
+-- A mod move's HP cost (Effects.extraCost) when the attack did nothing: a miss,
+-- a type or WONDER GUARD that is immune, an ability that absorbed it.
+local function payExtra(C)
+  Effects.extraCost(C)
+  if C.checkUserFaint then C:tryFaintUser() end
+end
+
 local function flagsImmune(C, info)
   local B, target = C.B, C.target
   local mt = int(info and info.moveType, C.moveType)
@@ -1732,8 +1739,7 @@ function M.hit(C)
   -- ppreduce, then straight to critcalc / damagecalc.
   if not C.opts.pursuit and not C:accuracyCheck("normal", true) then
     onMiss(C)
-    Effects.extraCost(C)
-    if C.checkUserFaint then C:tryFaintUser() end
+    payExtra(C)
     return
   end
 
@@ -1832,8 +1838,10 @@ function M.hit(C)
     lastInfo, lastStatus = info, status
     if status ~= "ok" and status ~= "endured" and status ~= "hung" then break end
     landed = landed + 1
-    -- what a content mod's drain or recoil is a share of: every strike
+    -- what a content mod's recoil is a share of: every strike.  Its drain is a
+    -- share of the ones no substitute took.
     C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0)
+    if not C.subStrike then C.extraReal = int(C.extraReal, 0) + int(C.hpDealt, 0) end
     if status == "endured" then
       -- battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       -- FOE_ENDURED jump; a single hit prints it straight away.
@@ -1864,6 +1872,7 @@ function M.hit(C)
   if landed == 0 then
     C.noEffect = true
     if eff == E.ROLLOUT then B:cancelMultiTurn(user) end
+    if lastStatus == "immune" then payExtra(C) end
     return
   end
 
@@ -2378,7 +2387,7 @@ local function resetTargetValues(C)
   C.missed = false
   C.absorbed = nil
   C.endFrom, C.subStrike = nil, nil
-  C.extraDealt = nil
+  C.extraDealt, C.extraReal = nil, nil
 end
 
 local function eachTarget(C, body)
@@ -2485,6 +2494,7 @@ local function body(C)
     user = C.user
     C.moveType = dynamicMoveType(C)
     if absorbCheck(C) then
+      if int(C.move.power, 0) > 0 then payExtra(C) end
       moveEnd(C)
       return
     end

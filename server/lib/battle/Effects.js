@@ -1166,7 +1166,8 @@ function applyPrimary(ctx) {
       out.nothing = true;
       return out;
     }
-    const toxic = moveKey(c.moveId) === 'TOXIC';
+    // A mod move's TOX (`c.toxic`) is the same condition.
+    const toxic = c.toxic === true || moveKey(c.moveId) === 'TOXIC';
     out.animates = true;
     targetMon.status = toxic ? 'toxic' : 'poison';
     targetMon.toxicLinger = null;
@@ -1606,6 +1607,7 @@ const INFLICTED = {
   burn: { token: 'BRN', says: '\nwas burned!' },
   freeze: { token: 'FRZ', says: '\nwas frozen solid!' },
   paralysis: { token: 'PAR', says: "'s\nparalyzed! It may\nnot attack!" },
+  toxic: { token: 'TOX', says: "'s\nbadly poisoned!" },
 };
 
 // Whether chart index `typeIndex` is one of the monster's (wEnemyMonType1 /
@@ -1679,9 +1681,16 @@ function extraStages(ctx) {
   const out = { any: false, messages: [], events: [] };
   for (const stat of MoveExtra.STATS) {
     if (ctx.set[stat] && ctx.mon.stages[stat] !== undefined) {
+      const before = ctx.mon.stages[stat];
       if (applyStatChange(out, ctx.fighter, ctx.mon, stat, ctx.set[stat],
         ctx.mover, ctx.nonMover, true)) {
         out.any = true;
+      } else if (ctx.mon.stages[stat] !== before) {
+        // a stat at 999 or 1 keeps all but one of the stages ("stuck")
+        const fields = fighterFields(ctx.fighter);
+        fields.stage = ctx.mon.stages[stat];
+        if (fields.stage >= 0) fields.amount = fields.stage;
+        out.events.push({ kind: 'stat', fields });
       }
     }
   }
@@ -1710,7 +1719,11 @@ function applySide(ctx) {
     }
     if (!drawBelow(rng, threshold)) return out;
     out.proc = true;
-    inflict(out, targetFighter, targetMon, 'poison', wire);
+    if (c.toxic) { // a mod move's TOX; no cart side effect badly poisons
+      targetMon.toxicLinger = null;
+      targetMon.toxicCounter = 1;
+    }
+    inflict(out, targetFighter, targetMon, c.toxic ? 'toxic' : 'poison', wire);
     out.shake = c.playerMover ? 'ENEMY_HUD_SHAKE_ANIM' : 'SHAKE_SCREEN_ANIM';
     return out;
   }

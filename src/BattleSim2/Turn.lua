@@ -5265,7 +5265,7 @@ end
 -- itself (TRI ATTACK's `tristatuschance`, DEFENSE_DOWN_HIT's second
 -- `effectchance`).  The user's seat badges go too: RaiseStat's 999 test reads
 -- the battle stat they boost.
-function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move)
+function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move, toxic)
   local before = { status = targetMon.status, confusion = targetMon.confusion }
   local result = Effects.applySide({
     effectId = effectId,
@@ -5278,6 +5278,7 @@ function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit
     statusToWire = M.STATUS_TO_WIRE,
     moveType = move and move.type,
     poisonType = self.poisonType,
+    toxic = toxic == true,
     normalType = self.normalType,
     computerMover = isComputerSeat(self.mode, fighter),
     chance = move and move.chance,
@@ -5301,6 +5302,7 @@ function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit
     targetMon.mustRecharge = false
     targetMon.justFrozen = true
   end
+  return result.proc == true
 end
 
 -- SafeCheckSafeguard / BattleCommand_CheckSafeguard: whether the side a seat
@@ -6371,17 +6373,18 @@ function Battle:_extraDropStop(fighter, defender, set)
   return nil
 end
 
+-- Whether it landed: a held berry may have cured it again by the return.
 function Battle:_extraAilment(fighter, mon, target, defender, status, chance, move)
   if status == "SLP" then
     if extraSub(defender) or Effects.hasMajorStatus(defender) or self:_safeguarded(target)
        or not self:_extraLands(chance) then
-      return
+      return false
     end
-    self:_applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move)
-    return
+    local result = self:_applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move)
+    return result.failed ~= true
   end
-  self:_applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
-    self:_extraLands(chance), move)
+  return self:_applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+    self:_extraLands(chance), move, status == "TOX")
 end
 
 -- The drain or recoil, after the damage and before `checkfaint` as SapHealth
@@ -6418,12 +6421,13 @@ function Battle:_extraHit(fighter, mon, target, defender, move, x)
   end
 end
 
--- A power-0 move.  One that only inflicts a status the cart has a routine for
--- is that routine, whole.  Anything else aimed at the target takes one
+-- A power-0 move.  One that only inflicts a status the cart has a routine for,
+-- and always does, is that routine, whole.  Anything else aimed at the target takes one
 -- `checkhit` (PROTECT and a vanished target included), then Safeguard, Mist
 -- and a substitute, then stages, status and healing.
 function Battle:_extraStatus(fighter, mon, target, defender, move, x, targetSlot, called)
-  if x.status and EXTRA_PRIMARY[x.status] and not (x.self or x.foe or x.heal) then
+  if x.status and EXTRA_PRIMARY[x.status] and int(x.statusChance, 100) >= 100
+     and not (x.self or x.foe or x.heal) then
     return self:_statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
       targetSlot, called)
   end
@@ -6449,10 +6453,8 @@ function Battle:_extraStatus(fighter, mon, target, defender, move, x, targetSlot
   local worked = false
   if x.self and self:_extraStages(fighter, mon, x.self) then worked = true end
   if x.foe and self:_extraStages(target, defender, x.foe) then worked = true end
-  if x.status then
-    local status, confusion = defender.status, int(defender.confusion, 0)
-    self:_extraAilment(fighter, mon, target, defender, x.status, 100, move)
-    if defender.status ~= status or int(defender.confusion, 0) ~= confusion then worked = true end
+  if x.status and self:_extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move) then
+    worked = true
   end
   if x.heal then
     local seat, who = fighter, mon
