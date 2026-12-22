@@ -5482,6 +5482,14 @@ for _, generation in ipairs({ 1, 2 }) do
   eq(CoopBattle.unpackParty(gameOver({}), packed), nil,
      tag .. "with nothing to stand in for it the team is refused, not guessed")
 
+  -- A regional form keeps its base's Dex number, inside the cart's range.
+  local forms = gameOver({ BASEMON = record("BASEMON", 19), BASEMON_ODD = record("ODD BASE", 19, { baseExp = 99 }) })
+  local odd = mon(50, 40)
+  odd.species, odd.stats.hp = "BASEMON_ODD", 66
+  local oddSeen = CoopBattle.unpackParty(ours, CoopBattle.packParty({ odd }, forms))
+  eq(oddSeen and oddSeen[1].nickname, "ODD BASE", tag .. "a form with a cart Dex number says its name")
+  eq(oddSeen and oddSeen[1].foreign.yield, 99, tag .. "...and what it is worth")
+
   -- What the partner without the mod can do about it.
   local fight = setmetatable({ game = ours, wildCatchMon = nil,
     sim = { slots = { { side = "a", owner = "ann", party = {} }, { side = "b", party = seen } } } },

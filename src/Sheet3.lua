@@ -617,19 +617,17 @@ M.moveAt = moveAt
 
 -- What a rebuilt monster holds.  An item past the cart's own list is a mod's,
 -- and an item id is only that mod's business: it is kept when this copy has a
--- row for it under the name the sheet gives it, and is nothing otherwise --
--- never a number this save cannot read.
+-- row for it under the name the sheet gives it, and is nothing otherwise (no
+-- name included) -- never a number this save cannot read.
 local function rebuiltItem(sheet)
   local id = clamp(int(sheet.heldItem, 0), 0, Config.GEN3_ITEM_MAX)
   if id <= Config.GEN3_ITEM_LAST then return id end
   if not Gen3.itemInfo(id) then return 0 end
-  local said = sheet.itemName
-  if type(said) == "string" and said ~= ""
-      and M.wireName(Gen3.itemName(id) or "", "move") ~= said then
-    return 0
-  end
+  local here = M.wireName(Gen3.itemName(id) or "", "move")
+  if not here or here ~= sheet.itemName then return 0 end
   return id
 end
+M.rebuiltItem = rebuiltItem
 
 -- And its ability: a mod's (past the cart's list) is kept when it is one of
 -- this copy's own two for the species; otherwise the species' slot for the
@@ -933,8 +931,21 @@ end
 --   * otherwise nil: no row, or a National number this copy does not know.
 -- A sheet without a National number is read by slot only for the carts' own
 -- species (1..411, the same Pokemon on every copy); a species mod's slot past
--- that with no National number has no identity to check, and is refused.
+-- that needs its species name to match (`speciesName`), else it has no
+-- identity to check, and is refused.
+--
+-- A regional form keeps its base's National number, so past 411 the number
+-- alone is not the Pokemon: a form is never the cart species it is a form of,
+-- and where the species name is known (a co-op seat, PeerMon) it must agree.
 local CART_SPECIES_LAST = 411
+
+-- Two mods may punctuate one name differently; letters and digits decide.
+local function sameSpeciesName(species, said)
+  if type(said) ~= "string" or said == "" then return nil end
+  local here = Wire.name(M.wireName(Gen3.speciesName(species) or "") or "") or ""
+  local function plain(text) return (text:upper():gsub("[^%w]", "")) end
+  return plain(here) == plain(said)
+end
 
 function M.localSpecies(sheet)
   if type(sheet) ~= "table" then return nil end
@@ -942,13 +953,18 @@ function M.localSpecies(sheet)
   if not species or species < 1 then return nil end
   local nat = int(sheet.speciesNational, nil)
   if nat and nat < 1 then nat = nil end
-  if not nat and species > CART_SPECIES_LAST then return nil end
-  if Gen3.speciesInfo(species) and (not nat or Gen3.national(species) == nat) then
+  local modded = species > CART_SPECIES_LAST
+  local said = modded and sheet.speciesName or nil
+  if modded and not nat and not said then return nil end
+  if Gen3.speciesInfo(species) and (not nat or Gen3.national(species) == nat)
+      and sameSpeciesName(species, said) ~= false then
     return species
   end
   if not nat then return nil end
   local here = Gen3.speciesFromNational(nat)
-  if here and here >= 1 and Gen3.speciesInfo(here) and Gen3.national(here) == nat then
+  if here and here >= 1 and Gen3.speciesInfo(here) and Gen3.national(here) == nat
+      and not (modded and here <= CART_SPECIES_LAST)
+      and sameSpeciesName(here, said) ~= false then
     return here
   end
   return nil

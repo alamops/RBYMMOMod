@@ -810,6 +810,14 @@ end
 local cut = Mediated.snapshotRuleset(gameWith({}, wide))
 eq(#cut.chart, Config.BATTLE_TYPE_MAX, "a pack with too many types is trimmed")
 check(Wire.battleRuleset(cut) ~= nil, "so that the ruleset still sanitises")
+do
+  local cutType = ("TYPE_%02d"):format(Config.BATTLE_TYPE_MAX + 6)
+  local wideData = setmetatable({ type_chart = wide.type_chart,
+    moves = { EMBER = { type = cutType, power = 40, pp = 25, accuracy = 100 } } }, { __index = DATA })
+  local row = Mediated.snapshotParty(gameWith(
+    { mon("CHARMANDER", { moves = { { id = "EMBER", pp = 1 } } }) }, wideData))[1].moves[1]
+  eq(row.type, Config.BATTLE_TYPE_MAX, "a move of a cut type names no row of the chart, not NORMAL")
+end
 local goldCut = Mediated.snapshotRuleset(goldWith(wide))
 eq(#(goldCut.typeIds or {}), Config.BATTLE_TYPE_MAX,
    "typeIds: Gold's axis is trimmed with the chart, so it still fits the wire")

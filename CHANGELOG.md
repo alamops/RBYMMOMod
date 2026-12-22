@@ -39,6 +39,8 @@ here must match `manifest.version`.
 - The referee plays a mod move as a plain hit, and a mod ability not at all.
 - On Red and Gold the host's type chart decides, so a type only the partner's
   mod adds fights as neutral.
+- When two players run different species mods, a partner's Pokemon that evolves
+  mid-fight can be drawn as the stand-in until the fight ends.
 
 ## [1.5.10] - 2026-12-21
 

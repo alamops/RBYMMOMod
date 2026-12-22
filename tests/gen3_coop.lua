@@ -1924,8 +1924,14 @@ do
   local natTables = P3._national
   P3._national = { toNational = {}, toSpecies = {} }
   local function dexed(slot, nat, on)
+    if not nat then return end
     P3._national.toNational[slot] = on and nat or nil
-    P3._national.toSpecies[nat] = on and slot or nil
+    -- A regional form shares its base's number, and the number finds the base.
+    if nat > 251 or slot == nat then P3._national.toSpecies[nat] = on and slot or nil end
+  end
+  local function natOf(modded)
+    if modded.nat == nil then return NAT end
+    return modded.nat
   end
   for _, sp in ipairs({ 4, 16, 132, 151 }) do dexed(sp, sp, true) end
   local pokemonKeys = {}
@@ -1948,17 +1954,17 @@ do
   local function with(modded, fn)
     if modded then
       local slot = modded.slot
-      dexed(slot, NAT, true)
-      species(slot, "NEWMON", 120)
+      dexed(slot, natOf(modded), true)
+      species(slot, modded.name or "NEWMON", 120)
       P3._abilityNames[120] = "NEW KNACK"
       ROM[600] = { effect = 0, power = 60, type = 17, accuracy = 100, pp = 10,
                    secondaryChance = 0, target = 0, priority = 0, flags = 3 }
       P3._moveNames[600] = "NEWMOVE"
-      ITEMS[900] = { name = "NEW BAND", pocket = "ITEMS", price = 1 }
+      ITEMS[900] = { name = modded.item or "NEW BAND", pocket = "ITEMS", price = 1 }
     end
     local out = { fn() }
     if modded then
-      dexed(modded.slot, NAT, false)
+      dexed(modded.slot, natOf(modded), false)
       species(modded.slot, nil, nil)
       P3._abilityNames[120], ROM[600], P3._moveNames[600], ITEMS[900] = nil, nil, nil, nil
     end
@@ -2013,10 +2019,35 @@ do
   local hostile = copyTable(packed[1])
   hostile.mmo = { nat = "x", name = 7, maxHp = -3, item = 1e9, ability = {}, yield = 1e9 }
   local read = CoopBattle.unpackParty(GAME, { hostile })
-  eq(read and read[1].foreign and read[1].foreign.yield, nil, "mods: a hostile yield is not a yield")
+  eq(read and read[1].foreign and read[1].foreign.yield, Config.PEER_YIELD_MAX, "mods: a hostile yield is held to the cap")
   check(read and read[1].maxHp >= 1 and read[1].nickname ~= "", "mods: ...and the seat still stands")
   hostile.species = -1
   eq(CoopBattle.unpackParty(GAME, { hostile }), nil, "mods: a species that is no number is still refused")
+
+  -- A species its mod gave no National number, and a regional form that keeps
+  -- its base's: neither is told by the number, both by the name.
+  do
+    local NODEX, FORM = { slot = 950, nat = false }, { slot = 950, nat = 16, name = "ODD MON" }
+    local bare = with(NODEX, function() return CoopBattle.packParty({ newmon(20) }, GAME) end)
+    eq(bare[1].mmo.nat, nil, "mods: a species with no National number says none")
+    local own = with(NODEX, function() return CoopBattle.unpackParty(GAME, bare) end)
+    eq(own and own[1].species, 950, "mods: ...and is itself on a copy with the mod")
+    eq(own and own[1].foreign, nil, "mods: ...no stand-in there")
+    eq(CoopBattle.unpackParty(GAME, bare)[1].species, 132, "mods: ...a stand-in on one without")
+    eq(with({ slot = 950, nat = false, name = "ELSE" }, function()
+      return CoopBattle.unpackParty(GAME, bare)
+    end)[1].species, 132, "mods: ...and on one whose slot is another species")
+
+    local form = with(FORM, function() return CoopBattle.packParty({ newmon(20) }, GAME) end)
+    eq(with(FORM, function() return CoopBattle.unpackParty(GAME, form) end)[1].species, 950,
+       "mods: a regional form is itself on a copy with the mod")
+    local plain = CoopBattle.unpackParty(GAME, form)
+    eq(plain and plain[1].species, 132, "mods: ...and not its cart base on one without")
+    eq(plain and plain[1].foreign and plain[1].foreign.yield, 140, "mods: ...priced as the form")
+    local fight = setmetatable({ gen3 = true, sim = { slots = {
+      { side = "a", owner = "me", party = {} }, { side = "b", party = plain } } } }, { __index = CoopBattle })
+    eq(fight:canKeepWild(), false, "mods: ...and no ball brings the base home for it")
+  end
 
   -- Whole fights through the real hub.  `hostMod` / `guestMod` is each copy.
   local function modFight(id, mode, hostMod, guestMod, ann, bob, foes, opts)
@@ -2186,6 +2217,53 @@ do
       species(951, nil, nil)
     end)
     eq(h.guest.sim:slot(1).party[1].species, 951, "mods: a copy with the mod draws the evolution itself")
+  end
+
+  -- Both of two mods' species wear one number: a TRANSFORM copies the far side.
+  do
+    local screen = setmetatable({ sim = { slots = {
+      { side = "a", party = { { species = 951, speciesNum = 950 } } },
+      { side = "b", party = { { species = 950 } } } } } }, { __index = CoopBattle })
+    eq(screen:localSpecies3(950, "a"), 950, "mods: a TRANSFORM reads the shared number across the field")
+    eq(screen:localSpecies3(950, "b"), 951, "mods: ...from either side")
+  end
+
+  -- What a real catch says it holds: the referee's own caught sheet.
+  do
+    local turn = need("BattleSim3/Turn")
+    local function caughtBy(copy, holding)
+      newGame()
+      SESSION.party = { monOf(4, 10) }
+      local sheet = with(MOD, function()
+        return Sheet3.mon(SESSION, monOf(16, 5, { heldItem = holding, item = holding }), 0, { wild = true })
+      end)
+      local sim = turn.create({ id = "ct", mode = "coop_wild", seed = 3, sides = {
+        a = { { playerId = "a", mons = { sheet } }, { playerId = "c", mons = { sheet } } },
+        b = { { playerId = "b", mons = { sheet } } } } })
+      local caught = Wire.battleMon(sim:_caughtSheet({ mon = sim.byId.b.mons[1] }, 4))
+      check(caught ~= nil, "mods: the caught sheet reads")
+      return caught, with(copy, function()
+        local screen = setmetatable({ game = GAME, gen3 = true, say = function() end,
+          sim = { slots = {}, slot = function() end } }, { __index = CoopBattle })
+        screen:grantCatch3({ caught = caught })
+        return SESSION.party[2] and SESSION.party[2].heldItem
+      end)
+    end
+    local caught, held = caughtBy(MOD, 900)
+    eq(caught and caught.itemName, "NEW BAND", "mods: a caught sheet names its item")
+    eq(held, 900, "mods: a joiner with the mod keeps the item")
+    eq(select(2, caughtBy({ slot = 950, item = "OTHER BAND" }, 900)), 0,
+       "mods: ...and one whose mod numbers another item so keeps none")
+    eq(select(2, caughtBy(NONE, 139)), 139, "mods: a cart item comes home as ever")
+
+    -- The encounter's own holder, after a partner's TRICK.
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    local wild = monOf(16, 5)
+    local screen = setmetatable({ game = GAME, gen3 = true, wildCatchMon = wild,
+      say = function() end, sim = { slots = {}, slot = function() end } }, { __index = CoopBattle })
+    screen:grantCatch3({ caught = caught })
+    eq(wild.heldItem, 0, "mods: a TRICKed item this copy lacks never reaches the host's save")
   end
 
   -- What a catch may write into the save.

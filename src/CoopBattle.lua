@@ -14840,7 +14840,7 @@ function M:applyState3(row)
     slot.substitute = row.value == true or nil
   elseif row.what == "form" then
     if row.speciesId ~= nil then
-      slot.transformId = self:localSpecies3(row.speciesId)
+      slot.transformId = self:localSpecies3(row.speciesId, slot.side)
     else
       slot.form = tonumber(row.form)
     end
@@ -14854,12 +14854,19 @@ end
 -- The species this copy draws for a number the referee names.  Species mods
 -- number their own slots, so a number past the carts' is its owner's word:
 -- the seat it was uploaded for says which local species that is (PeerMon),
--- else this copy's own row, else the stand-in.
-function M:localSpecies3(num)
+-- else this copy's own row, else the stand-in.  `side`: whose seat asks -- a
+-- TRANSFORM copies the other side, so when two mods share a number its seats
+-- answer first.
+function M:localSpecies3(num, side)
   num = tonumber(num)
   if not num then return nil end
   if num <= Config.GEN3_SPECIES_LAST then return num end
-  local mon = PeerMon.bySpeciesNum(self.sim and self.sim.slots, num)
+  local slots = self.sim and self.sim.slots or {}
+  local across = {}
+  for _, slot in ipairs(slots) do
+    if side and slot.side ~= side then across[#across + 1] = slot end
+  end
+  local mon = PeerMon.bySpeciesNum(across, num) or PeerMon.bySpeciesNum(slots, num)
   if mon then return tonumber(mon.species) end
   if Gen3.speciesInfo(num) then return num end
   return PeerMon.standIn3() or num
@@ -14898,7 +14905,7 @@ function M:applyEvolveEvent3(row, slot)
     if not own then
       -- Another seat's: drawn as this copy can, known by its owner's number.
       local here = self:localSpecies3(sp)
-      mon.speciesNum, mon.speciesNational = sp, nil
+      mon.speciesNum, mon.speciesNational, mon.speciesName = sp, nil, nil
       sp = here
     end
     if old and old ~= sp and type(mon.nickname) == "string" and mon.nickname ~= "" then
@@ -15256,6 +15263,22 @@ end
 
 -- ------- the catch
 
+-- The caught sheet, under the species this copy resolved that seat to when
+-- the fight was built (PeerMon) -- the answer `canKeepWild3` let the ball go
+-- on, which read the species' own name; the referee's sheet carries none.
+function M:localCaught3(caught)
+  local num = tonumber(caught.speciesNum)
+  if not (num and num > Config.GEN3_SPECIES_LAST) then return caught end
+  local seat = PeerMon.bySpeciesNum(self:foeSlots3(), num)
+  if not seat or seat.foreign then return caught end
+  local species = tonumber(seat.species)
+  local copy = {}
+  for key, value in pairs(caught) do copy[key] = value end
+  copy.speciesNum, copy.speciesId = species, tostring(species)
+  copy.speciesNational, copy.speciesName = Gen3.national(species), Gen3.speciesName(species)
+  return copy
+end
+
 -- The catch, the way Catching.storeCaught writes it (MediatedBattle's
 -- grantCatch3, for the co-op catcher): the fight's own ending HP / status /
 -- held item on the mon, the ball, the dex and OT (Gen.recordCatch), and a
@@ -15267,11 +15290,15 @@ function M:grantCatch3(msg)
   if type(mon) == "table" and caught then
     Sheet3.applyToMon(mon, { hp = caught.hp, status = caught.status })
     if tonumber(caught.heldItem) then
-      mon.heldItem = floor(tonumber(caught.heldItem))
+      -- A partner's TRICK may have handed it their mod's item: kept only when
+      -- this copy has that very item (Sheet3.rebuiltItem).
+      mon.heldItem = Sheet3.rebuiltItem(caught)
       mon.item = mon.heldItem
     end
   end
-  if type(mon) ~= "table" and caught then mon = Sheet3.monFromSheet(caught) end
+  if type(mon) ~= "table" and caught then
+    mon = Sheet3.monFromSheet(self:localCaught3(caught))
+  end
   if type(mon) ~= "table" then
     self:say("Caught, but could not\nadd to the party.")
     return false

@@ -942,7 +942,11 @@ moveOf = function(data, slot, order, generation)
   end
 
   local typeId = 0
-  if order and def and order.index[def.type] then typeId = order.index[def.type] end
+  if order and def and def.type ~= nil then
+    -- A type cut from an over-wide axis is no row of the chart: the first index
+    -- past any chart, which the referee reads as neutral.  0 is NORMAL.
+    typeId = order.index[def.type] or Config.BATTLE_TYPE_MAX
+  end
 
   local effect = 0
   local chance = 0

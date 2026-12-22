@@ -2702,6 +2702,7 @@ Battle.prototype._caughtSheet = function _caughtSheet(b, ball) {
     types,
     ability: mon.ability,
     heldItem: mon.heldItem,
+    itemName: mon.itemName,
     holdEffect: mon.holdEffect,
     holdEffectParam: mon.holdParam,
     gender: mon.gender,

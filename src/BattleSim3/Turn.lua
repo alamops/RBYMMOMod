@@ -2723,7 +2723,7 @@ function Battle:_caughtSheet(b, ball)
     stats = { atk = mon.stats.atk, def = mon.stats.def, spe = mon.stats.spe,
               spa = mon.stats.spa, spd = mon.stats.spd },
     types = { mon.types[1], mon.types[2] }, ability = mon.ability, heldItem = mon.heldItem,
-    holdEffect = mon.holdEffect, holdEffectParam = mon.holdParam, gender = mon.gender,
+    itemName = mon.itemName, holdEffect = mon.holdEffect, holdEffectParam = mon.holdParam, gender = mon.gender,
     friendship = mon.friendship, nature = mon.nature, catchRate = mon.catchRate,
     ivs = mon.ivs, evs = mon.evs, personality = mon.personality, otId = mon.otId,
     moves = moves, ball = ball,

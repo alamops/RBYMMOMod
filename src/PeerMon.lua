@@ -44,14 +44,32 @@ local MonArt = need("MonArt")
 
 local M = {}
 
--- The last National Dex number of the Red and Gold carts: a species past it
--- (or with none) is a mod's.
-local CART_DEX = { [1] = 151, [2] = 251 }
-
 local function whole(value, low, high)
   local n = tonumber(value)
   if not n or n ~= n or n ~= math.floor(n) or n < low or n > high then return nil end
   return n
+end
+
+-- The last National Dex number of the Red and Gold carts: a species past it
+-- (or with none) is a mod's.
+local CART_DEX = { [1] = 151, [2] = 251 }
+
+-- Whether another species holds this one's Dex number: a mod's regional form
+-- keeps its base's.  Which of the two is the cart's is not on the record, so
+-- both are described; for the cart one the extra key is simply never read.
+local function sharesDex(dex, species, number)
+  for id, def in pairs(dex) do
+    if id ~= species and type(def) == "table" and tonumber(def.dex) == number then
+      return true
+    end
+  end
+  return false
+end
+
+-- The experience yield a peer states, held to the most this copy will pay.
+local function yieldOf(value)
+  local n = whole(value, 0, 2 ^ 31)
+  return n and math.min(n, Config.PEER_YIELD_MAX) or nil
 end
 
 -- ------- the sender's half
@@ -84,7 +102,7 @@ local function describe3(mon)
     ability = Sheet3.abilityOf(mon, species, info),
     item = item,
     itemName = item > 0 and Sheet3.wireName(Gen3.itemName(item) or "", "move") or nil,
-    yield = whole(info.expYield, 0, Config.PEER_YIELD_MAX),
+    yield = yieldOf(info.expYield),
   }
 end
 
@@ -93,7 +111,10 @@ local function describe12(game, mon, generation)
   local def = type(dex) == "table" and dex[mon.species] or nil
   if type(def) ~= "table" then return nil end
   local number = tonumber(def.dex)
-  if number and number >= 1 and number <= CART_DEX[generation] then return nil end
+  if number and number >= 1 and number <= CART_DEX[generation]
+      and not sharesDex(dex, mon.species, number) then
+    return nil
+  end
   local base = {}
   for key, value in pairs(type(def.baseStats) == "table" and def.baseStats or {}) do
     if type(key) == "string" then base[key] = whole(value, 1, 255) end
@@ -101,7 +122,7 @@ local function describe12(game, mon, generation)
   return {
     name = Wire.name(def.name or mon.species),
     maxHp = whole(type(mon.stats) == "table" and mon.stats.hp, 1, Wire.HP_MAX),
-    yield = whole(def.baseExp, 0, Config.PEER_YIELD_MAX),
+    yield = yieldOf(def.baseExp),
     base = base,
   }
 end
@@ -140,7 +161,7 @@ local function readExtra(packed)
     ability = whole(raw.ability, 0, Config.GEN3_ABILITY_MAX),
     item = whole(raw.item, 0, Config.GEN3_ITEM_MAX),
     itemName = Wire.moveName(raw.itemName),
-    yield = whole(raw.yield, 0, Config.PEER_YIELD_MAX),
+    yield = yieldOf(raw.yield),
     base = base,
   }
 end
@@ -156,8 +177,8 @@ end
 
 -- The local number to draw and describe the owner's species `num` under, and
 -- whether it is a stand-in.  nil when even the stand-in is missing.
-function M.localSpecies3(num, nat)
-  local here = Sheet3.localSpecies({ speciesNum = num, speciesNational = nat })
+function M.localSpecies3(num, nat, name)
+  local here = Sheet3.localSpecies({ speciesNum = num, speciesNational = nat, speciesName = name })
   if here then return here, false end
   here = M.standIn3()
   return here, here ~= nil
@@ -176,7 +197,7 @@ local function rebuild3(packed, extra)
   local num = whole(packed.species, 1, Config.GEN3_SPECIES_MAX)
   if not num or packed.isEgg then return nil end
   extra = extra or {}
-  local here, standIn = M.localSpecies3(num, extra.nat)
+  local here, standIn = M.localSpecies3(num, extra.nat, extra.name)
   if not here then return nil end
   -- The codec's rows are { id, pp, ppUps }; a plain id list is read too.
   local moves = {}
@@ -197,6 +218,7 @@ local function rebuild3(packed, extra)
   local mon = Sheet3.monFromSheet({
     speciesNum = here,
     speciesNational = Gen3.national(here),
+    speciesName = Gen3.speciesName(here),
     level = packed.level,
     personality = packed.personality,
     ivs = packed.ivs, evs = packed.evs,
@@ -213,7 +235,7 @@ local function rebuild3(packed, extra)
   mon.otSecretId = whole(packed.otSecretId, 0, 65535)
   mon.nickname = Wire.name(packed.nickname) or ""
   setHp(mon, extra.maxHp, packed.hp)
-  mon.speciesNum, mon.speciesNational = num, extra.nat
+  mon.speciesNum, mon.speciesNational, mon.speciesName = num, extra.nat, extra.name
   if standIn then
     if mon.nickname == "" then mon.nickname = extra.name or "POKEMON" end
     mon.foreign = { id = num, yield = extra.yield }
@@ -272,12 +294,13 @@ local function find(slots, test)
   return nil
 end
 
--- The rebuilt monster its owner calls species `num` (Gen 3), or nil: a cart
--- species the engine's codec rebuilt carries no such stamp and needs none.
+-- The monster on these seats its owner calls species `num` (Gen 3), or nil.
+-- One of this copy's own, or one the engine's codec rebuilt, carries no stamp:
+-- its number is the local one.
 function M.bySpeciesNum(slots, num)
   num = tonumber(num)
   if not num then return nil end
-  return find(slots, function(mon) return tonumber(mon.speciesNum) == num end)
+  return find(slots, function(mon) return tonumber(mon.speciesNum or mon.species) == num end)
 end
 
 -- What Red's and Gold's award reads off a fallen species' record, for one
