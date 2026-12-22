@@ -37,6 +37,7 @@ const Abilities = require('./Abilities.js');
 const Items = require('./Items.js');
 const Field = require('./Field.js');
 const Damage = require('./Damage.js');
+const MoveExtra = require('../moveExtra.js');
 const {
   int, truthy, own, fmt,
 } = require('./lua.js');
@@ -2340,10 +2341,193 @@ for (const id of [0, 96, 110, 131, 141, 163]) {
   };
 }
 
+// ------------------------------------------------------------------
+// a content mod's own effect (the row's `extra`, lib/moveExtra.js)
+// ------------------------------------------------------------------
+
+const EXTRA_STATUS = {
+  SLP: 'SLEEP', PSN: 'POISON', TOX: 'TOXIC', BRN: 'BURN', FRZ: 'FREEZE', PAR: 'PARALYSIS', CNF: 'CONFUSION',
+};
+
+// An added effect's chance: no byte at 100, Serene Grace doubles it.
+function extraLands(C, chanceIn) {
+  let chance = int(chanceIn, 100);
+  if (C.user.ability === 'SERENE_GRACE') chance *= 2;
+  if (chance >= 100) return true;
+  return C.B.roll(0, 99) < chance;
+}
+
+// Whether any stage moved. `flags` is changeStat's.
+function extraStages(C, b, set, flags) {
+  let any = false;
+  for (const stat of MoveExtra.STATS) {
+    if (truthy(set[stat]) && truthy(b.stages[stat])) {
+      if (M.changeStat(C.B, b, stat, set[stat], flags) === 'worked') any = true;
+    }
+  }
+  return any;
+}
+
+// The HP a move takes from its user (`cost`), once an action, hit or miss.
+M.extraCost = function extraCost(C) {
+  const x = C.move.extra;
+  const { user } = C;
+  if (!(truthy(x) && truthy(x.cost)) || truthy(C.extraPaid) || user.mon.hp <= 0) return;
+  C.extraPaid = true;
+  C.B.loseHp(user, Math.max(1, Math.ceil(user.mon.maxHp * x.cost / 100)));
+  C.B.say(nm(C.B, user) + ' lost some of its HP!');
+  C.checkUserFaint = true;
+};
+
+// After a hit that landed: the user's own stages (once an action, however
+// many targets), then the target's stages, status and flinch -- none through a
+// substitute or Shield Dust -- then the drain or recoil. The recoil is taken
+// off a substitute's damage too, as the cart's is; a drain is not.
+M.extraHit = function extraHit(C) {
+  const x = C.move.extra;
+  if (!truthy(x) || truthy(C.noEffect)) return;
+  const { B, user, target } = C;
+  if (truthy(x.self) && user.mon.hp > 0 && !truthy(C.extraSelf)) {
+    C.extraSelf = true;
+    if (extraLands(C, x.chance)) extraStages(C, user, x.self, { user: true, certain: true });
+  }
+  const open = target.mon.hp > 0 && target !== user && !truthy(C.hitSubstitute)
+    && int(target.substituteHP, 0) <= 0 && target.ability !== 'SHIELD_DUST';
+  if (open && truthy(x.foe) && extraLands(C, x.chance)) extraStages(C, target, x.foe, {});
+  if (open && truthy(x.status) && extraLands(C, x.statusChance)) {
+    M.set(C, EXTRA_STATUS[x.status], false, false, false);
+  }
+  if (open && truthy(x.flinch) && extraLands(C, x.flinch)) M.set(C, 'FLINCH', false, false, false);
+  // the blow that wakes its target (`double = "sleep"`) leaves it awake
+  if (open && x.double === 'sleep' && Status.normalise(target.mon.status) === 'SLP') {
+    B.cure(target, nm(B, target) + ' woke up!');
+  }
+  const dealt = int(C.hpDealt, 0);
+  if (truthy(x.drain) && dealt > 0 && user.mon.hp > 0) {
+    const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
+    if (x.drain < 0) {
+      if (user.ability !== 'ROCK_HEAD') {
+        B.loseHp(user, amount);
+        B.say(nm(B, user) + ' is hit with recoil!');
+        C.checkUserFaint = true;
+      }
+    } else if (truthy(C.targetDamaged)) {
+      if (target.ability === 'LIQUID_OOZE') {
+        B.emitAbility(target);
+        B.loseHp(user, amount);
+        B.say(nm(B, user) + ' sucked up the liquid ooze!');
+        C.checkUserFaint = true;
+      } else {
+        B.heal(user, amount);
+        B.say(nm(B, target) + ' had its energy drained!');
+      }
+    }
+  }
+  M.extraCost(C);
+};
+
+// A power-0 move: the accuracy check when anything is aimed at the target
+// (Protect and a vanished target stop it there), then stages, status, healing.
+function extraStatus(C, x) {
+  const { B, user, target } = C;
+  const who = truthy(x.healFoe) ? target : user;
+  const aimed = (truthy(x.foe) || truthy(x.status) || (truthy(x.heal) && truthy(x.healFoe)))
+    && target !== user;
+  if ((truthy(x.foe) || truthy(x.status)) && target === user) {
+    C.fail();
+    return;
+  }
+  if (aimed) {
+    if (int(target.substituteHP, 0) > 0) {
+      C.fail();
+      return;
+    }
+    if (!truthy(C.accuracyCheck('normal', true))) return;
+  }
+  let played = false;
+  const animate = () => {
+    if (!played) C.attackAnimation();
+    played = true;
+  };
+  if (truthy(x.self) && !truthy(C.extraSelf)) {
+    C.extraSelf = true;
+    animate();
+    extraStages(C, user, x.self, { user: true, certain: true, allowPtr: true });
+  }
+  if (truthy(x.foe)) {
+    animate();
+    extraStages(C, target, x.foe, { allowPtr: true, by: user });
+  }
+  if (truthy(x.status)) {
+    if (int(B.sideState(target.side).safeguardTurns, 0) > 0) {
+      B.say(nm(B, target) + ' is protected by SAFEGUARD!');
+    } else {
+      animate();
+      if (!truthy(M.set(C, EXTRA_STATUS[x.status], true, false, false))
+          && !(truthy(x.self) || truthy(x.foe))) {
+        C.fail();
+      }
+    }
+  }
+  if (truthy(x.heal)) {
+    if (who.mon.hp >= who.mon.maxHp) {
+      B.say(nm(B, who) + "'s HP is full!");
+    } else {
+      const pct = (truthy(x.sandHeal) && B.weather() === 'SAND') ? x.sandHeal : x.heal;
+      animate();
+      B.heal(who, Math.max(1, Math.floor(who.mon.maxHp * pct / 100)));
+      B.say(nm(B, who) + ' regained health!');
+    }
+  }
+}
+
+// The power a hit is calculated with, or null for the row's own.
+M.extraPower = function extraPower(C) {
+  const x = C.move.extra;
+  if (!truthy(x) || !(truthy(x.double) || truthy(x.boosts))) return null;
+  const { target } = C;
+  let power = int(C.move.power, 0);
+  const status = Status.normalise(target.mon.status);
+  let up = false;
+  if (x.double === 'status') up = truthy(status);
+  else if (x.double === 'poison') up = status === 'PSN' || status === 'TOX';
+  else if (x.double === 'sleep') up = status === 'SLP';
+  else if (x.double === 'half') up = target.mon.hp * 2 <= target.mon.maxHp;
+  else if (x.double === 'noItem') up = int(C.user.mon.heldItem, 0) === 0;
+  if (up) power *= 2;
+  if (truthy(x.boosts)) {
+    for (const stage of Object.values(C.user.stages)) {
+      if (stage > 0) power += 20 * stage;
+    }
+  }
+  return power;
+};
+
+// Whether the move cannot go off (`needs`): a target that has moved already,
+// or chose anything but an attack; a user that was already out.
+M.extraFails = function extraFails(C) {
+  const x = C.move.extra;
+  if (!(truthy(x) && truthy(x.needs))) return false;
+  if (x.needs === 'first') return int(C.user.isFirstTurn, 0) <= 0;
+  const { target } = C;
+  const choice = truthy(target.fighter) ? target.fighter.choice : null;
+  if (truthy(target.movedThisTurn) || truthy(target.mustRecharge) || !truthy(choice)
+      || choice.action !== 'fight') {
+    return true;
+  }
+  const row = C.B._actionMove(target, choice)[0];
+  return !truthy(row) || int(row.power, 0) <= 0;
+};
+
 // Resolves a non-damaging effect. Returns false when there is no handler, so
 // the caller can say "But nothing happened!" (the damaging and calling effects
 // never reach here).
 M.run = function run(C) {
+  const x = truthy(C.move) ? C.move.extra : null;
+  if (truthy(x) && (C.effect === E.SPLASH || C.effect === E.HIT)) {
+    extraStatus(C, x);
+    return true;
+  }
   const fn = H[int(C.effect, -1)];
   if (fn === undefined) return false;
   fn(C);

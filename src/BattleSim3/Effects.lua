@@ -30,10 +30,12 @@ local Abilities = need("BattleSim3/Abilities")
 local Items = need("BattleSim3/Items")
 local Field = need("BattleSim3/Field")
 local Damage = need("BattleSim3/Damage")
+local MoveExtra = need("MoveExtra")
 
 local M = {}
 
 local floor, max, min = math.floor, math.max, math.min
+local ceil, abs = math.ceil, math.abs
 
 -- pret include/constants/battle_move_effects.h
 M.E = {
@@ -1936,10 +1938,186 @@ for _, id in ipairs({ 0, 96, 110, 131, 141, 163 }) do
   end
 end
 
+-- ------------------------------------------------------------------
+-- a content mod's own effect (the row's `extra`, src/MoveExtra.lua)
+-- ------------------------------------------------------------------
+
+local EXTRA_STATUS = {
+  SLP = "SLEEP", PSN = "POISON", TOX = "TOXIC", BRN = "BURN", FRZ = "FREEZE",
+  PAR = "PARALYSIS", CNF = "CONFUSION",
+}
+
+-- An added effect's chance: no byte at 100, Serene Grace doubles it.
+local function extraLands(C, chance)
+  chance = int(chance, 100)
+  if C.user.ability == "SERENE_GRACE" then chance = chance * 2 end
+  if chance >= 100 then return true end
+  return C.B:roll(0, 99) < chance
+end
+
+-- Whether any stage moved.  `flags` is changeStat's.
+local function extraStages(C, b, set, flags)
+  local any = false
+  for _, stat in ipairs(MoveExtra.STATS) do
+    if set[stat] and b.stages[stat] then
+      if M.changeStat(C.B, b, stat, set[stat], flags) == "worked" then any = true end
+    end
+  end
+  return any
+end
+
+-- The HP a move takes from its user (`cost`), once an action, hit or miss.
+function M.extraCost(C)
+  local x, user = C.move.extra, C.user
+  if not (x and x.cost) or C.extraPaid or user.mon.hp <= 0 then return end
+  C.extraPaid = true
+  C.B:loseHp(user, max(1, ceil(user.mon.maxHp * x.cost / 100)))
+  C.B:say(nm(C.B, user) .. " lost some of its HP!")
+  C.checkUserFaint = true
+end
+
+-- After a hit that landed: the user's own stages (once an action, however
+-- many targets), then the target's stages, status and flinch -- none through a
+-- substitute or Shield Dust -- then the drain or recoil.  The recoil is taken
+-- off a substitute's damage too, as the cart's is; a drain is not.
+function M.extraHit(C)
+  local x = C.move.extra
+  if not x or C.noEffect then return end
+  local B, user, target = C.B, C.user, C.target
+  if x.self and user.mon.hp > 0 and not C.extraSelf then
+    C.extraSelf = true
+    if extraLands(C, x.chance) then
+      extraStages(C, user, x.self, { user = true, certain = true })
+    end
+  end
+  local open = target.mon.hp > 0 and target ~= user and not C.hitSubstitute
+    and int(target.substituteHP, 0) <= 0 and target.ability ~= "SHIELD_DUST"
+  if open and x.foe and extraLands(C, x.chance) then extraStages(C, target, x.foe, {}) end
+  if open and x.status and extraLands(C, x.statusChance) then
+    M.set(C, EXTRA_STATUS[x.status], false, false, false)
+  end
+  if open and x.flinch and extraLands(C, x.flinch) then M.set(C, "FLINCH", false, false, false) end
+  -- the blow that wakes its target (`double = "sleep"`) leaves it awake
+  if open and x.double == "sleep" and Status.normalise(target.mon.status) == "SLP" then
+    B:cure(target, nm(B, target) .. " woke up!")
+  end
+  local dealt = int(C.hpDealt, 0)
+  if x.drain and dealt > 0 and user.mon.hp > 0 then
+    local amount = max(1, floor(dealt * abs(x.drain) / 100))
+    if x.drain < 0 then
+      if user.ability ~= "ROCK_HEAD" then
+        B:loseHp(user, amount)
+        B:say(nm(B, user) .. " is hit with recoil!")
+        C.checkUserFaint = true
+      end
+    elseif C.targetDamaged then
+      if target.ability == "LIQUID_OOZE" then
+        B:emitAbility(target)
+        B:loseHp(user, amount)
+        B:say(nm(B, user) .. " sucked up the liquid ooze!")
+        C.checkUserFaint = true
+      else
+        B:heal(user, amount)
+        B:say(nm(B, target) .. " had its energy drained!")
+      end
+    end
+  end
+  M.extraCost(C)
+end
+
+-- A power-0 move: the accuracy check when anything is aimed at the target
+-- (Protect and a vanished target stop it there), then stages, status, healing.
+local function extraStatus(C, x)
+  local B, user, target = C.B, C.user, C.target
+  local who = x.healFoe and target or user
+  local aimed = (x.foe or x.status or (x.heal and x.healFoe)) and target ~= user
+  if (x.foe or x.status) and target == user then return C:fail() end
+  if aimed then
+    if int(target.substituteHP, 0) > 0 then return C:fail() end
+    if not C:accuracyCheck("normal", true) then return end
+  end
+  local played = false
+  local function animate()
+    if not played then C:attackAnimation() end
+    played = true
+  end
+  if x.self and not C.extraSelf then
+    C.extraSelf = true
+    animate()
+    extraStages(C, user, x.self, { user = true, certain = true, allowPtr = true })
+  end
+  if x.foe then
+    animate()
+    extraStages(C, target, x.foe, { allowPtr = true, by = user })
+  end
+  if x.status then
+    if int(B:sideState(target.side).safeguardTurns, 0) > 0 then
+      B:say(nm(B, target) .. " is protected by SAFEGUARD!")
+    else
+      animate()
+      if not M.set(C, EXTRA_STATUS[x.status], true, false, false) and not (x.self or x.foe) then
+        C:fail()
+      end
+    end
+  end
+  if x.heal then
+    if who.mon.hp >= who.mon.maxHp then
+      B:say(nm(B, who) .. "'s HP is full!")
+    else
+      local pct = (x.sandHeal and B:weather() == "SAND") and x.sandHeal or x.heal
+      animate()
+      B:heal(who, max(1, floor(who.mon.maxHp * pct / 100)))
+      B:say(nm(B, who) .. " regained health!")
+    end
+  end
+end
+
+-- The power a hit is calculated with, or nil for the row's own.
+function M.extraPower(C)
+  local x = C.move.extra
+  if not (x and (x.double or x.boosts)) then return nil end
+  local target, power = C.target, int(C.move.power, 0)
+  local status = Status.normalise(target.mon.status)
+  local up = false
+  if x.double == "status" then up = status ~= nil
+  elseif x.double == "poison" then up = status == "PSN" or status == "TOX"
+  elseif x.double == "sleep" then up = status == "SLP"
+  elseif x.double == "half" then up = target.mon.hp * 2 <= target.mon.maxHp
+  elseif x.double == "noItem" then up = int(C.user.mon.heldItem, 0) == 0 end
+  if up then power = power * 2 end
+  if x.boosts then
+    for _, stage in pairs(C.user.stages) do
+      if stage > 0 then power = power + 20 * stage end
+    end
+  end
+  return power
+end
+
+-- Whether the move cannot go off (`needs`): a target that has moved already,
+-- or chose anything but an attack; a user that was already out.
+function M.extraFails(C)
+  local x = C.move.extra
+  if not (x and x.needs) then return false end
+  if x.needs == "first" then return int(C.user.isFirstTurn, 0) <= 0 end
+  local target = C.target
+  local choice = target.fighter and target.fighter.choice
+  if target.movedThisTurn or target.mustRecharge or type(choice) ~= "table"
+      or choice.action ~= "fight" then
+    return true
+  end
+  local row = C.B:_actionMove(target, choice)
+  return not row or int(row.power, 0) <= 0
+end
+
 -- Resolves a non-damaging effect.  Returns false when there is no handler, so
 -- the caller can say "But nothing happened!" (the damaging and calling effects
 -- never reach here).
 function M.run(C)
+  local x = C.move and C.move.extra
+  if x and (C.effect == E.SPLASH or C.effect == E.HIT) then
+    extraStatus(C, x)
+    return true
+  end
   local fn = H[int(C.effect, -1)]
   if not fn then return false end
   fn(C)

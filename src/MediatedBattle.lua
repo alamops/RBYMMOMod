@@ -85,6 +85,7 @@ local Gen3 = need("Gen3")
 local Gen3Ui = need("Gen3Ui")
 -- The Gen 3 upload (C4 sheets, ruleset, bag) and the Gen 3 award.
 local Sheet3 = need("Sheet3")
+local ModMoves = need("ModMoves")
 
 local Exp3 = need("Exp3")
 local SoloBrain = need("SoloBrain")
@@ -950,6 +951,7 @@ moveOf = function(data, slot, order, generation)
 
   local effect = 0
   local chance = 0
+  local extra, modCrit = nil, false
   if def then
     if def.effect then
       -- Gen 2 EFFECT_* names (Crystal moveEffectOrder) only resolve on
@@ -960,7 +962,13 @@ moveOf = function(data, slot, order, generation)
         if not Effects2 then Effects2 = need("BattleSim2/Effects") end
         pack = Effects2
       end
-      effect = pack.idOf(def.effect) or 0
+      effect = pack.idOf(def.effect)
+      if effect == nil then
+        -- A move mod's own effect: no cart id, so the mod is asked what it
+        -- does (src/ModMoves.lua) and the answer rides on the row.
+        effect = 0
+        extra, modCrit = ModMoves.forId(id, generation == 2 and 2 or 1)
+      end
     end
     -- See the header: Gold's odds are `effectChance`, a `chance` a record
     -- states wins, and Gen 1 reads `chance` alone.
@@ -1005,6 +1013,7 @@ moveOf = function(data, slot, order, generation)
   elseif HIGH_CRIT_MOVES[id] then
     highCrit = true
   end
+  if modCrit and not (def and def.highCrit ~= nil) then highCrit = true end
   local out = {
     id       = id,
     -- What the referee narrates this move under (PROTOCOL 26).  `id` is a
@@ -1026,6 +1035,7 @@ moveOf = function(data, slot, order, generation)
     -- reads in the raw PP byte (pokered `.chooseMove`: a move at 0 PP that
     -- has PP Ups is still selectable) -- every Red and Gold row.
     ppUps    = ppUps,
+    extra    = extra,
   }
   if highCrit then out.highCrit = true end
   -- ...and Gold's priority byte (K8; `M.goldPriority`), on every Gold row so

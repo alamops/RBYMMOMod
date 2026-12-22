@@ -43,6 +43,8 @@ src/Trade2.lua src/Trade3.lua  Gold / Gen 3 trade codecs over SessionNet
 src/Battlefield.lua  the arena: seat layout, HUD plates, and every battle effect drawn
 src/Vfx.lua          the particle catalogue: which look a move / item / status wears
 src/MonArt.lua       monster pics from sprite mods (battle.mon_pic / frontArt) + stand-in for unknown species
+src/MoveExtra.lua    a move row's `extra`: a mod move's effect as bounded data (twin server/lib/moveExtra.js)
+src/ModMoves.lua     asks a move mod's exports what its moves do -> `extra`
 src/World.lua        guarded mod.world:current()
 src/Client.lua       wiring: options, hooks, events, inbound dispatch
 server/hub.js        the hub (node, no deps, newline-JSON over TCP)

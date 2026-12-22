@@ -291,7 +291,10 @@ M.MOD_ID = "rby_mmo"
 -- Gold count their types in (MediatedBattle.typeOrder): the carts' own types
 -- first, a mod's after, so a player with a type mod and one without mean the
 -- same type by the same index.  An older client counts them alphabetically.
-M.PROTOCOL = 36
+-- 37 lets a move row carry `extra`, a content mod's own effect as data
+-- (src/MoveExtra.lua): stages, a status, flinch, drain or recoil, healing,
+-- strikes.  A protocol-36 hub drops the field and fights the plain hit.
+M.PROTOCOL = 37
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -1703,6 +1706,11 @@ M.GEN3_EV_TOTAL_MAX = 510
 -- answered the `battle.mon_pic` hook. Order is preference. A mod that is not
 -- installed is skipped; none installed is the vanilla look.
 M.SPRITE_MOD_IDS = { "g9-battle-sprites-gen3", "g9-battle-sprites" }
+
+-- MOVE_MOD_IDS: move mods whose exports describe what their moves do
+-- (src/ModMoves.lua names the exports). Order is preference; one that is not
+-- installed is skipped.
+M.MOVE_MOD_IDS = { "national_dex_gen3" }
 
 -- The box a sprite mod's pic is fitted into on the classic stage, per
 -- generation and side, at the size the stage draws it: Red's 7x7-tile front

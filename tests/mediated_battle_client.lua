@@ -447,6 +447,36 @@ do
   eq(red[1].highCrit, true, "Gen 1: the resend keeps the HIGH_CRIT fallback")
 end
 
+-- A move mod's own effect (PROTOCOL 37): its engine record names an effect no
+-- cart has, so the sheet asks the mod what the move does.
+do
+  stubMod.find = function(id)
+    if id ~= "national_dex_gen3" then return nil end
+    return { exports = { moveById = function(move)
+      if move ~= "SIP" and move ~= "SPARK" then return nil end
+      return { category = "damage", drain = 50, critRate = 1, target = "selected-pokemon" }
+    end } }
+  end
+  local function records(plain)
+    return { moves = {
+      SIP = { name = "SIP", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = "SOME_MOD_SIP" },
+      SPARK = { name = "SPARK", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = plain },
+    } }
+  end
+  local known = { moves = { { id = "SIP", pp = 10 }, { id = "SPARK", pp = 10 } } }
+  for generation, plain in ipairs({ "NO_ADDITIONAL_EFFECT", "EFFECT_NORMAL_HIT" }) do
+    local G = "Gen " .. generation .. ": "
+    local rows = Mediated.sheetMoves({ generation = generation, data = records(plain) }, known)
+    eq(rows[1].extra and rows[1].extra.drain, 50, G .. "a mod move carries what its mod says it does")
+    eq(rows[1].effect, 0, G .. "on the plain-hit effect")
+    eq(rows[1].highCrit, true, G .. "and its critical rate")
+    eq(rows[2].extra, nil, G .. "a move with a cart effect is not asked about")
+  end
+  stubMod.find = nil
+  local rows = Mediated.sheetMoves({ data = records("NO_ADDITIONAL_EFFECT") }, known)
+  eq(rows[1].extra, nil, "no move mod: a plain hit, as before")
+end
+
 -- Gold-shaped move records: the fields an imported Gold record really carries
 -- (src/import/RomExtractorGen2.lua extractMoves -- `effectChance` the percent,
 -- `effectChanceRaw` the byte, `accuracyRaw`, `effectId`; no `chance`, no

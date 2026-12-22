@@ -38,6 +38,7 @@ local Abilities = need("BattleSim3/Abilities")
 local Items     = need("BattleSim3/Items")
 local Field     = need("BattleSim3/Field")
 local Effects   = need("BattleSim3/Effects")
+local MoveExtra = need("MoveExtra")
 
 local M = {}
 
@@ -335,7 +336,7 @@ function Bm:copyMove(row)
     accuracy = max(0, int(row.accuracy, 0)), type = max(0, int(row.type, 0)),
     effect = max(0, int(row.effect, 0)), chance = max(0, int(row.chance, 0)),
     target = max(0, int(row.target, 0)), priority = int(row.priority, 0),
-    flags = max(0, int(row.flags, 0)),
+    flags = max(0, int(row.flags, 0)), extra = MoveExtra.copy(row.extra),
   }
 end
 
@@ -428,6 +429,7 @@ function Bm:emitMovesOf(b, real)
     local row = self:copyMove(m)
     if type(row.id) ~= "string" or row.id == "" then row.id = "MOVE" end
     if type(m.name) ~= "string" or m.name == "" then row.name = nil end
+    row.extra = nil   -- the referee's to play; a client shows the list
     list[#list + 1] = row
   end
   if #list == 0 then return end
@@ -1307,6 +1309,10 @@ local function preChecks(C)
     fail(C)
     return true
   end
+  if Effects.extraFails(C) then
+    fail(C)
+    return true
+  end
   if eff == E.DREAM_EATER and (int(target.substituteHP, 0) > 0
       or Status.normalise(target.mon.status) ~= "SLP") then
     fail(C, B:nameOf(target) .. " wasn't affected!")
@@ -1724,6 +1730,8 @@ function M.hit(C)
   -- ppreduce, then straight to critcalc / damagecalc.
   if not C.opts.pursuit and not C:accuracyCheck("normal", true) then
     onMiss(C)
+    Effects.extraCost(C)
+    if C.checkUserFaint then C:tryFaintUser() end
     return
   end
 
@@ -1733,6 +1741,16 @@ function M.hit(C)
   local target = C.target
   local calcExtra = {}
   if magnitude then calcExtra.power = magnitude.power end
+  -- A content mod's own power rule and sure critical hit (Effects.extraPower;
+  -- the armours and the scripted fights' no-crit gate still stand).
+  local extra = C.move.extra
+  if extra then
+    calcExtra.power = calcExtra.power or Effects.extraPower(C)
+    if extra.crit and B:critGate() == nil and target.ability ~= "BATTLE_ARMOR"
+        and target.ability ~= "SHELL_ARMOR" then
+      calcExtra.forceCrit = true
+    end
+  end
 
   if eff == E.ROLLOUT then
     local _, f = Types.typeCalc(B.typeTable, int(C.move.type, 0), target.type1, target.type2,
@@ -1796,7 +1814,9 @@ function M.hit(C)
 
   local nHits, isMulti = 1, false
   if eff == E.MULTI_HIT then nHits = multiHitCount(C); isMulti = true
-  elseif eff == E.DOUBLE_HIT or eff == E.TWINEEDLE then nHits = 2; isMulti = true end
+  elseif eff == E.DOUBLE_HIT or eff == E.TWINEEDLE then nHits = 2; isMulti = true
+  elseif extra and extra.multi then nHits = multiHitCount(C); isMulti = true
+  elseif extra and extra.hits then nHits = extra.hits; isMulti = true end
 
   local landed, lastInfo, lastStatus = 0, nil, nil
   for i = 1, nHits do
@@ -1845,6 +1865,7 @@ function M.hit(C)
 
   if eff == E.ABSORB or eff == E.DREAM_EATER then drain(C) end
   Effects.secondaryAfter(C)
+  Effects.extraHit(C)
   C:tryFaintTarget()
   if C.checkUserFaint then C:tryFaintUser() end
 end

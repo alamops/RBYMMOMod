@@ -4,6 +4,40 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.12] - 2026-12-22
+
+### Fixed
+
+- **Modded moves do what they do.** In MMO battles a move from WoobleDex or a
+  similar mod only ever dealt plain damage, and one with no power did nothing.
+  The battle referee now plays its effect: raising and lowering stats, burns,
+  poison, sleep, paralysis, freezing and confusion, flinching, draining HP and
+  recoil, healing, and moves that strike several times. This works one-on-one
+  and in co-op, on all three generations.
+- **FireRed, LeafGreen and Emerald also play some moves' special rules:** always
+  a critical hit, double power under a condition, power that grows with stat
+  boosts, moves that only work on the first turn or against an attacker, and
+  moves that cost their user HP.
+
+### Changed
+
+- **Protocol 37.** Players and the hub must all be on 1.5.12 or newer to meet.
+  Fights without modded moves are unchanged.
+- **A modded move plays by the cart's rules.** Substitute, Mist, Safeguard,
+  type immunities and abilities stop its effect as they stop any other. The
+  referee refuses an effect larger than the official games ever gave one move,
+  and a move's drawbacks travel with its benefits. The description is read
+  from the player's own mod; nothing is bundled.
+
+### Known limits
+
+- Still a plain hit, or nothing for a move without power: moves that switch a
+  Pokemon out, entry hazards, terrain, rooms and other field effects, trapping
+  moves, moves that damage with an unusual stat, and Z-Moves.
+- A mod has to describe its moves to other mods for this to work. WoobleDex
+  does; a mod that does not still fights with plain hits.
+- A mod ability still does nothing in an MMO battle.
+
 ## [1.5.11] - 2026-12-22
 
 ### Fixed

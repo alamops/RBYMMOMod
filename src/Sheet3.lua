@@ -77,6 +77,7 @@ local need, mod = ...
 local Config = need("Config")
 local Wire = need("Wire")
 local Gen3 = need("Gen3")
+local ModMoves = need("ModMoves")
 
 local M = {}
 
@@ -402,7 +403,8 @@ end
 -- A move's effect as the referee can play it: the carts' EFFECT_* 0..213 as
 -- they are; a move mod's own effect id (past 213, WoobleDex's 250) is code
 -- this copy runs and the referee cannot, so it fights as a plain hit when the
--- move has power and as Splash when it has none (Config.GEN3_EFFECT_*).
+-- move has power and as Splash when it has none (Config.GEN3_EFFECT_*) -- and
+-- what the mod says it does rides beside it as the row's `extra` (moveRow).
 function M.refereeEffect(effect, power)
   local e = int(effect, 0)
   if e >= 0 and e <= (Config.GEN3_EFFECT_LAST or 213) then return e end
@@ -436,6 +438,8 @@ function M.moveRow(moveId, pp, maxPp, opts)
     priority = clamp(int(info.priority, 0), -7, 7),
     flags = clamp(int(info.flags, 0), 0, 63),
   }
+  -- A move mod's move: what it does beyond its damage, as the mod tells it.
+  if id > (Config.GEN3_MOVE_LAST or 354) then row.extra = ModMoves.forNumber(id) end
   if type(opts) == "table" and opts.arena then row.arenaMind = M.arenaMind(id) end
   return row
 end

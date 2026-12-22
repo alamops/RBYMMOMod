@@ -19,6 +19,7 @@
 
 local need = ...
 local Config = need("Config")
+local MoveExtra = need("MoveExtra")
 
 local M = {}
 
@@ -2058,6 +2059,15 @@ local function id3(value)
   return M.id(value)
 end
 
+-- `extra` (PROTOCOL 37), optional on every generation's row: a content mod's
+-- own effect as data (src/MoveExtra.lua).  Present and unreadable refuses the
+-- row, on the rule above.
+local function moveExtra(raw, out)
+  local ok, extra = MoveExtra.read(raw.extra)
+  out.extra = extra
+  return ok
+end
+
 local function battleMove3(raw)
   local out = {
     id = id3(raw.id),
@@ -2084,6 +2094,7 @@ local function battleMove3(raw)
     out.name = M.moveName(raw.name)
     if out.name == nil then return nil end
   end
+  if not moveExtra(raw, out) then return nil end
   return out
 end
 
@@ -2158,6 +2169,7 @@ function M.battleMove(raw, generation)
     out.priority = M.int(raw.priority, 0, M.PRIORITY2_MAX)
     if out.priority == nil then return nil end
   end
+  if not moveExtra(raw, out) then return nil end
   return out
 end
 

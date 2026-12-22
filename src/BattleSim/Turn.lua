@@ -279,13 +279,14 @@ local Damage   = need("BattleSim/Damage")
 local Accuracy = need("BattleSim/Accuracy")
 local Crit     = need("BattleSim/Crit")
 local Status   = need("BattleSim/Status")
+local MoveExtra = need("MoveExtra")
 local Effects  = need("BattleSim/Effects")
 local Rng      = need("BattleSim/Rng")
 local Events   = need("BattleSim/events")
 
 local M = {}
 
-local floor, max, min = math.floor, math.max, math.min
+local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 
 M.VERSION = 1
 
@@ -534,7 +535,7 @@ local function copyMove(raw)
     chance   = max(0, int(raw.chance, 0)),
     -- Optional sheet flag. Absent is a protocol-era client; Slash then uses
     -- ordinary odds. The hub has no move table to recover it from.
-    highCrit = raw.highCrit == true,
+    highCrit = raw.highCrit == true, extra = MoveExtra.copy(raw.extra),
     -- K8: the PP Ups on the move, the top two bits of the cart's PP byte.
     -- Read where the cart reads the raw byte -- AnyMoveToSelect's disabled
     -- branch (`mustStruggle`) and DisableEffect's slot pick -- and nowhere
@@ -5005,12 +5006,145 @@ function Battle:_bideTurn(fighter, mon, move, usedSlot)
   self:_markLastMove(mon, usedSlot)
 end
 
+-- ------------------------------------------------------------------
+-- a content mod's own effect (the row's `extra`, src/MoveExtra.lua)
+-- ------------------------------------------------------------------
+--
+-- Played with the cart's own routines, so a Substitute, Mist, a type and the
+-- cart's odds (its 1/256 miss included) answer it as they answer any effect:
+-- the ids below are the side effects and primaries that carry each status.
+-- Only a row with no cart effect of its own (effect 0) reads it.
+local EXTRA_SIDE = { PSN = 2, TOX = 2, BRN = 4, FRZ = 5, PAR = 6, CNF = 76 }
+local EXTRA_PRIMARY = { SLP = 32, PSN = 66, TOX = 66, PAR = 67, CNF = 49 }
+local EXTRA_FLINCH = 31
+
+local function extraOf(move, effectId)
+  return effectId == 0 and move.extra or nil
+end
+
+-- An added effect's chance on one BattleRandom; none is drawn for a sure one.
+function Battle:_extraLands(chance)
+  chance = int(chance, 100)
+  return chance >= 100 or self.rng:byte() < floor(chance * 255 / 100)
+end
+
+function Battle:_extraStages(fighter, mon, set, mover, nonMover)
+  local result = Effects.extraStages({
+    set = set, fighter = fighter, mon = mon, mover = mover, nonMover = nonMover,
+  })
+  for _, text in ipairs(result.messages) do self:_say(text) end
+  for _, entry in ipairs(result.events) do self:_emit(entry.kind, entry.fields) end
+  return result.any
+end
+
+-- Whether StatModifierDownEffect's extra miss on the computer's turn, or a
+-- Substitute, stops a drop on the target.
+function Battle:_extraDropMissed(fighter, defender, set)
+  if MoveExtra.lowers(set) and isComputerSeat(self.mode, fighter)
+     and self.rng:byte() < Effects.COMPUTER_DROP_MISS then
+    return true
+  end
+  return Effects.hasSubstitute(defender)
+end
+
+function Battle:_extraAilment(fighter, mon, target, defender, status, chance, move)
+  if status == "SLP" then
+    if Effects.hasSubstitute(defender) or Effects.hasMajorStatus(defender)
+       or not self:_extraLands(chance) then
+      return
+    end
+    self:_applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move.id)
+    return
+  end
+  self:_applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+    { chance = int(chance, 100), type = move.type })
+end
+
+-- After the last hit of a move that landed (a doll it broke ends it here, as
+-- `.nullifyEffect` does): the drain or recoil on the HP the hits took, the
+-- user's own stages, then the target's stages, status and flinch.
+function Battle:_extraHit(fighter, mon, target, defender, move, x, dealt)
+  if x.drain and dealt > 0 and mon.hp > 0 then
+    local amount = max(1, floor(dealt * abs(x.drain) / 100))
+    if x.drain > 0 then
+      self:_heal(fighter, mon, amount)
+      self:_say("Sucked health from\n" .. named(target, defender) .. "!")
+    else
+      self:_say(named(fighter, mon) .. "'s\nhit with recoil!")
+      self:_damage(fighter, mon, amount, nil, true)
+    end
+  end
+  if x.self and mon.hp > 0 and self:_extraLands(x.chance) then
+    self:_extraStages(fighter, mon, x.self, fighter, defender)
+  end
+  if defender.hp <= 0 then return end
+  if x.foe and not self:_extraDropMissed(fighter, defender, x.foe) and self:_extraLands(x.chance) then
+    self:_extraStages(target, defender, x.foe, fighter, defender)
+  end
+  if x.status then
+    self:_extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move)
+  end
+  if x.flinch then
+    self:_applySide(fighter, mon, target, defender, EXTRA_FLINCH,
+      { chance = x.flinch, type = move.type })
+  end
+end
+
+-- A power-0 move.  One that only inflicts a status the cart has a routine for
+-- is that routine, whole.  Anything else aimed at the target takes one hit
+-- test (Mist and a Substitute first), then stages, status and healing.
+function Battle:_extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove)
+  if x.status and EXTRA_PRIMARY[x.status] and not (x.self or x.foe or x.heal) then
+    return self:_statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
+      usedSlot, choice, recordMove)
+  end
+  local function failed()
+    self:_say("But, it failed!")
+    self:_dropMoveAnim()
+    self:_markLastMove(mon, usedSlot)
+  end
+  if x.foe or x.status or (x.heal and x.healFoe) then
+    if x.foe and (self:_extraDropMissed(fighter, defender, x.foe)
+       or (defender.mist == true and MoveExtra.lowers(x.foe))) then
+      return failed()
+    end
+    if Effects.hasSubstitute(defender) then return failed() end
+    if not self:_hitTest(mon, defender, move, 0) then
+      self:_say("But, it failed!")
+      return self:_moveMissed(fighter, mon, target, defender, 0, usedSlot)
+    end
+  end
+  local worked = false
+  if x.self and self:_extraStages(fighter, mon, x.self, fighter, defender) then worked = true end
+  if x.foe and self:_extraStages(target, defender, x.foe, fighter, defender) then worked = true end
+  if x.status then
+    local status, confusion = defender.status, int(defender.confusion, 0)
+    self:_extraAilment(fighter, mon, target, defender, x.status, 100, move)
+    if defender.status ~= status or int(defender.confusion, 0) ~= confusion then worked = true end
+  end
+  if x.heal then
+    local seat, who = fighter, mon
+    if x.healFoe then seat, who = target, defender end
+    if who.hp < who.maxHp then
+      self:_heal(seat, who, max(1, floor(who.maxHp * x.heal / 100)))
+      self:_say(named(seat, who) .. "\nregained health!")
+      worked = true
+    end
+  end
+  if not worked then return failed() end
+  self:_markLastMove(mon, usedSlot)
+end
+
 -- A power-0 move (`_useMove` sends it here once Mirror Move and Metronome
 -- have had their say): the cart never runs MoveHitTest for one on the way in
 -- (CalculateDamage's power-0 return, core.asm :3145), so each effect's own
 -- routine meets the hit test where it does (Effects.statusPlan) -- and one
 -- that never does is not stopped by FLY or DIG and draws no accuracy byte.
 function Battle:_statusMove(fighter, mon, target, defender, move, effectId, usedSlot, choice, recordMove)
+  local x = extraOf(move, effectId)
+  if x then
+    return self:_extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove)
+  end
   -- A power-0 move reaches HandleBuildingRage ahead of any hit test of its
   -- own: CalculateDamage's `jp z` (core.asm :3145) goes round MoveHitTest, so
   -- wMoveMissed is still clear when the no-op ApplyAttackToEnemyPokemon
@@ -5894,6 +6028,7 @@ function Battle:_useMove(fighter, mon, opts)
   -- prints MultiHitText / HitXTimesText with it (`_hitTimesText`); a
   -- knockout returned at `ret z` before the line.
   local multihit = Effects.isMultihit(effectId)
+  local x = extraOf(move, effectId)
   local hits = 1
   local counted = false
   local totalDealt = 0
@@ -5929,6 +6064,9 @@ function Battle:_useMove(fighter, mon, opts)
       if h == 1 and multihit then
         hits = Effects.hitCount(effectId, self.rng)
         counted = true
+      elseif h == 1 and x and (x.multi or x.hits) then
+        hits = x.multi and Effects.hitCount(29, self.rng) or x.hits
+        counted = true
       end
       self:_alwaysHappen(fighter, mon, effectId, struggling, usedSlot, recordMove, defender, target)
     end
@@ -5955,6 +6093,7 @@ function Battle:_useMove(fighter, mon, opts)
   if defender.hp > 0 and effectLive then
     self:_applySide(fighter, mon, target, defender, effectId, move)
   end
+  if x and effectLive then self:_extraHit(fighter, mon, target, defender, move, x, totalDealt) end
 
   -- A substitute absorbs HP (including the breaking hit), so totalDealt stays
   -- 0. Do not then apply a foe primary onto the mon behind it.  Nor onto one

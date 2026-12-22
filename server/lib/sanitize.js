@@ -21,6 +21,7 @@ const TEXT_OK = /[^A-Za-z0-9 .,!?'\-:;()/]/g;
 const EffectsGen1 = require('./battle/Effects');
 const EffectsGen2 = require('./battle2/Effects');
 const Items3 = require('./battle3/Items');
+const MoveExtra = require('./moveExtra');
 
 const EffectsGen3 = { itemEffect: (id) => Items3.bagEffect(id) };
 
@@ -1702,6 +1703,17 @@ function cleanBattleRuleset(raw, generation) {
  * the boundary instead of a quiet one three formulas in.
  */
 /*
+ * `extra` (PROTOCOL 37), optional on every generation's row: a content mod's
+ * own effect as data (lib/moveExtra.js). Present and unreadable refuses the
+ * row. Twin of Wire.lua's moveExtra.
+ */
+function moveExtra(raw, move) {
+  const [ok, extra] = MoveExtra.read(raw.extra);
+  if (extra !== null) move.extra = extra;
+  return ok;
+}
+
+/*
  * The Gen 3 move row (docs/plans/gen3-battle-sheet.md §2): Gen 3 widths plus
  * `num`, `target`, `priority` and `flags`, every one required; `maxPp` and
  * `name` optional. Twin of Wire.lua's battleMove3.
@@ -1734,6 +1746,7 @@ function cleanBattleMove3(raw) {
     if (!name) return null;
     move.name = name;
   }
+  if (!moveExtra(raw, move)) return null;
   return move;
 }
 
@@ -1802,6 +1815,7 @@ function cleanBattleMove(raw, generation) {
     if (priority === null) return null;
     move.priority = priority;
   }
+  if (!moveExtra(raw, move)) return null;
   return move;
 }
 

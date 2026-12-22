@@ -18,6 +18,7 @@
 // For the burn / paralysis tail of `battleStat`, so the halving and the
 // quartering are one rule with one owner rather than a second copy here.
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 // The HELD_PREVENT_* tokens the status commands ask about (Items.prevents).
 const Items = require('./Items.js');
 
@@ -973,7 +974,7 @@ function copyMoveRow(m) {
     type: Math.max(0, int(m.type, 0)),
     effect: Math.max(0, int(m.effect, 0)),
     chance: Math.max(0, int(m.chance, 0)),
-    highCrit: m.highCrit === true,
+    highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
     priority: m.priority,
     ppUps: m.ppUps,
     basePp: m.basePp,
@@ -1216,6 +1217,34 @@ function raiseStat(mon, badges, stat, delta) {
   mon.stages[stat] = after;
   dropSnap(mon);
   return { raised: true, stage: after };
+}
+
+// A content mod's stage changes (the row's `extra`, lib/moveExtra.js) on one
+// monster: RaiseStat for a raise, the -6 and battle-stat-of-1 floors for a drop,
+// and a stage already at its end passed over in silence. ctx: set, fighter, mon.
+// Returns { any, messages, events }.
+function extraStages(ctx) {
+  const out = { any: false, messages: [], events: [] };
+  const { fighter, mon } = ctx;
+  const badges = fighter ? fighter.badges : null;
+  for (const stat of MoveExtra.STATS) {
+    const delta = ctx.set[stat];
+    if (delta && mon.stages[stat] !== undefined) {
+      if (delta > 0) {
+        const { raised, stage: after } = raiseStat(mon, badges, stat, delta);
+        if (raised) {
+          const text = statUpLine(mon, stat, delta);
+          out.messages.push(text);
+          statEvent(out, fighter, after, text);
+          out.any = true;
+        }
+      } else if (clampStage(mon.stages[stat]) > -STAGE_MAX && !statAtFloor(mon, stat, badges)) {
+        applyStatChange(out, fighter, mon, stat, delta);
+        out.any = true;
+      }
+    }
+  }
+  return out;
 }
 
 // GetGender for CheckOppositeGender (the Lua twin explains): the Attack and
@@ -1706,7 +1735,7 @@ function applyPrimary(ctx) {
         type: Math.max(0, int(m.type, 0)),
         effect: Math.max(0, int(m.effect, 0)),
         chance: Math.max(0, int(m.chance, 0)),
-        highCrit: m.highCrit === true,
+        highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
         priority: m.priority,
         // SKETCH's base PP for the copy (wave 5).
         basePp: basePp(m),
@@ -3130,6 +3159,7 @@ module.exports = {
   drawsEffectChance,
   REDRAW_LIMIT,
   applySide,
+  extraStages,
   isMultihit,
   fixedHits,
   multiHitCount,

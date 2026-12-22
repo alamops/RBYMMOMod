@@ -1793,6 +1793,7 @@ local function moveRow3(prev, nm)
       target = prev.target ~= nil and prev.target or nm.target,
       priority = prev.priority ~= nil and prev.priority or nm.priority,
       flags = prev.flags ~= nil and prev.flags or nm.flags,
+      extra = prev.extra,
     }
   end
   return {
@@ -1800,7 +1801,7 @@ local function moveRow3(prev, nm)
     maxPp = nm.maxPp ~= nil and nm.maxPp or nm.pp,
     power = nm.power, accuracy = nm.accuracy, type = nm.type,
     effect = nm.effect, chance = nm.chance, target = nm.target,
-    priority = nm.priority, flags = nm.flags,
+    priority = nm.priority, flags = nm.flags, extra = nm.extra,
   }
 end
 
@@ -1850,6 +1851,7 @@ local function nextMoves12(old, incoming)
         -- Red row whose next 63-PP wrap (stepPp's borrow) kept the old
         -- maximum instead of re-reading GetMaxPP over the moved PP Up bits.
         basePp = prev.basePp,
+        extra = prev.extra,
       }
     else
       nextMoves[i] = {
@@ -1857,7 +1859,7 @@ local function nextMoves12(old, incoming)
         power = nm.power, accuracy = nm.accuracy, type = nm.type,
         effect = nm.effect, chance = nm.chance,
         highCrit = nm.highCrit == true,
-        ppUps = nm.ppUps, priority = nm.priority,
+        ppUps = nm.ppUps, priority = nm.priority, extra = nm.extra,
       }
     end
   end
