@@ -381,7 +381,7 @@ function copyMon(raw, fallback) {
       spd: Math.max(1, int(stats.spd, 1)),
     },
     types: copyTypes(raw.types),
-    ability: clamp(int(raw.ability, 0), 0, 255),
+    ability: clamp(int(raw.ability, 0), 0, 65535),
     abilityName: str(raw.abilityName),
     heldItem: Math.max(0, int(raw.heldItem, 0)),
     holdEffect: Math.max(0, int(raw.holdEffect, 0)),
@@ -617,7 +617,7 @@ Battle.prototype.evolve = function evolve(playerId, monIndex, fields) {
   const level = fields.level != null ? int(fields.level, null) : mon.level;
   if (level == null || level < mon.level || level > 100) return false;
   const ability = fields.ability != null ? int(fields.ability, null) : null;
-  if (fields.ability != null && (ability == null || ability < 0 || ability > 255)) return false;
+  if (fields.ability != null && (ability == null || ability < 0 || ability > 65535)) return false;
   const weight = fields.weight != null ? int(fields.weight, null) : null;
   if (fields.weight != null && (weight == null || weight < 0 || weight > 9999)) return false;
   let beatUp = null;
@@ -2702,6 +2702,7 @@ Battle.prototype._caughtSheet = function _caughtSheet(b, ball) {
     types,
     ability: mon.ability,
     heldItem: mon.heldItem,
+    itemName: mon.itemName,
     holdEffect: mon.holdEffect,
     holdEffectParam: mon.holdParam,
     gender: mon.gender,

@@ -1150,7 +1150,7 @@ local function dialect3()
                  holding = 0, text = "ORAN BERRY" } },
     { "event", { battle = "b1", seq = 5, t = "ball", slot = 0, side = "a", target = 3, amount = 4, text = "4" } },
     { "event", { battle = "b1", seq = 6, t = "anim", slot = 1, side = "a", text = "SWEEP",
-                 target = 4, spread = 1, stat = "hp", stage = 9, delta = -20, holding = 999 } },
+                 target = 4, spread = 1, stat = "hp", stage = 9, delta = -20, holding = 65536 } },
     { "event", { battle = "b1", seq = 7, t = "weather", text = "RAIN", amount = 1 } },
     { "event", { battle = "b1", seq = 8, t = "moves", slot = 0, side = "a", moves = { move3(), { id = "OLD",
       pp = 1, power = 1, accuracy = 1, type = 0, effect = 0, chance = 0 } } } },

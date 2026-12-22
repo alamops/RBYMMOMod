@@ -513,7 +513,7 @@ local function copyMon(raw, fallback)
       spd = max(1, int(stats.spd, 1)),
     },
     types = copyTypes(raw.types),
-    ability = clamp(int(raw.ability, 0), 0, 255),
+    ability = clamp(int(raw.ability, 0), 0, 65535),
     abilityName = str(raw.abilityName),
     heldItem = max(0, int(raw.heldItem, 0)),
     holdEffect = max(0, int(raw.holdEffect, 0)),
@@ -769,7 +769,7 @@ function Battle:evolve(playerId, monIndex, fields)
   end
   if not level or level < mon.level or level > 100 then return false end
   local ability = fields.ability ~= nil and int(fields.ability, nil) or nil
-  if fields.ability ~= nil and (not ability or ability < 0 or ability > 255) then return false end
+  if fields.ability ~= nil and (not ability or ability < 0 or ability > 65535) then return false end
   local weight = fields.weight ~= nil and int(fields.weight, nil) or nil
   if fields.weight ~= nil and (not weight or weight < 0 or weight > 9999) then return false end
   local beatUp = nil
@@ -2723,7 +2723,7 @@ function Battle:_caughtSheet(b, ball)
     stats = { atk = mon.stats.atk, def = mon.stats.def, spe = mon.stats.spe,
               spa = mon.stats.spa, spd = mon.stats.spd },
     types = { mon.types[1], mon.types[2] }, ability = mon.ability, heldItem = mon.heldItem,
-    holdEffect = mon.holdEffect, holdEffectParam = mon.holdParam, gender = mon.gender,
+    itemName = mon.itemName, holdEffect = mon.holdEffect, holdEffectParam = mon.holdParam, gender = mon.gender,
     friendship = mon.friendship, nature = mon.nature, catchRate = mon.catchRate,
     ivs = mon.ivs, evs = mon.evs, personality = mon.personality, otId = mon.otId,
     moves = moves, ball = ball,

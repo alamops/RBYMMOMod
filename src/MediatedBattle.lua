@@ -334,20 +334,38 @@ M.NEUTRAL_TYPES = 16
 -- states it.**  The host uploads the chart and the guest uploads moves carrying
 -- indices into it, so a guest that ordered its types differently would have
 -- every matchup read off the wrong row -- silently, and only for its own moves.
--- A plain sort of the ids is what makes that agree: two copies with the same
--- type set produce the same list whatever order their tables happened to
--- iterate in, and Lua's `pairs` order is not something either side may rely on.
+-- A sort of the ids is what makes that agree: two copies with the same type
+-- set produce the same list whatever order their tables happened to iterate
+-- in, and Lua's `pairs` order is not something either side may rely on.
 --
--- Two copies with *different* type sets still disagree, and that is the
--- residual the fingerprint gate used to cover.  It is accepted rather than
--- fixed here: refusing the fight would put the mods-incompatibility refusal
--- back, which is the thing PROTOCOL 10 exists to remove.
+-- The carts' own types come first (PROTOCOL 36), in one fixed order, and a
+-- mod's after them.  A plain alphabetical list moved every cart type a mod's
+-- sorted ahead of, so one player with DARK, STEEL and FAIRY on Red and one
+-- without read each other's GRASS and WATER off the wrong rows.  Now the cart
+-- types agree whoever runs what.  An added type is only good between copies
+-- that add the same ones: the referee reads one the host's chart lacks as
+-- neutral, and two mods' different additions can still share an index.
 --
 -- Memoised against the data table itself and weakly, so a hot reload that
 -- rebuilds `game.data` does not keep the old ordering alive.  `false` is
 -- cached for a build with no chart at all, so the walk is not repeated per
 -- battle.
 local typeOrderCache = setmetatable({}, { __mode = "k" })
+
+-- The engine's own ids, Red's fifteen and then the four the other records
+-- carry.  Ids, not matchups: the chart itself is always the player's own.
+local CART_TYPE_RANK = {}
+for rank, id in ipairs({
+  "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST",
+  "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC_TYPE", "ICE", "DRAGON",
+  "BIRD", "DARK", "STEEL", "CURSE_TYPE",
+}) do CART_TYPE_RANK[id] = rank end
+
+local function typeBefore(a, b)
+  local ra, rb = CART_TYPE_RANK[a] or math.huge, CART_TYPE_RANK[b] or math.huge
+  if ra ~= rb then return ra < rb end
+  return a < b
+end
 
 local function typeOrder(data)
   if type(data) ~= "table" then return nil end
@@ -383,7 +401,7 @@ local function typeOrder(data)
     typeOrderCache[data] = false
     return nil
   end
-  table.sort(ids)
+  table.sort(ids, typeBefore)
   -- Config.BATTLE_TYPE_MAX bounds both axes of the chart, and Wire refuses a
   -- wider one outright.  Cutting the tail is what keeps an over-wide pack
   -- fighting: the types that survive keep their matchups, and a move naming
@@ -924,7 +942,11 @@ moveOf = function(data, slot, order, generation)
   end
 
   local typeId = 0
-  if order and def and order.index[def.type] then typeId = order.index[def.type] end
+  if order and def and def.type ~= nil then
+    -- A type cut from an over-wide axis is no row of the chart: the first index
+    -- past any chart, which the referee reads as neutral.  0 is NORMAL.
+    typeId = order.index[def.type] or Config.BATTLE_TYPE_MAX
+  end
 
   local effect = 0
   local chance = 0

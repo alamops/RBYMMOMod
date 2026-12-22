@@ -4,6 +4,44 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.11] - 2026-12-22
+
+### Fixed
+
+- **Co-op battles work with WoobleDex and other species, move, item and ability
+  mods.** One modded Pokemon on any seat - yours, your partner's, the wild
+  one, a trainer's or another party's - ended the fight before it began with
+  "Someone's team couldn't be read", on FireRed, LeafGreen and Emerald even
+  when everybody had the mod. Party vs Wild, 2-on-2 trainer fights and party
+  battles now start and play through, on Red, Blue, Yellow, Gold, Silver and
+  Crystal too.
+- **Your partner does not need the mod.** A Pokemon their game does not have is
+  drawn as a stand-in under its real name and HP and fights as itself, and
+  they are paid experience for beating it. A ball is refused at a wild Pokemon
+  their game could not keep. Two species mods that number the same Pokemon
+  differently are matched by National Dex number.
+- **Mod abilities and items keep their own identity on Gen 3.** A mod ability
+  fought as Air Lock and a mod held item was reported as the carts' last item.
+  An ability the referee does not know now does nothing, and an item reaches
+  a save only if that game has it.
+- **Red and Gold matchups when only one player's mod adds types.** The added
+  types shifted every other type's place in the list, so the other player's
+  moves were read as the wrong type.
+
+### Changed
+
+- **Protocol 36.** Players and the hub must all be on 1.5.11 or newer to meet.
+  Fights between players who use no mods are unchanged. Nothing is bundled:
+  every name, number and stat is read from the player's own game and mods.
+
+### Known limits
+
+- The referee plays a mod move as a plain hit, and a mod ability not at all.
+- On Red and Gold the host's type chart decides, so a type only the partner's
+  mod adds fights as neutral.
+- When two players run different species mods, a partner's Pokemon that evolves
+  mid-fight can be drawn as the stand-in until the fight ends.
+
 ## [1.5.10] - 2026-12-21
 
 ### Fixed

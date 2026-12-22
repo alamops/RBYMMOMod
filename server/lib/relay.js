@@ -217,7 +217,10 @@ function defaultSpriteFor(generation) {
 // moves can be used; a protocol-33 hub refuses those sheets whole.
 // 35: a Gen 3 mmo.battle_party may carry its seat's own typeTable, which that
 // seat's moves fight on (a move mod's types); the chart cap is 200 triples.
-const PROTOCOL = 35;
+// 36: a Gen 3 sheet's heldItem and ability read 0..65535, not 0..376 / 0..77,
+// so item and ability mods ride whole; and Red / Gold clients count the carts'
+// own types before a mod's. Fuller note in src/Config.lua.
+const PROTOCOL = 36;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long

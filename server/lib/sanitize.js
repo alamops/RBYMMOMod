@@ -774,8 +774,11 @@ const GEN3_SPECIES_MAX = 65535; // Config.GEN3_SPECIES_MAX
 // numbers past it (WoobleDex's new moves) and the referee plays a move from
 // the row the sheet carries, not from a table of its own.
 const GEN3_MOVE_MAX = 65535; // Config.GEN3_MOVE_MAX
-const GEN3_ITEM_MAX = 376; // Config.GEN3_ITEM_MAX
-const GEN3_ABILITY_MAX = 77; // Config.GEN3_ABILITY_MAX
+// Items and abilities likewise (PROTOCOL 36): a mod numbers past the carts' 376
+// and 77, and the referee reads an item's hold effect off the sheet and gives
+// an ability past its own list no effect.
+const GEN3_ITEM_MAX = 65535; // Config.GEN3_ITEM_MAX
+const GEN3_ABILITY_MAX = 65535; // Config.GEN3_ABILITY_MAX
 const GEN3_NATURE_COUNT = 25; // Config.GEN3_NATURE_COUNT
 const GEN3_IV_MAX = 31; // Config.GEN3_IV_MAX
 const GEN3_EV_MAX = 255; // Config.GEN3_EV_MAX

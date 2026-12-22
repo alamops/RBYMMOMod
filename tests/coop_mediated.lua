@@ -5431,4 +5431,118 @@ do
   end
 end
 
+-- ------------------------------------------------------------------
+-- a monster a species mod added, on Red and Gold (src/PeerMon.lua)
+-- ------------------------------------------------------------------
+--
+-- Through the engine's own codec, which rebuilds nothing it has no record of:
+-- `theirs` is a copy whose mod adds NEWMON, `ours` one that has no such mod
+-- and holds the stand-in species.  Both rows are invented.
+
+for _, generation in ipairs({ 1, 2 }) do
+  local tag = generation == 1 and "Red mods: " or "Gold mods: "
+  local function gameOver(species)
+    local dex = setmetatable(species, { __index = data.pokemon })
+    local game = newGame()
+    game.data = setmetatable({ pokemon = dex }, { __index = data })
+    game.generation, game.save.generation = generation, generation
+    return game
+  end
+  local function record(name, dexNo, extra)
+    local def = {}
+    for k, v in pairs(data.pokemon[SPECIES]) do def[k] = v end
+    def.name, def.dex = name, dexNo
+    def.baseStats = { hp = 60, attack = 90, defense = 50, speed = 70, special = 40,
+                      specialAttack = 40, specialDefense = 45 }
+    for k, v in pairs(extra or {}) do def[k] = v end
+    return def
+  end
+  local theirs = gameOver({ NEWMON = record("NEWMON", 700, { baseExp = 210 }) })
+  local ours = gameOver({ DITTO = record("BLANKY", 132) })
+  local modded = mon(77, 40)
+  modded.species, modded.stats.hp, modded.otId = "NEWMON", 90, 3
+
+  local cartOnly = CoopBattle.packParty({ mon(60, 40) }, theirs)
+  check(cartOnly ~= nil, tag .. "a cart party packs")
+  local base1 = data.pokemon[SPECIES].dex
+  if tonumber(base1) and base1 <= 151 then
+    eq(cartOnly[1].mmo, nil, tag .. "...exactly as before")
+  end
+  local packed = CoopBattle.packParty({ modded }, theirs)
+  eq(packed and packed[1].mmo and packed[1].mmo.name, "NEWMON", tag .. "a modded one says its name")
+  local known = CoopBattle.unpackParty(theirs, packed)
+  eq(known and known[1].species, "NEWMON", tag .. "a copy with the mod reads it as itself")
+  eq(known and known[1].foreign, nil, tag .. "...and no stand-in")
+  local seen = CoopBattle.unpackParty(ours, packed)
+  check(seen ~= nil, tag .. "a copy without the mod still reads the team")
+  eq(seen and seen[1].species, "DITTO", tag .. "...drawn as the stand-in")
+  eq(seen and seen[1].nickname, "NEWMON", tag .. "...under its real name")
+  eq(seen and seen[1].stats.hp, 90, tag .. "...with its real maximum HP")
+  eq(seen and seen[1].hp, 77, tag .. "...and what it has left")
+  eq(CoopBattle.unpackParty(gameOver({}), packed), nil,
+     tag .. "with nothing to stand in for it the team is refused, not guessed")
+
+  -- A regional form keeps its base's Dex number, inside the cart's range.
+  local forms = gameOver({ BASEMON = record("BASEMON", 19), BASEMON_ODD = record("ODD BASE", 19, { baseExp = 99 }) })
+  local odd = mon(50, 40)
+  odd.species, odd.stats.hp = "BASEMON_ODD", 66
+  local oddSeen = CoopBattle.unpackParty(ours, CoopBattle.packParty({ odd }, forms))
+  eq(oddSeen and oddSeen[1].nickname, "ODD BASE", tag .. "a form with a cart Dex number says its name")
+  eq(oddSeen and oddSeen[1].foreign.yield, 99, tag .. "...and what it is worth")
+
+  -- What the partner without the mod can do about it.
+  local fight = setmetatable({ game = ours, wildCatchMon = nil,
+    sim = { slots = { { side = "a", owner = "ann", party = {} }, { side = "b", party = seen } } } },
+    { __index = CoopBattle })
+  eq(fight:canKeepWild(), false, tag .. "a ball is refused at what this copy could not keep")
+  fight.sim.slots[2].party = { mon(20, 10) }
+  eq(fight:canKeepWild(), true, tag .. "...and thrown at anything it could")
+
+  -- The knockout is priced off what the owner said of the species.
+  if generation == 1 then
+    local Experience = require("src.battle.Experience")
+    ours.save.party = { mon(60, 40) }
+    local winner = ours.save.party[1]
+    winner.exp = 8000
+    local slots = npcSlots()
+    slots[1].party = ours.save.party
+    local sc = screen({ slots = slots, mine = 1, mode = "coop_wild", selfId = "ann", battleId = "cbm" })
+    sc.game = ours
+    sc.sim.slots[3].party = seen
+    sc.mediated = true
+    sc.medSlots = { [0] = 1, [1] = 2, [2] = 3, [3] = 4 }
+    sc.medFields = { [1] = 0, [2] = 1, [3] = 2, [4] = 3 }
+    local PeerMon = need("PeerMon")
+    local def = PeerMon.foreignDef(sc.sim.slots, "NEWMON")
+    eq(def and def.baseExp, 210, tag .. "the owner's yield is known")
+    sc:onBattleEvent({ battle = "cbm", seq = 1, t = "faint", slot = 2, side = "b", text = "NEWMON" })
+    sc:onBattleEvent({ battle = "cbm", seq = 2, t = "exp", slot = 0, species = "NEWMON",
+                       speciesId = "NEWMON", level = 20, participants = 1 })
+    sc:onBattleEvent({ battle = "cbm", seq = 3, t = "turn" })
+    eq(winner.exp - 8000, def and Experience.gainFor(def, 20, false, 1, false),
+       tag .. "the partner without the mod is paid for the knockout")
+    eq(winner.statExp.attack, 90, tag .. "...stat experience and all")
+  end
+end
+
+-- The type axis two copies share, when only one of them adds types: every cart
+-- type sits at the same index on both, whatever the mod's sort would do.
+do
+  local typeOrder = need("MediatedBattle").typeOrder
+  local cart = { "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST",
+                 "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC_TYPE", "ICE", "DRAGON" }
+  local function chart(extra)
+    local types = {}
+    for _, id in ipairs(cart) do types[id] = {} end
+    for _, id in ipairs(extra) do types[id] = {} end
+    return typeOrder({ type_chart = { types = types, matchups = {} } })
+  end
+  local plain, modded = chart({}), chart({ "DARK", "STEEL", "FAIRY", "AETHER" })
+  local same = true
+  for _, id in ipairs(cart) do same = same and plain.index[id] == modded.index[id] end
+  check(same, "a mod's types move no cart type's index")
+  eq(#modded.ids, #cart + 4, "...and are all on the axis")
+  eq(modded.ids[#modded.ids], "FAIRY", "...last, in one order")
+end
+
 T.finish("coop_mediated")
