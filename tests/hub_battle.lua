@@ -1368,7 +1368,8 @@ do
   ok(record.sim ~= nil, "the fight is live before the learn")
   local live = record.sim.byId[fight.ann.client.id].mons[1]
   live.moves = {
-    { id = "OLD", pp = 10, power = 40, accuracy = 255, type = 0, effect = 0, chance = 0 },
+    { id = "OLD", pp = 10, power = 40, accuracy = 255, type = 0, effect = 0, chance = 0,
+      extra = { drain = 50 } },
   }
   local function payload(moves)
     return { mon = 0, moves = moves }
@@ -1376,8 +1377,11 @@ do
   ok(hub:applyBattleMoveset(record, fight.ann.client, payload({
     { id = "OLD", pp = 99, power = 999, accuracy = 255, type = 0, effect = 0, chance = 0 },
     { id = "NEW", pp = 20, power = 80, accuracy = 255, type = 0, effect = 0, chance = 0,
-      name = "New" },
+      name = "New", extra = { flinch = 20 } },
   })), "an append of one slot is accepted")
+  eq(live.moves[2] and live.moves[2].extra and live.moves[2].extra.flinch, 20,
+     "a learned mod move brings its effect (PROTOCOL 37)")
+  eq(live.moves[1].extra and live.moves[1].extra.drain, 50, "an unchanged one keeps the hub's")
   eq(live.moves[2] and live.moves[2].id, "NEW", "the Lua hub holds the learned move")
   eq(live.moves[1].pp, 10, "unchanged slot keeps hub PP")
   eq(live.moves[1].power, 40, "and hub power, not the client's rewrite")
@@ -1614,7 +1618,7 @@ local function move3(o)
     id = o.id or "TAP3", num = o.num or 33, pp = o.pp or 20, maxPp = o.maxPp or 20,
     power = o.power or 90, type = o.type or 0, accuracy = o.accuracy or 100,
     effect = o.effect or 0, chance = o.chance or 0, target = o.target or 0,
-    priority = o.priority or 0, flags = o.flags or 51, name = o.name,
+    priority = o.priority or 0, flags = o.flags or 51, name = o.name, extra = o.extra,
   }
 end
 
@@ -1868,13 +1872,15 @@ do
   local record = hub.battles[id]
   local fighter = record.sim.byId[ann.id]
   local learned = move3({ id = "SHIELD3", num = 182, power = 0, accuracy = 0,
-                          effect = 111, target = 16, priority = 3, flags = 0 })
+                          effect = 111, target = 16, priority = 3, flags = 0,
+                          extra = { self = { def = 1 } } })
   hub:receive(ann, { type = Wire.BATTLE_MOVESET, battle = id, mon = 0,
                      moves = { move3(), learned } })
   local row = fighter.mons[1].moves[2]
   eq(row and row.num, 182, "the learned row keeps its move number")
   eq(row and row.priority, 3, "its priority")
   eq(row and row.target, 16, "and its target")
+  eq(row and row.extra and row.extra.self.def, 1, "and a mod's own effect")
   ok(fighter.b.moves == fighter.mons[1].moves, "the active battler fights with the new list")
   eq(fighter.mons[1].moves[1].pp, 20, "the unchanged slot keeps the hub's PP")
 end

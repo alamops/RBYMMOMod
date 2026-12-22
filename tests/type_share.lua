@@ -1,4 +1,4 @@
--- One fight, several type charts on Red and Gold (PROTOCOL 38):
+-- One fight, several type charts on Red and Gold (PROTOCOL 37):
 -- src/BattleSim/TypeShare.lua, and src/Hub.lua refereeing with it.
 --
 -- Run: luajit tests/type_share.lua            the checks
@@ -49,11 +49,12 @@ local function join(hub, name, generation)
 end
 
 -- `second`: a stronger NORMAL move beside the first.  `counter`: Gold's COUNTER.
-local function sheet(generation, monType, moveType, spc, second, counter)
+-- `extra`: a move mod's own effect on the first move.
+local function sheet(generation, monType, moveType, spc, second, counter, extra)
   local stats = generation == 2 and { atk = 100, def = 100, spe = 50, spa = 60, spd = 140 }
     or { atk = 100, def = 100, spd = 50, spc = spc or 60 }
   local moves = { { id = "thump", pp = 20, power = counter and 1 or 60, accuracy = 255,
-    type = moveType, effect = counter and 122 or 0, chance = 0 } }
+    type = moveType, effect = counter and 122 or 0, chance = 0, extra = extra } }
   if second then
     moves[2] = { id = "bump", pp = 20, power = 70, accuracy = 255, type = 0, effect = 0, chance = 0 }
   end
@@ -92,19 +93,22 @@ local function duel(generation, ruleset, ann, bob)
   hub:receive(a, ruleset)
   for client, seat in pairs({ [a] = ann, [b] = bob }) do
     hub:receive(client, { type = Wire.BATTLE_PARTY, battle = id, typeChart = seat.chart,
-      mons = { sheet(generation, seat.mon, seat.move, seat.spc, seat.second, seat.counter) } })
+      mons = { sheet(generation, seat.mon, seat.move, seat.spc, seat.second, seat.counter, seat.extra) } })
   end
   local sim = hub.battles[id].sim
   local auto = sim:_autoChoice(sim.byId[b.id])
   peer.outbox = {}
   hub:receive(a, { type = Wire.BATTLE_CHOICE, battle = id, action = "fight", move = 0 })
   hub:receive(b, { type = Wire.BATTLE_CHOICE, battle = id, action = "fight", move = 0 })
-  local dealt = { a = 0, b = 0 }
+  local dealt = { a = 0, b = 0, drain = 0 }
   for _, msg in ipairs(peer.outbox) do
     if msg.type == Wire.BATTLE_EVENT and msg.t == "damage" then dealt[msg.side] = msg.amount end
+    if msg.type == Wire.BATTLE_EVENT and msg.t == "msg" and tostring(msg.text):find("Sucked health", 1, true) then
+      dealt.drain = 1
+    end
   end
   dealt.auto = auto and auto.move
-  return dealt.a .. "/" .. dealt.b .. "/" .. tostring(dealt.auto), dealt
+  return dealt.a .. "/" .. dealt.b .. "/" .. tostring(dealt.auto) .. "/" .. dealt.drain, dealt
 end
 
 local CART = { ids = { "NORMAL", "ROCK", "FIRE" } }
@@ -156,6 +160,11 @@ for generation = 1, 2 do
   eq(stray.a > 0, true, tag .. "an index past the host's axis is not the guest's new type")
   local unnamed = run("unnamed", mistRules(generation), { chart = MIST, mon = 1, move = 0 }, { mon = 3, move = 4 })
   eq(unnamed.a > 0, true, tag .. "a party with no chart is read on the host's axis")
+  -- A move mod's type and effect on one row: renumbered, it keeps its effect.
+  local sip = run("sip", rules(generation), { chart = CART, mon = 1, move = 2 },
+    { chart = GLOW, mon = 3, move = 3, extra = { drain = 50 } })
+  eq(sip.a, glow.a, tag .. "a mod type's move with a mod effect hits as super effective")
+  eq(sip.drain, 1, tag .. "and plays the effect")
   if generation == 2 then
     -- ANN's GLOW is Physical and BOB's Special: her move is what she says it is.
     local back = run("counter", mistRules(2), { chart = MIST, mon = 1, move = 4 },
@@ -165,6 +174,9 @@ for generation = 1, 2 do
   TypeShare.RANKED["1v1"] = true
   local guest = run("rankedGuest", rules(generation), { chart = CART, mon = 1, move = 2 }, { chart = GLOW, mon = 3, move = 3 })
   eq(guest.b > 0 and guest.a < glow.a * 0.6, true, tag .. "ranked: the guest's mod type is neutral both ways")
+  local rankedSip = run("rankedSip", rules(generation), { chart = CART, mon = 1, move = 0 },
+    { chart = GLOW, mon = 3, move = 3, extra = { drain = 50 } })
+  eq(rankedSip.a < glow.a * 0.6 and rankedSip.drain == 1, true, tag .. "ranked: neutral, and its effect still plays")
   local host = run("rankedHost", mistRules(generation), { chart = MIST, mon = 1, move = 3 }, { chart = CART, mon = 1, move = 0 })
   eq(host.b > plain.b * 0.8, true, tag .. "ranked: and so is the host's")
   local cart = run("rankedCart", rules(generation), { chart = CART, mon = 2, move = 0 }, { chart = GLOW, mon = 3, move = 1 })

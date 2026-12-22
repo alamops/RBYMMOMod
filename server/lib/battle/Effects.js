@@ -17,6 +17,7 @@
 // The two condition penalties are Status' formulas (and its vectors'); the
 // stat machinery below is where they are written into a battle stat.
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 // The lines below name battlers the way the cart's <USER> / <TARGET> do:
 // through Events.named (contract K17), with the cart's breaks (K18); an
 // event's own `text` is the same line read plain (Events.plain).
@@ -898,7 +899,7 @@ function copyMoveRow(m) {
     pp: Math.max(0, int(m.pp, 0)), maxPp: m.maxPp,
     power: Math.max(0, int(m.power, 0)), accuracy: Math.max(0, int(m.accuracy, 255)),
     type: Math.max(0, int(m.type, 0)), effect: Math.max(0, int(m.effect, 0)),
-    chance: Math.max(0, int(m.chance, 0)), highCrit: m.highCrit === true,
+    chance: Math.max(0, int(m.chance, 0)), highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
     ppUps: m.ppUps, basePp: m.basePp,
   };
 }
@@ -1428,7 +1429,7 @@ function applyPrimary(ctx) {
       type: Math.max(0, int(source.type, 0)),
       effect: Math.max(0, int(source.effect, 0)),
       chance: Math.max(0, int(source.chance, 0)),
-      highCrit: source.highCrit === true,
+      highCrit: source.highCrit === true, extra: MoveExtra.copy(source.extra),
     };
     out.animates = true;
     // MimicLearnedMoveText, "<USER>\nlearned\n<MOVE>!".
@@ -1502,7 +1503,7 @@ function applyPrimary(ctx) {
       type: Math.max(0, int(m.type, 0)),
       effect: Math.max(0, int(m.effect, 0)),
       chance: Math.max(0, int(m.chance, 0)),
-      highCrit: m.highCrit === true,
+      highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
     }));
     userMon.transformed = true;
     out.animates = true;
@@ -1670,6 +1671,23 @@ function inflict(out, fighter, mon, status, wire) {
 // "The player's turn" is `playerMover`, the owner's rule. No other side
 // effect plays one: a flinch, a stat drop, a confusion side effect say
 // nothing or only their line.
+// A content mod's stage changes (the row's `extra`, lib/moveExtra.js) on one
+// monster, each narrated and glitched as any other (`applyStatChange`); a stage
+// already at its end is passed over in silence. ctx: set, fighter, mon, mover,
+// nonMover. Returns { any, messages, events }.
+function extraStages(ctx) {
+  const out = { any: false, messages: [], events: [] };
+  for (const stat of MoveExtra.STATS) {
+    if (ctx.set[stat] && ctx.mon.stages[stat] !== undefined) {
+      if (applyStatChange(out, ctx.fighter, ctx.mon, stat, ctx.set[stat],
+        ctx.mover, ctx.nonMover, true)) {
+        out.any = true;
+      }
+    }
+  }
+  return out;
+}
+
 function applySide(ctx) {
   const out = { proc: false, messages: [], events: [] };
   const c = ctx || {};
@@ -2488,6 +2506,7 @@ module.exports = {
   COMPUTER_DROP_MISS,
   sideThreshold,
   applySide,
+  extraStages,
   isMultihit,
   hitCount,
   isFixedDamage,

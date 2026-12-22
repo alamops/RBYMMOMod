@@ -181,6 +181,7 @@ const Damage = require('./Damage.js');
 const Accuracy = require('./Accuracy.js');
 const Crit = require('./Crit.js');
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 const Effects = require('./Effects.js');
 const Rng = require('./Rng.js');
 const Events = require('./events.js');
@@ -561,7 +562,7 @@ function copyMove(raw) {
     type: Math.max(0, int(raw.type, 0)),
     effect: Math.max(0, int(raw.effect, 0)),
     chance: Math.max(0, int(raw.chance, 0)),
-    highCrit: raw.highCrit === true,
+    highCrit: raw.highCrit === true, extra: MoveExtra.copy(raw.extra),
     // Contract K8: the sheet's raw GetMovePriority number and the slot's PP
     // Ups (the Lua twin explains). Absent stays absent.
     priority: optInt(raw.priority, 0, 255),
@@ -1106,6 +1107,30 @@ function copyCountTypes(raw) {
 // The between-turn held-item routines' seat filter: null is the whole field.
 function inSet(only, fighter) {
   return only === null || only === undefined || only.has(fighter);
+}
+
+// ------------------------------------------------------------------
+// a content mod's own effect (the row's `extra`, lib/moveExtra.js)
+// ------------------------------------------------------------------
+//
+// Played with the cart's own routines, so a Substitute, Mist, Safeguard, a type and
+// the cart's odds (its 1/256 miss included) answer it as they answer any effect:
+// the ids below are the side effects and primaries that carry each status.
+// Only a row with no cart effect of its own (effect 0) reads it.
+const EXTRA_SIDE = {
+  PSN: 2, TOX: 2, BRN: 4, FRZ: 5, PAR: 6, CNF: 76,
+};
+const EXTRA_PRIMARY = {
+  SLP: 32, PSN: 66, TOX: 105, PAR: 67, CNF: 49,
+};
+const EXTRA_FLINCH = 31;
+
+function extraOf(move, effectId) {
+  return (effectId === 0 && move.extra) || null;
+}
+
+function extraSub(mon) {
+  return int(mon.substitute, 0) > 0;
 }
 
 // ------------------------------------------------------------------
@@ -5379,12 +5404,151 @@ class Battle {
     });
   }
 
+  // An added effect's chance on one BattleRandom; none is drawn for a sure one.
+  _extraLands(chanceIn) {
+    const chance = int(chanceIn, 100);
+    return chance >= 100 || this.rng.byte() < Math.floor(chance * 255 / 100);
+  }
+
+  _extraStages(fighter, mon, set) {
+    const result = Effects.extraStages({ set, fighter, mon });
+    this._sayLines(result);
+    for (const entry of result.events) this._emit(entry.kind, entry.fields);
+    return result.any;
+  }
+
+  // What stops a drop on the target: 'mist', or 'missed' for BattleCommand_
+  // StatDown's `.ComputerMiss` byte (none against a locked-on target).
+  _extraDropStop(fighter, defender, set) {
+    if (!MoveExtra.lowers(set)) return null;
+    if (defender.mist) return 'mist';
+    if (isComputerSeat(this.mode, fighter) && defender.lockOn !== true
+        && this.rng.byte() < Effects.COMPUTER_DROP_MISS) {
+      return 'missed';
+    }
+    return null;
+  }
+
+  _extraAilment(fighter, mon, target, defender, status, chance, move) {
+    if (status === 'SLP') {
+      if (extraSub(defender) || Effects.hasMajorStatus(defender) || this._safeguarded(target)
+          || !this._extraLands(chance)) {
+        return;
+      }
+      this._applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move);
+      return;
+    }
+    this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+      this._extraLands(chance), move);
+  }
+
+  // The drain or recoil, after the damage and before `checkfaint` as SapHealth
+  // and BattleCommand_Recoil are, on the HP the hits took.
+  _extraDrain(fighter, mon, defender, x, dealt) {
+    if (!x.drain || (x.drain > 0 && dealt <= 0) || mon.hp <= 0) return;
+    const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
+    if (x.drain > 0) {
+      this._heal(fighter, mon, amount);
+      this._say(`Sucked health from\n${nameOf(defender)}!`);
+    } else {
+      this._say(`${nameOf(mon)}'s\nhit with recoil!`);
+      this._damage(fighter, mon, amount, null, true, this.bondPending !== null);
+    }
+  }
+
+  // After `checkfaint`: the user's own stages, then the target's stages,
+  // status and flinch.
+  _extraHit(fighter, mon, target, defender, move, x) {
+    if (x.self && mon.hp > 0 && this._extraLands(x.chance)) {
+      this._extraStages(fighter, mon, x.self);
+    }
+    if (defender.hp <= 0 || mon.hp <= 0) return;
+    if (x.foe && !this._extraDropStop(fighter, defender, x.foe) && !extraSub(defender)
+        && this._extraLands(x.chance)) {
+      this._extraStages(target, defender, x.foe);
+    }
+    if (x.status) {
+      this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move);
+    }
+    if (x.flinch) {
+      this._applySide(fighter, mon, target, defender, EXTRA_FLINCH, this._extraLands(x.flinch), move);
+    }
+  }
+
+  // A power-0 move. One that only inflicts a status the cart has a routine for
+  // is that routine, whole. Anything else aimed at the target takes one
+  // `checkhit` (PROTECT and a vanished target included), then Safeguard, Mist
+  // and a substitute, then stages, status and healing.
+  _extraStatus(fighter, mon, target, defender, move, x, targetSlot, called) {
+    if (x.status && EXTRA_PRIMARY[x.status] && !(x.self || x.foe || x.heal)) {
+      this._statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
+        targetSlot, called);
+      return;
+    }
+    const { choice } = fighter;
+    const failed = (line) => {
+      this.lastAttackMissed = true;
+      this._noAnim();
+      this._say(line);
+      this._markLastMove(mon, choice.move);
+    };
+    if (x.foe || x.status || (x.heal && x.healFoe)) {
+      if (this._checkHit(mon, defender, move, 0) !== 'hit') {
+        this.curDamage = 0;
+        failed(Effects.missLine(mon));
+        return;
+      }
+      if (x.status && !x.foe && this._safeguarded(target)) {
+        failed(`${nameOf(defender)}\nis protected by\nSAFEGUARD!`);
+        return;
+      }
+      const stop = x.foe ? this._extraDropStop(fighter, defender, x.foe) : null;
+      if (stop === 'mist') {
+        failed(Effects.mistLine(defender));
+        return;
+      }
+      if (stop || extraSub(defender)) {
+        failed('But it failed!');
+        return;
+      }
+    }
+    let worked = false;
+    if (x.self && this._extraStages(fighter, mon, x.self)) worked = true;
+    if (x.foe && this._extraStages(target, defender, x.foe)) worked = true;
+    if (x.status) {
+      const { status } = defender;
+      const confusion = int(defender.confusion, 0);
+      this._extraAilment(fighter, mon, target, defender, x.status, 100, move);
+      if (defender.status !== status || int(defender.confusion, 0) !== confusion) worked = true;
+    }
+    if (x.heal) {
+      const seat = x.healFoe ? target : fighter;
+      const who = x.healFoe ? defender : mon;
+      if (who.hp < who.maxHp) {
+        const sand = x.sandHeal && this._weatherKind() === 'sandstorm';
+        this._heal(seat, who, Math.max(1, Math.floor(who.maxHp * (sand ? x.sandHeal : x.heal) / 100)));
+        this._say(`${nameOf(who)}\nregained health!`);
+        worked = true;
+      }
+    }
+    if (!worked) {
+      failed('But it failed!');
+      return;
+    }
+    this._markLastMove(mon, choice.move);
+  }
+
   // A 0-power move after `usedmovetext` (the Lua twin explains): the field
   // moves Turn runs itself, or `checkhit` (none for Effects.NO_CHECKHIT), then
   // the script's own command -- on a miss too for the commands that read
   // wAttackMissed (Effects.READS_MISS, wave 4) and the `checkhit` scripts Turn
   // runs (Effects.TURN_COMMANDS).
   _statusMove(fighter, mon, target, defender, move, effectId, targetSlot, called) {
+    const x = extraOf(move, effectId);
+    if (x) {
+      this._extraStatus(fighter, mon, target, defender, move, x, targetSlot, called);
+      return;
+    }
     const choice = fighter.choice;
     if (Effects.FIELD_MOVES[effectId]) {
       if (effectId === Effects.PROTECT || effectId === Effects.ENDURE) {
@@ -5652,8 +5816,9 @@ class Battle {
     // the first, the target still standing. `curDamage` is wCurDamage after
     // the hit's `applydamage` -- 0 when a substitute took it -- which RECOIL
     // reads.
-    const multihit = Effects.isMultihit(effectId);
-    let hits = Effects.fixedHits(effectId);
+    const x = extraOf(move, effectId) || {};
+    const multihit = Effects.isMultihit(effectId) || x.multi === true || x.hits !== undefined;
+    let hits = x.hits || Effects.fixedHits(effectId);
     let totalDealt = 0;
     let curDamage = 0;
     let made = 0;
@@ -5689,7 +5854,7 @@ class Battle {
       totalDealt += curDamage;
       if (multihit) this._buildRage(defender);
       if (index === 1 && defender.hp > 0) {
-        if (effectId === 29) {
+        if (effectId === 29 || x.multi) {
           hits = Effects.multiHitCount(this.rng);
         } else if (effectId === Effects.TRIPLE_KICK) {
           hits = Effects.tripleKickCount(this.rng);
@@ -5755,6 +5920,7 @@ class Battle {
     }
 
     // `checkfaint`: DESTINY BOND, after the drain / PAY DAY / THIEF / recoil.
+    this._extraDrain(fighter, mon, defender, x, totalDealt);
     this._settleBond();
 
     if (!multihit) this._buildRage(defender);
@@ -5767,6 +5933,7 @@ class Battle {
     if (defender.hp > 0) {
       this._applySide(fighter, mon, target, defender, effectId, effectHit, move);
     }
+    this._extraHit(fighter, mon, target, defender, move, x);
 
     // A substitute absorbs HP (including the breaking hit), so totalDealt
     // stays 0. Do not then apply a foe primary onto the mon behind it.

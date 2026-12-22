@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * One fight, several type charts (Gen 1 / Gen 2, PROTOCOL 38).
+ * One fight, several type charts (Gen 1 / Gen 2, PROTOCOL 37).
  *
  * Node twin of src/BattleSim/TypeShare.lua, line for line; the reasoning is in
  * that header. In short: each human party states its own type axis by name and

@@ -447,6 +447,64 @@ do
   eq(red[1].highCrit, true, "Gen 1: the resend keeps the HIGH_CRIT fallback")
 end
 
+-- A move mod's own effect (PROTOCOL 37): its engine record names an effect no
+-- cart has, so the sheet asks the mod what the move does.
+do
+  stubMod.find = function(id)
+    if id ~= "national_dex_gen3" then return nil end
+    return { exports = { moveById = function(move)
+      if move ~= "SIP" and move ~= "SPARK" then return nil end
+      return { category = "damage", drain = 50, critRate = 1, target = "selected-pokemon" }
+    end } }
+  end
+  local function records(plain)
+    return { moves = {
+      SIP = { name = "SIP", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = "SOME_MOD_SIP" },
+      SPARK = { name = "SPARK", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = plain },
+    } }
+  end
+  local known = { moves = { { id = "SIP", pp = 10 }, { id = "SPARK", pp = 10 } } }
+  for generation, plain in ipairs({ "NO_ADDITIONAL_EFFECT", "EFFECT_NORMAL_HIT" }) do
+    local G = "Gen " .. generation .. ": "
+    local rows = Mediated.sheetMoves({ generation = generation, data = records(plain) }, known)
+    eq(rows[1].extra and rows[1].extra.drain, 50, G .. "a mod move carries what its mod says it does")
+    eq(rows[1].effect, 0, G .. "on the plain-hit effect")
+    eq(rows[1].highCrit, true, G .. "and its critical rate")
+    eq(rows[2].extra, nil, G .. "a move with a cart effect is not asked about")
+  end
+  -- The Metronome pool is one line of the ruleset, and both hubs close a
+  -- connection over a line past 64 KiB: a big move mod's effects must fit it.
+  stubMod.find = function()
+    return { exports = { moveById = function()
+      return { category = "damage-lower", target = "all-opponents", statChance = 100, critRate = 1,
+        statChanges = { { stat = "attack", change = -1 }, { stat = "defense", change = -1 },
+          { stat = "special-attack", change = -1 }, { stat = "special-defense", change = -1 },
+          { stat = "speed", change = -1 }, { stat = "accuracy", change = -1 } },
+        flinchChance = 100, drain = -100, minHits = 2, maxHits = 5 }
+    end } }
+  end
+  for generation = 1, 2 do
+    for _, width in ipairs({ 12, 40 }) do
+      local G = ("Gen %d, %d-letter ids: "):format(generation, width)
+      local many = {}
+      for i = 1, 300 do
+        many[("M%03d"):format(i) .. ("X"):rep(width - 4)] = { name = ("N"):rep(16), power = 120,
+          accuracy = 100, type = "NORMAL", pp = 40, effect = "SOME_MOD_HIT" }
+      end
+      local rules = Mediated.snapshotRuleset({ generation = generation,
+        data = { moves = many, type_chart = DATA.type_chart } })
+      local line = require("src.link.Json").encode(rules)
+      eq(#rules.metronomePool, Config.BATTLE_METRONOME_POOL_MAX, G .. "the pool is whole")
+      check(#line < 62 * 1024, G .. "and fits one line", tostring(#line))
+      check(rules.metronomePool[1].extra ~= nil, G .. "with effects while there is room")
+      check(Wire.battleRuleset(rules, generation) ~= nil, G .. "and reads")
+    end
+  end
+  stubMod.find = nil
+  local rows = Mediated.sheetMoves({ data = records("NO_ADDITIONAL_EFFECT") }, known)
+  eq(rows[1].extra, nil, "no move mod: a plain hit, as before")
+end
+
 -- Gold-shaped move records: the fields an imported Gold record really carries
 -- (src/import/RomExtractorGen2.lua extractMoves -- `effectChance` the percent,
 -- `effectChanceRaw` the byte, `accuracyRaw`, `effectId`; no `chance`, no

@@ -1,4 +1,4 @@
--- One fight, several type charts (Gen 1 / Gen 2, PROTOCOL 38).
+-- One fight, several type charts (Gen 1 / Gen 2, PROTOCOL 37).
 --
 -- A Red or Gold ruleset is the host's chart, and every index on the host's
 -- uploads is a place on the host's axis.  A type only another player's mod

@@ -93,7 +93,12 @@ test('a ranked fight\'s charts lose every row naming a mod type', () => {
   const held = duel(V, M, 16, 16, guard);
   assert.ok(held.said.includes('WONDER GUARD') && held.hits === 1, 'on a cart type it is what it was');
   const { RANKED } = require('./lib/battle/TypeShare');
+  const sip = { moves: [{ ...row(118, 18), extra: { drain: 50 } }] };
+  const ranked = duel(V, M, 16, 18, sip);
+  assert.ok(ranked.said.includes('energy drained') && !ranked.said.includes('effective'), ranked.said);
   RANKED.delete('1v1');
+  const open = duel(V, M, 16, 18, sip).said;
+  assert.ok(open.includes('energy drained') && open.includes('super effective'), open);
   assert.ok(duel(V, M, 16, 18).said.includes('super effective'), 'not ranked: the matchups count');
   RANKED.add('1v1');
 });

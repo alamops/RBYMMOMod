@@ -233,6 +233,7 @@ local Items     = need("BattleSim3/Items")
 local Field     = need("BattleSim3/Field")
 local Catch     = need("BattleSim3/Catch")
 local Effects   = need("BattleSim3/Effects")
+local MoveExtra = need("MoveExtra")
 local Move      = need("BattleSim3/Move")
 local Residual  = need("BattleSim3/Residual")
 local Events    = need("BattleSim3/events")
@@ -427,6 +428,8 @@ local function copyMove(raw)
     -- The cart's Battle Arena Mind rating for the move (Sheet3 stamps it;
     -- Arena.mindRating), -1..1 on every cart; absent, nil.
     arenaMind = (raw.arenaMind ~= nil) and clamp(int(raw.arenaMind, 0), -128, 127) or nil,
+    -- A content mod's own effect (PROTOCOL 37, src/MoveExtra.lua); absent, nil.
+    extra    = MoveExtra.copy(raw.extra),
   }
 end
 M.copyMove = copyMove

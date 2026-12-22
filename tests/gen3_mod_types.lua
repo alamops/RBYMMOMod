@@ -119,7 +119,7 @@ eq(Config.BATTLE_TYPE_TABLE3_MAX, 200, 'the chart cap leaves room for a type mod
 -- ------- a real fight through the hub: ANN and BOB, one of them modded
 do
   local Hub, TypeShare = need('Hub'), need('BattleSim/TypeShare')
-  local function duel(chartA, chartB, a, b, ability)
+  local function duel(chartA, chartB, a, b, ability, extra)
     local hub = Hub.new({ maxPlayers = 4, generation = 3 })
     hub.forceBattleSeed = 11
     local function join(name, fill)
@@ -141,6 +141,7 @@ do
       local p = party(seat[1])
       p.type, p.battle, p.mons[1].types, p.mons[1].moves[1].type = Wire.BATTLE_PARTY, id, { seat[2] }, seat[2]
       if client == bob and ability then p.mons[1].ability, p.mons[1].abilityName = ability, 'WONDER_GUARD' end
+      if client == bob then p.mons[1].moves[1].extra = extra end
       hub:receive(client, p)
     end
     eq(hub.battles[id].sim ~= nil, true, 'the fight starts')
@@ -169,9 +170,15 @@ do
   eq(hits, 2, 'ranked: WONDER GUARD on a mod type does not stop everything')
   said, hits = duel(V, M, 16, 16, 25)
   eq(has(said, 'WONDER GUARD') and hits, 1, 'ranked: ...and on a cart type it is what it was')
+  -- A move mod's effect on a mod type's move (PROTOCOL 37).
+  said, hits = duel(V, M, 16, 18, nil, { drain = 50 })
+  eq(has(said, 'energy drained') and hits == 2 and not has(said, 'effective'), true,
+    'ranked: the type is neutral and the effect still plays')
   -- The rule goes by the fight's mode alone: the same parties, not ranked.
   TypeShare.RANKED['1v1'] = nil
   eq(has((duel(V, M, 16, 18)), 'super effective'), true, 'not ranked: the mod type keeps its matchups')
+  said = duel(V, M, 16, 18, nil, { drain = 50 })
+  eq(has(said, 'super effective') and has(said, 'energy drained'), true, 'not ranked: both count')
   TypeShare.RANKED['1v1'] = true
 end
 

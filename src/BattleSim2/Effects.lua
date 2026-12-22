@@ -25,6 +25,7 @@ local need = ...
 -- For the burn / paralysis tail of `battleStat`, so the halving and the
 -- quartering are one rule with one owner rather than a second copy here.
 local Status = need("BattleSim2/Status")
+local MoveExtra = need("MoveExtra")
 -- The HELD_PREVENT_* tokens the status commands ask about (Items.prevents).
 local Items = need("BattleSim2/Items")
 
@@ -1140,7 +1141,7 @@ local function copyMoveRow(m)
     pp = max(0, int(m.pp, 0)), maxPp = m.maxPp,
     power = max(0, int(m.power, 0)), accuracy = max(0, int(m.accuracy, 255)),
     type = max(0, int(m.type, 0)), effect = max(0, int(m.effect, 0)),
-    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true,
+    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
     priority = m.priority, ppUps = m.ppUps, basePp = m.basePp,
   }
 end
@@ -1471,6 +1472,35 @@ local function raiseStat(mon, badges, stat, delta)
   return true, after
 end
 M.raiseStat = raiseStat
+
+-- A content mod's stage changes (the row's `extra`, src/MoveExtra.lua) on one
+-- monster: RaiseStat for a raise, the -6 and battle-stat-of-1 floors for a
+-- drop, and a stage already at its end passed over in silence.  ctx: set,
+-- fighter, mon.  Returns { any, messages, events }.
+function M.extraStages(ctx)
+  local out = { any = false, messages = {}, events = {} }
+  local fighter, mon = ctx.fighter, ctx.mon
+  local badges = fighter and fighter.badges or nil
+  for _, stat in ipairs(MoveExtra.STATS) do
+    local delta = ctx.set[stat]
+    if delta and mon.stages[stat] ~= nil then
+      if delta > 0 then
+        local raised, after = raiseStat(mon, badges, stat, delta)
+        if raised then
+          local text = M.statUpLine(mon, stat, delta)
+          out.messages[#out.messages + 1] = text
+          statEvent(out, fighter, after, text)
+          out.any = true
+        end
+      elseif M.clampStage(mon.stages[stat]) > -M.STAGE_MAX
+          and not statAtFloor(mon, stat, badges) then
+        applyStatChange(out, fighter, mon, stat, delta)
+        out.any = true
+      end
+    end
+  end
+  return out
+end
 
 -- GetGender (engine/pokemon/mon_stats.asm:124-232), for CheckOppositeGender
 -- (move_effects/attract.asm): the Attack DV and the Speed DV (each DV byte's
@@ -2107,7 +2137,7 @@ function M.applyPrimary(ctx)
         type = max(0, int(m.type, 0)),
         effect = max(0, int(m.effect, 0)),
         chance = max(0, int(m.chance, 0)),
-        highCrit = m.highCrit == true,
+        highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
         priority = m.priority,
         -- SKETCH's base PP for the copy (`basePp`, wave 5).
         basePp = M.basePp(m),

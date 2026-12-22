@@ -222,9 +222,11 @@ function defaultSpriteFor(generation) {
 // 36: a Gen 3 sheet's heldItem and ability read 0..65535, not 0..376 / 0..77,
 // so item and ability mods ride whole; and Red / Gold clients count the carts'
 // own types before a mod's. Fuller note in src/Config.lua.
-// 38: a Red / Gold mmo.battle_party may carry its player's own type axis and a
-// mod's matchups (typeChart, lib/battle/TypeShare); 37 is modded move effects.
-const PROTOCOL = 38;
+// 37: a move row may carry `extra`, a content mod's own effect as data
+// (lib/moveExtra.js), and a Red / Gold mmo.battle_party its player's own type
+// axis and a mod's matchups (typeChart, lib/battle/TypeShare); a protocol-36
+// hub drops both.
+const PROTOCOL = 37;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long
@@ -1669,6 +1671,7 @@ function moveRow3(prev, nm) {
       target: pick(prev.target, nm.target),
       priority: pick(prev.priority, nm.priority),
       flags: pick(prev.flags, nm.flags),
+      extra: prev.extra,
     };
   }
   return {
@@ -1685,6 +1688,7 @@ function moveRow3(prev, nm) {
     target: nm.target,
     priority: nm.priority,
     flags: nm.flags,
+    extra: nm.extra,
   };
 }
 
@@ -1738,6 +1742,7 @@ function nextMoves12(old, incoming) {
         // next 63-PP wrap (stepPp's borrow) kept the old maximum instead of
         // re-reading GetMaxPP over the moved PP Up bits.
         basePp: prev.basePp,
+        extra: prev.extra,
       });
     } else {
       next.push({
@@ -1753,6 +1758,7 @@ function nextMoves12(old, incoming) {
         highCrit: nm.highCrit === true,
         ppUps: nm.ppUps,
         priority: nm.priority,
+        extra: nm.extra,
       });
     }
   }
@@ -3794,7 +3800,7 @@ class Relay {
     }
 
     const rules = record.ruleset;
-    // PROTOCOL 38: on Red and Gold, one type axis for every player's copy, and
+    // PROTOCOL 37: on Red and Gold, one type axis for every player's copy, and
     // each player's own matchups for the types a mod added. An NPC seat's sheet
     // is the host's, on the host's axis, and states no chart of its own.
     let shared = null;

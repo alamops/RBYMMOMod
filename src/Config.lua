@@ -291,12 +291,15 @@ M.MOD_ID = "rby_mmo"
 -- Gold count their types in (MediatedBattle.typeOrder): the carts' own types
 -- first, a mod's after, so a player with a type mod and one without mean the
 -- same type by the same index.  An older client counts them alphabetically.
--- 38 lets a Red or Gold `mmo.battle_party` carry its player's own type axis
--- and a mod's matchups (`typeChart`), so a type only one player's game knows
--- fights with its real matchups for everybody (BattleSim/TypeShare).  A
+-- 37 lets a move row carry `extra`, a content mod's own effect as data
+-- (src/MoveExtra.lua): stages, a status, flinch, drain or recoil, healing,
+-- strikes.  A protocol-36 hub drops the field and fights the plain hit.
+-- It also lets a Red or Gold `mmo.battle_party` carry its player's own type
+-- axis and a mod's matchups (`typeChart`), so a type only one player's game
+-- knows fights with its real matchups for everybody (BattleSim/TypeShare).  A
 -- protocol-36 hub would drop it and fight that type as neutral, or as whatever
--- the host's mod keeps at the same index.  37 is the modded move effects.
-M.PROTOCOL = 38
+-- the host's mod keeps at the same index.
+M.PROTOCOL = 37
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -733,7 +736,7 @@ M.MOVE_NAME_MAX = 16
 -- would refuse the modded ruleset instead of the malformed one.
 M.BATTLE_TYPE_MAX = 20
 -- How many matchups of mod-added types a Gen 1 / Gen 2 party may state
--- (PROTOCOL 38, BattleSim/TypeShare): every cell of the widest chart, each
+-- (PROTOCOL 37, BattleSim/TypeShare): every cell of the widest chart, each
 -- stated once.  Mirrored in server/lib/sanitize.js.
 M.BATTLE_TYPE_SHARE_MAX = 400
 
@@ -755,6 +758,11 @@ M.BATTLE_TYPE_SHARE_MAX = 400
 -- to a limit whose failure is a dropped connection.  Twin of
 -- server/lib/sanitize.js METRONOME_POOL_MAX (server/twin_parity.test.js).
 M.BATTLE_METRONOME_POOL_MAX = 256
+-- ...and how many bytes of that line the pool may fill once a move mod's own
+-- effects (`extra`, PROTOCOL 37) ride on its rows: past it the last rows go
+-- without theirs (MediatedBattle fitPool).  The rest of the 64 KiB is the chart
+-- and its names, under 6 KB at their widest.
+M.BATTLE_METRONOME_POOL_BYTES = 56 * 1024
 
 -- The Gen 3 ruleset's two lists (docs/plans/gen3-battle-sheet.md §3).
 --
@@ -1712,6 +1720,11 @@ M.GEN3_EV_TOTAL_MAX = 510
 -- answered the `battle.mon_pic` hook. Order is preference. A mod that is not
 -- installed is skipped; none installed is the vanilla look.
 M.SPRITE_MOD_IDS = { "g9-battle-sprites-gen3", "g9-battle-sprites" }
+
+-- MOVE_MOD_IDS: move mods whose exports describe what their moves do
+-- (src/ModMoves.lua names the exports). Order is preference; one that is not
+-- installed is skipped.
+M.MOVE_MOD_IDS = { "national_dex_gen3" }
 
 -- The box a sprite mod's pic is fitted into on the classic stage, per
 -- generation and side, at the size the stage draws it: Red's 7x7-tile front

@@ -46,6 +46,7 @@ const Abilities = require('./Abilities.js');
 const Items = require('./Items.js');
 const Field = require('./Field.js');
 const Effects = require('./Effects.js');
+const MoveExtra = require('../moveExtra.js');
 const {
   int, truthy, isTable, mod, at,
 } = require('./lua.js');
@@ -444,6 +445,8 @@ Bm.copyMove = function copyMove(row) {
   // Lua `{ id = row.id, name = row.name }` leaves the key out when the value is nil.
   if (row.id != null) out.id = row.id;
   if (row.name != null) out.name = row.name;
+  const extra = MoveExtra.copy(row.extra);
+  if (extra !== null) out.extra = extra;
   return out;
 };
 
@@ -542,6 +545,7 @@ Bm.emitMovesOf = function emitMovesOf(b, real) {
     const row = this.copyMove(m);
     if (typeof row.id !== 'string' || row.id === '') row.id = 'MOVE';
     if (typeof m.name !== 'string' || m.name === '') delete row.name;
+    delete row.extra; // the referee's to play; a client shows the list
     list.push(row);
   }
   if (list.length === 0) return undefined;
@@ -1480,6 +1484,10 @@ function preChecks(C) {
     fail(C);
     return true;
   }
+  if (Effects.extraFails(C)) {
+    fail(C);
+    return true;
+  }
   if (eff === E.DREAM_EATER && (int(target.substituteHP, 0) > 0
       || Status.normalise(target.mon.status) !== 'SLP')) {
     fail(C, `${B.nameOf(target)} wasn't affected!`);
@@ -1927,6 +1935,8 @@ M.hit = function hit(C) {
   // ppreduce, then straight to critcalc / damagecalc.
   if (!truthy(C.opts.pursuit) && !C.accuracyCheck('normal', true)) {
     onMiss(C);
+    Effects.extraCost(C);
+    if (truthy(C.checkUserFaint)) C.tryFaintUser();
     return;
   }
 
@@ -1936,6 +1946,16 @@ M.hit = function hit(C) {
   const { target } = C;
   const calcExtra = {};
   if (truthy(magnitude)) calcExtra.power = magnitude.power;
+  // A content mod's own power rule and sure critical hit (Effects.extraPower;
+  // the armours and the scripted fights' no-crit gate still stand).
+  const { extra } = C.move;
+  if (truthy(extra)) {
+    if (!truthy(calcExtra.power)) calcExtra.power = Effects.extraPower(C);
+    if (truthy(extra.crit) && !truthy(B.critGate()) && target.ability !== 'BATTLE_ARMOR'
+        && target.ability !== 'SHELL_ARMOR') {
+      calcExtra.forceCrit = true;
+    }
+  }
 
   if (eff === E.ROLLOUT) {
     const [, f] = Types.typeCalc(B.typeTable, int(C.move.type, 0), target.type1, target.type2,
@@ -2011,6 +2031,12 @@ M.hit = function hit(C) {
   } else if (eff === E.DOUBLE_HIT || eff === E.TWINEEDLE) {
     nHits = 2;
     isMulti = true;
+  } else if (truthy(extra) && truthy(extra.multi)) {
+    nHits = multiHitCount(C);
+    isMulti = true;
+  } else if (truthy(extra) && truthy(extra.hits)) {
+    nHits = extra.hits;
+    isMulti = true;
   }
 
   let landed = 0;
@@ -2027,6 +2053,8 @@ M.hit = function hit(C) {
     lastStatus = status;
     if (status !== 'ok' && status !== 'endured' && status !== 'hung') break;
     landed += 1;
+    // what a content mod's drain or recoil is a share of: every strike
+    C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0);
     if (status === 'endured') {
       // battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       // FOE_ENDURED jump; a single hit prints it straight away.
@@ -2062,6 +2090,7 @@ M.hit = function hit(C) {
 
   if (eff === E.ABSORB || eff === E.DREAM_EATER) drain(C);
   Effects.secondaryAfter(C);
+  Effects.extraHit(C);
   C.tryFaintTarget();
   if (truthy(C.checkUserFaint)) C.tryFaintUser();
 };
@@ -2613,9 +2642,10 @@ function resetTargetValues(C) {
   C.absorbed = null;
   C.endFrom = null;
   C.subStrike = null;
+  C.extraDealt = null;
 }
 
-function forEachTarget(C, body) {
+function eachTarget(C, body) {
   const { B } = C;
   const ttype = int(C.move.target, 0);
   if (!truthy(B.double)) return body(C);
@@ -2667,6 +2697,20 @@ function forEachTarget(C, body) {
     return undefined;
   }
   return body(C);
+}
+
+// A spread move's HP cost (Effects.extraCost) is paid after its last target,
+// so a user it knocks out has still hit everyone.
+function forEachTarget(C, body) {
+  const ttype = int(C.move.target, 0);
+  C.extraLater = truthy(C.B.double) && (ttype === T.FOES_AND_ALLY || ttype === T.BOTH);
+  eachTarget(C, body);
+  C.extraLater = false;
+  if (truthy(C.extraOwed)) {
+    C.extraOwed = false;
+    Effects.extraCost(C);
+    C.tryFaintUser();
+  }
 }
 
 // ------------------------------------------------------------------

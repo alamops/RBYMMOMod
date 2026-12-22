@@ -426,6 +426,7 @@ read as the neutral value named below, never an error).
 | `target` | bitmask | `SELECTED 0, DEPENDS 1, USER_OR_SELECTED 2, RANDOM 4, BOTH 8, USER 16, FOES_AND_ALLY 32, OPPONENTS_FIELD 64` |
 | `priority` | -7..7 | signed |
 | `flags` | 0..63 | `CONTACT 1, PROTECT 2, MAGIC_COAT 4, SNATCH 8, MIRROR_MOVE 16, KINGS_ROCK 32` |
+| `extra` | table | opt, a move mod's own effect as data (§3.5) |
 | `arenaMind` | -1..1 (kept in -128..127) | opt, solo: the cart's Battle Arena Mind rating for the move (pret `sMindRatings`, read from the player's cart; Sheet3 stamps it). Read only by the Arena's judge (§1.4); a row without it takes the rule the table follows. Not on the wire |
 
 A party is up to six sheets; a **bag** is `{ { id = <item id>, count = 1..99, name = "POTION"? }, ... }`
@@ -519,9 +520,8 @@ player's own game at runtime.
 - **Effects the referee cannot play.** The referee implements EFFECT_* 0..213.
   A move whose effect is past that is mod code only that copy runs, so
   `Sheet3.refereeEffect` sends it as EFFECT_HIT when it has power and as
-  EFFECT_SPLASH ("But nothing happened!") when it has none. Mod attacks that
-  sit on effect 0 with extra behaviour in hooks (recoil, stat drops) fight as
-  the plain hit; their extras are not played.
+  EFFECT_SPLASH ("But nothing happened!") when it has none. What the move does
+  besides rides beside it as `extra` (§3.5).
 - **Cap.** `BATTLE_TYPE_TABLE3_MAX` is 200 triples (was 150) so a type mod's
   rows fit.
 - **Ranked fights (1v1, coop_pvp) have one chart, the ruleset's.** The hub drops
@@ -529,6 +529,32 @@ player's own game at runtime.
   hands the seats none of their own, so a mod's types are neutral there and
   nobody's copy rewrites the cart's matchups. WONDER GUARD does not hold for a
   monster whose types are all unknown to the chart (`Types.unknownTo`).
+
+### 3.5 A move mod's own effect: `extra` (PROTOCOL 37, all generations)
+
+The referee runs no mod's code, so an effect it has no id for travels as data
+on the move row. `src/MoveExtra.lua` (twin `server/lib/moveExtra.js`) is the
+normative field list and its bounds: stages on the user or the target, a status
+and its odds, flinch, drain or recoil, healing, a strike count, and on Gen 3
+the crit / double / boosts / needs / cost rules. Both sanitisers refuse a row
+whose `extra` is outside the bounds and drop keys they do not know. `moves`
+events never carry it.
+
+- **Where it comes from.** `src/ModMoves.lua` asks each mod in
+  `Config.MOVE_MOD_IDS` through its exports: `moveExtra(num)` and
+  `moveRule(num)` on Gen 3 for a move past `GEN3_MOVE_LAST`; `moveById(id)` on
+  Gen 1/2 for a move whose engine effect no cart has. Another move mod is
+  supported by answering the same calls and adding its id there. A larger
+  number than the bounds allow is brought inside them.
+- **How it is played.** With each referee's own stat, status, healing and
+  accuracy routines, so Substitute, Mist, Safeguard, type immunities and
+  abilities answer it. Gen 1/2 read it only on effect 0. On a hit it comes
+  after the cart's own secondary; on a power-0 move it is the whole move, and
+  the move fails when nothing changed.
+- **Not described, so not played:** switching out, hazards, terrain, rooms and
+  other field effects, trapping, a boost for an ally, damage from an unusual stat, Z-Moves.
+- **Held together by** `tests/move_extra.lua` (`--update` writes the fixture)
+  and `server/move_extra.test.js`.
 
 ---------------------------------------------------------------------------------------------------
 

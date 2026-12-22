@@ -1,6 +1,6 @@
 'use strict';
 // Red / Gold fights where the players' copies know different types (PROTOCOL
-// 38): lib/battle/TypeShare and the relay refereeing with it. tests/type_share.lua
+// 37): lib/battle/TypeShare and the relay refereeing with it. tests/type_share.lua
 // holds the checks; this file replays its digest -- the same fights and the same
 // 200 merges -- on the Node twin. Every type and matchup is invented.
 const test = require('node:test');
@@ -22,7 +22,7 @@ function sheet(generation, seat) {
   const stats = generation === 2 ? { atk: 100, def: 100, spe: 50, spa: 60, spd: 140 }
     : { atk: 100, def: 100, spd: 50, spc: seat.spc || 60 };
   const moves = [{ id: 'thump', pp: 20, power: seat.counter ? 1 : 60, accuracy: 255,
-    type: seat.move, effect: seat.counter ? 122 : 0, chance: 0 }];
+    type: seat.move, effect: seat.counter ? 122 : 0, chance: 0, extra: seat.extra }];
   if (seat.second) moves.push({ id: 'bump', pp: 20, power: 70, accuracy: 255, type: 0, effect: 0, chance: 0 });
   return { species: 'ALPHA', level: 50, hp: 900, maxHp: 900, stats, types: [seat.mon], moves };
 }
@@ -64,10 +64,12 @@ function duel(generation, ruleset, ann, bob) {
     relay.handle(who.id, { type: 'mmo.battle_choice', battle, action: 'fight', move: 0 });
   }
   const dealt = { a: 0, b: 0 };
+  let drain = 0;
   for (const m of a.peer.outbox) {
     if (m.type === 'mmo.battle_event' && m.t === 'damage') dealt[m.side] = m.amount;
+    if (m.type === 'mmo.battle_event' && m.t === 'msg' && /Sucked health/.test(m.text)) drain = 1;
   }
-  return `${dealt.a}/${dealt.b}/${auto && auto.move}`;
+  return `${dealt.a}/${dealt.b}/${auto && auto.move}/${drain}`;
 }
 
 function fights() {
@@ -86,12 +88,14 @@ function fights() {
     run('late', mistRules(g), { chart: MIST, mon: 1, move: 4 }, { chart: GLOW, mon: 1, move: 3, second: true });
     run('stray', rules(g), { chart: CART, mon: 3, move: 0 }, { chart: GLOW, mon: 3, move: 2 });
     run('unnamed', mistRules(g), { chart: MIST, mon: 1, move: 0 }, { mon: 3, move: 4 });
+    run('sip', rules(g), { chart: CART, mon: 1, move: 2 }, { chart: GLOW, mon: 3, move: 3, extra: { drain: 50 } });
     if (g === 2) {
       run('counter', mistRules(2), { chart: MIST, mon: 1, move: 4 },
         { chart: GLOW_SPECIAL, mon: 1, move: 0, counter: true });
     }
     TypeShare.RANKED.add('1v1');
     run('rankedGuest', rules(g), { chart: CART, mon: 1, move: 2 }, { chart: GLOW, mon: 3, move: 3 });
+    run('rankedSip', rules(g), { chart: CART, mon: 1, move: 0 }, { chart: GLOW, mon: 3, move: 3, extra: { drain: 50 } });
     run('rankedHost', mistRules(g), { chart: MIST, mon: 1, move: 3 }, { chart: CART, mon: 1, move: 0 });
     run('rankedCart', rules(g), { chart: CART, mon: 2, move: 0 }, { chart: GLOW, mon: 3, move: 1 });
   }

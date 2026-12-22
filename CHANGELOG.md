@@ -4,51 +4,62 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
-## [1.5.14] - 2026-12-22
-
-### Changed
-
-- **Mod types are neutral in battles against other players on FireRed,
-  LeafGreen and Emerald too**, whoever has the mod, as they are on the older
-  games since 1.5.13. Those battles are ranked, and a mod could add a type that
-  nothing damages. This includes WoobleDex's Fairy. Co-op, trainer and wild
-  battles keep the real matchups.
-- **In those battles both players fight on one type chart, the host's**, as on
-  the older games. Until now each player's moves used their own game's chart, so
-  a mod could make its owner's moves super effective against everything.
-- Wonder Guard does not protect a Pokemon that has only mod types in those
-  battles, since nothing could be super effective against it.
-
-The hub applies this rule, so a hub or host on an older version does not.
-
-## [1.5.13] - 2026-12-22
+## [1.5.12] - 2026-12-22
 
 ### Fixed
 
+- **Modded moves do what they do.** In MMO battles a move from WoobleDex or a
+  similar mod only ever dealt plain damage, and one with no power did nothing.
+  The battle referee now plays its effect: raising and lowering stats, burns,
+  poison, sleep, paralysis, freezing and confusion, flinching, draining HP and
+  recoil, healing, and moves that strike several times. This works one-on-one
+  and in co-op, on all three generations.
+- **FireRed, LeafGreen and Emerald also play some moves' special rules:** always
+  a critical hit, double power under a condition, power that grows with stat
+  boosts, moves that only work on the first turn or against an attacker, and
+  moves that cost their user HP.
 - **Mod types on Red, Blue, Yellow, Gold, Silver and Crystal keep their real
-  matchups whoever starts the fight.** A type only your partner's or opponent's
-  mod adds fought as neutral. Each player's game now sends the matchups of the
-  types its own mods add when the battle starts, and everybody fights on them.
-  If two players' mods disagree about a type, the attacker's version decides.
-  This is for wild, trainer and co-op battles.
-- **Two mods that add different types no longer share a slot.** Types are
-  matched by name, not by their place in the list.
+  matchups in wild, trainer and co-op battles, whoever starts the fight.** A
+  type only your partner's mod adds fought as neutral. Each player's game now
+  sends the matchups of the types its own mods add when the battle starts, and
+  everybody fights on them. If two players' mods disagree about a type, the
+  attacker's version decides.
+- **Two mods that add different types no longer share a slot** on those games.
+  Types are matched by name, not by their place in the list.
 - **A mod type with a dot in its id** ("mymod.FAIRY") no longer switches off
   Gold's badge type boosts and Red's Poison and Fire side-effect checks.
   CONVERSION names such a type by the part after the dot.
 
 ### Changed
 
-- **Mod types are neutral in battles against other players** on Red, Blue,
-  Yellow, Gold, Silver and Crystal, whoever has the mod. Those battles are
-  ranked, and a mod could add a type that nothing damages.
-- **Protocol 38.** Players and the hub must all be on 1.5.13 or newer to meet.
-  Matchups between two of the game's own types still come from the player who
-  hosts the battle, so a mod cannot change those for anybody else. Nothing is
-  bundled: every type and matchup is read from the player's own game and mods.
+- **Protocol 37.** Players and the hub must all be on 1.5.12 or newer to meet.
+- **Mod types are neutral in battles against other players**, on every game and
+  whoever has the mod. Those battles are ranked, and a mod could add a type that
+  nothing damages. This includes WoobleDex's Fairy. Co-op, trainer and wild
+  battles keep the real matchups.
+- **On FireRed, LeafGreen and Emerald, both players in those battles fight on
+  one type chart, the host's**, as on the older games. Until now each player's
+  moves used their own game's chart, so a mod could make its owner's moves super
+  effective against everything.
+- Wonder Guard does not protect a Pokemon that has only mod types in those
+  battles, since nothing could be super effective against it.
+- **A modded move plays by the cart's rules.** Substitute, Mist, Safeguard,
+  type immunities and abilities stop its effect as they stop any other. The
+  referee refuses an effect larger than the official games ever gave one move,
+  and a move's drawbacks travel with its benefits.
+- Nothing is bundled: every move effect, type and matchup is read from the
+  player's own game and mods.
 
 ### Known limits
 
+- Still a plain hit, or nothing for a move without power: moves that switch a
+  Pokemon out, entry hazards, terrain, rooms and other field effects, trapping
+  moves, moves that damage with an unusual stat, and Z-Moves.
+- A mod has to describe its moves to other mods for this to work. WoobleDex
+  does; a mod that does not still fights with plain hits.
+- With a very large move mod on Red or Gold, some moves METRONOME calls are plain
+  hits, because the list the host sends has a size limit.
+- A mod ability still does nothing in an MMO battle.
 - A Red or Gold battle holds 20 types in all. A mod type past that is neutral.
 
 ## [1.5.11] - 2026-12-22

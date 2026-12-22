@@ -107,6 +107,7 @@ const Items = require('./Items.js');
 const Field = require('./Field.js');
 const Catch = require('./Catch.js');
 const Effects = require('./Effects.js');
+const MoveExtra = require('../moveExtra.js');
 const Move = require('./Move.js');
 const Residual = require('./Residual.js');
 const Events = require('./events.js');
@@ -276,6 +277,9 @@ function copyMove(raw) {
   // The cart's Battle Arena Mind rating for the move (Sheet3 stamps it;
   // Arena.mindRating); absent, absent.
   if (raw.arenaMind != null) out.arenaMind = clamp(int(raw.arenaMind, 0), -128, 127);
+  // A content mod's own effect (PROTOCOL 37, lib/moveExtra.js); absent, absent.
+  const extra = MoveExtra.copy(raw.extra);
+  if (extra !== null) out.extra = extra;
   return out;
 }
 M.copyMove = copyMove;

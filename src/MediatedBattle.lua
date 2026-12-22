@@ -87,6 +87,7 @@ local Gen3 = need("Gen3")
 local Gen3Ui = need("Gen3Ui")
 -- The Gen 3 upload (C4 sheets, ruleset, bag) and the Gen 3 award.
 local Sheet3 = need("Sheet3")
+local ModMoves = need("ModMoves")
 
 local Exp3 = need("Exp3")
 local SoloBrain = need("SoloBrain")
@@ -345,7 +346,7 @@ M.NEUTRAL_TYPES = 16
 -- sorted ahead of, so one player with DARK, STEEL and FAIRY on Red and one
 -- without read each other's GRASS and WATER off the wrong rows.  Now the cart
 -- types agree whoever runs what.  An added type's index is only this
--- copy's: since PROTOCOL 38 each party names its axis (`M.typeChart`) and the
+-- copy's: since PROTOCOL 37 each party names its axis (`M.typeChart`) and the
 -- hub matches them by name (BattleSim/TypeShare).
 --
 -- Memoised against the data table itself and weakly, so a hot reload that
@@ -472,7 +473,7 @@ local function categoryOf(data, id)
 end
 
 -- This copy's type axis by name, and what it says about the types a mod added
--- to the cart's (PROTOCOL 38): each player's party carries it, so a type only
+-- to the cart's (PROTOCOL 37): each player's party carries it, so a type only
 -- one player's game knows fights with its real matchups for everybody
 -- (BattleSim/TypeShare).  All read from this player's own game.  nil on Gen 3,
 -- whose parties carry a `typeTable`.
@@ -561,6 +562,25 @@ M.METRONOME_EXCEPT = {
 function M.timeOfDay2(game)
   local word = EvolveFx.timeOfDay2(game)
   return type(word) == "string" and word:lower() or nil
+end
+
+-- The Metronome pool inside its share of the ruleset's line
+-- (Config.BATTLE_METRONOME_POOL_BYTES): a big move mod's effects can take it
+-- past the 64 KiB at which both hubs close the connection, so the last rows
+-- lose their `extra` until it fits.  METRONOME still calls those moves, as
+-- plain hits.
+local function fitPool(pool)
+  local ok, Json = pcall(require, "src.link.Json")
+  if not ok or type(Json) ~= "table" then return pool end
+  local size = #Json.encode(pool)
+  for i = #pool, 1, -1 do
+    if size <= Config.BATTLE_METRONOME_POOL_BYTES then break end
+    if pool[i].extra then
+      size = size - #Json.encode(pool[i].extra) - #',"extra":'
+      pool[i].extra = nil
+    end
+  end
+  return pool
 end
 
 -- The ephemeral rules for one match: the type chart, as integer percent.
@@ -750,7 +770,7 @@ function M.snapshotRuleset(game, opts)
   -- randomness that this side deliberately no longer has.
   local out = { chart = chart }
   if #specialTypes > 0 then out.specialTypes = specialTypes end
-  if #metronomePool > 0 then out.metronomePool = metronomePool end
+  if #metronomePool > 0 then out.metronomePool = fitPool(metronomePool) end
   -- Red's TypeEffects order (built with the chart, above).  Whole or not at
   -- all, on the wire's rule (Wire.battleRuleset refuses a list longer than
   -- CHART_ORDER_MAX, and with it the ruleset): a content pack whose chart
@@ -992,6 +1012,7 @@ moveOf = function(data, slot, order, generation)
 
   local effect = 0
   local chance = 0
+  local extra, modCrit = nil, false
   if def then
     if def.effect then
       -- Gen 2 EFFECT_* names (Crystal moveEffectOrder) only resolve on
@@ -1002,7 +1023,13 @@ moveOf = function(data, slot, order, generation)
         if not Effects2 then Effects2 = need("BattleSim2/Effects") end
         pack = Effects2
       end
-      effect = pack.idOf(def.effect) or 0
+      effect = pack.idOf(def.effect)
+      if effect == nil then
+        -- A move mod's own effect: no cart id, so the mod is asked what it
+        -- does (src/ModMoves.lua) and the answer rides on the row.
+        effect = 0
+        extra, modCrit = ModMoves.forId(id, generation == 2 and 2 or 1)
+      end
     end
     -- See the header: Gold's odds are `effectChance`, a `chance` a record
     -- states wins, and Gen 1 reads `chance` alone.
@@ -1047,6 +1074,7 @@ moveOf = function(data, slot, order, generation)
   elseif HIGH_CRIT_MOVES[id] then
     highCrit = true
   end
+  if modCrit and not (def and def.highCrit ~= nil) then highCrit = true end
   local out = {
     id       = id,
     -- What the referee narrates this move under (PROTOCOL 26).  `id` is a
@@ -1068,6 +1096,7 @@ moveOf = function(data, slot, order, generation)
     -- reads in the raw PP byte (pokered `.chooseMove`: a move at 0 PP that
     -- has PP Ups is still selectable) -- every Red and Gold row.
     ppUps    = ppUps,
+    extra    = extra,
   }
   if highCrit then out.highCrit = true end
   -- ...and Gold's priority byte (K8; `M.goldPriority`), on every Gold row so
@@ -1777,7 +1806,7 @@ function M.sendParty(transport, battle, mons, side, bag, badges, seat, game)
     local ok, chart = pcall(Sheet3.typeTable)
     if ok and type(chart) == "table" then msg.typeTable = chart end
   end
-  -- PROTOCOL 38: and a Red or Gold player's own type axis (`M.typeChart`).
+  -- PROTOCOL 37: and a Red or Gold player's own type axis (`M.typeChart`).
   if type(seat) ~= "table" and game then msg.typeChart = M.typeChart(game) end
   transport:send(Wire.BATTLE_PARTY, msg)
   return true

@@ -21,6 +21,7 @@ local need = ...
 -- The two condition penalties are Status' formulas (and its vectors'); the
 -- stat machinery below is where they are written into a battle stat.
 local Status = need("BattleSim/Status")
+local MoveExtra = need("MoveExtra")
 -- The lines below name battlers the way the cart's <USER> / <TARGET> do:
 -- through Events.named (contract K17), with the cart's breaks (K18); an
 -- event's own `text` is the same line read plain (Events.plain).
@@ -948,7 +949,7 @@ local function copyMoveRow(m)
     pp = max(0, int(m.pp, 0)), maxPp = m.maxPp,
     power = max(0, int(m.power, 0)), accuracy = max(0, int(m.accuracy, 255)),
     type = max(0, int(m.type, 0)), effect = max(0, int(m.effect, 0)),
-    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true,
+    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
     ppUps = m.ppUps, basePp = m.basePp,
   }
 end
@@ -1473,7 +1474,7 @@ function M.applyPrimary(ctx)
       type = max(0, int(source.type, 0)),
       effect = max(0, int(source.effect, 0)),
       chance = max(0, int(source.chance, 0)),
-      highCrit = source.highCrit == true,
+      highCrit = source.highCrit == true, extra = MoveExtra.copy(source.extra),
     }
     out.animates = true
     -- MimicLearnedMoveText, "<USER>\nlearned\n<MOVE>!".
@@ -1550,7 +1551,7 @@ function M.applyPrimary(ctx)
         type = max(0, int(m.type, 0)),
         effect = max(0, int(m.effect, 0)),
         chance = max(0, int(m.chance, 0)),
-        highCrit = m.highCrit == true,
+        highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
       }
     end
     userMon.moves = copied
@@ -1682,6 +1683,23 @@ local function inflict(out, fighter, mon, status, wire)
   fields.status = wire[status] or entry.token
   fields.text = Events.plain(text)
   out.events[#out.events + 1] = { kind = "status", fields = fields }
+end
+
+-- A content mod's stage changes (the row's `extra`, src/MoveExtra.lua) on one
+-- monster, each narrated and glitched as any other (`applyStatChange`); a
+-- stage already at its end is passed over in silence.  ctx: set, fighter, mon,
+-- mover, nonMover.  Returns { any, messages, events }.
+function M.extraStages(ctx)
+  local out = { any = false, messages = {}, events = {} }
+  for _, stat in ipairs(MoveExtra.STATS) do
+    if ctx.set[stat] and ctx.mon.stages[stat] ~= nil then
+      if applyStatChange(out, ctx.fighter, ctx.mon, stat, ctx.set[stat],
+           ctx.mover, ctx.nonMover, true) then
+        out.any = true
+      end
+    end
+  end
+  return out
 end
 
 -- One move's side effect, the way its pokered routine runs it.  Turn calls
