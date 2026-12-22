@@ -213,6 +213,9 @@ end
 
 -- `ko`:
 --   species    the fallen mon's internal species number (referee fact)
+--   foreign    set when this copy has no record of the species (another
+--              player's mod adds it): { yield = N }, the experience yield its
+--              owner states.  No effort values are paid for one.
 --   level      its level                                (referee fact)
 --   isTrainer  a trainer's mon (x1.5)
 --   sentIn     { [partyIndex] = true } -- this player's mons that fought it
@@ -273,7 +276,9 @@ function M.award(ko, opts)
       end
     end
   end
-  local exp, shareExp = M.split(M.calculated(M.expYield(foe), foeLevel), viaSentIn, viaExpShare)
+  local foreign = type(ko.foreign) == "table" and ko.foreign or nil
+  local yield = foreign and int(foreign.yield, 0) or M.expYield(foe)
+  local exp, shareExp = M.split(M.calculated(yield, foeLevel), viaSentIn, viaExpShare)
 
   local mapSec = try(P.currentMapSec, ko.session or Gen3.session())
   local isTrainer = ko.isTrainer and true or false
@@ -291,7 +296,7 @@ function M.award(ko, opts)
       if R then
         local G3 = engine("src.mods.Gen3Compat")
         amount = hookedAmount(R, amount, {
-          defeatedDef = G3 and try(G3.speciesView, foe) or nil,
+          defeatedDef = G3 and not foreign and try(G3.speciesView, foe) or nil,
           level = foeLevel, isTrainer = isTrainer,
           participants = viaSentIn, traded = traded, luckyEgg = luckyEgg,
           expShare = holder[i] and true or false, mon = mon, index = i,
@@ -301,7 +306,7 @@ function M.award(ko, opts)
       local fromMaxHp = int(mon.maxHp, nil)
       -- pokefirered/src/battle_script_commands.c:3271: EVs first, then the
       -- points, so a level crossed on this kill counts the effort just earned.
-      pcall(P.gainEVs, mon, foe)
+      if not foreign then pcall(P.gainEVs, mon, foe) end
       local ok, result = pcall(E.apply, mon, amount)
       if ok and type(result) == "table" then
         -- pokefirered/src/battle_script_commands.c:3314

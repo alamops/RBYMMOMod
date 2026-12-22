@@ -201,8 +201,8 @@ eq(ember.pp, 25, "its remaining PP")
 -- roll, which is the whole mechanism behind the 1-in-256 miss.
 eq(ember.accuracy, 255, "100% converts to the full byte")
 eq(mons[2].moves[1].accuracy, 204, "and 80% to floor(80 * 255 / 100)")
-eq(ember.type, 0, "FIRE is index 0 of the sorted type list")
-eq(mons[2].moves[2].type, 1, "NORMAL is 1")
+eq(ember.type, 1, "FIRE is index 1 of the ordered type list")
+eq(mons[2].moves[2].type, 0, "NORMAL is 0")
 eq(mons[2].moves[1].type, 2, "WATER is 2")
 eq(mons[2].moves[2].power, 0, "a status move keeps its 0 power rather than a default")
 eq(ember.effect, 0, "effect is 0: the engine names it with a string and the "
@@ -222,7 +222,7 @@ eq(mons[2].moves[1].id, "HYDRO",
 -- Sent even though both sanitisers drop it today. See the note in
 -- MediatedBattle.typesOf: the sim already reads raw.types, and the day the two
 -- twins carry the field the clients are already speaking it.
-eq(mons[1].types[1], 0, "a FIRE species claims type 0")
+eq(mons[1].types[1], 1, "a FIRE species claims type 1")
 eq(mons[2].types[1], 2, "and a WATER one type 2")
 eq(mons[1].baseSpd, 65, "species base Speed rides the sheet for Gen 1 crit")
 eq(mons[2].baseSpd, nil, "and is omitted when the species record has none")
@@ -612,21 +612,21 @@ local ruleset = Mediated.snapshotRuleset(gameWith({}, DATA))
 eq(#ruleset.chart, 3, "one row per type in the sorted list")
 eq(#ruleset.chart[1], 3, "and a square chart")
 -- chart[attacker + 1][defender + 1], the indexing BattleSim/Turn.lua reads.
-eq(ruleset.chart[1][3], 50, "FIRE into WATER is the x10 table's 5, as percent")
-eq(ruleset.chart[3][1], 200, "WATER into FIRE is 200")
-eq(ruleset.chart[1][2], 100, "a stated neutral matchup is 100")
-eq(ruleset.chart[2][2], Wire.EFF_NEUTRAL, "and an unstated one is too -- the "
+eq(ruleset.chart[2][3], 50, "FIRE into WATER is the x10 table's 5, as percent")
+eq(ruleset.chart[3][2], 200, "WATER into FIRE is 200")
+eq(ruleset.chart[2][1], 100, "a stated neutral matchup is 100")
+eq(ruleset.chart[1][1], Wire.EFF_NEUTRAL, "and an unstated one is too -- the "
   .. "engine states only what is not neutral")
 eq(ruleset.seed, nil, "no seed is offered: the intermediator does every roll "
   .. "and can pick its own")
 check(Wire.battleRuleset(ruleset) ~= nil, "the ruleset survives its sanitiser")
--- FIRE is Special in Gen1; sorted fixture order is FIRE,NORMAL,WATER → 0 and 2.
+-- FIRE is Special in Gen1; the fixture order is NORMAL,FIRE,WATER → 1 and 2.
 eq(ruleset.specialTypes and #ruleset.specialTypes, 2,
    "Special types are uploaded with the chart")
 local specialSet = {}
 for _, idx in ipairs(ruleset.specialTypes or {}) do specialSet[idx] = true end
-check(specialSet[0] and specialSet[2], "FIRE and WATER indices are Special")
-check(not specialSet[1], "NORMAL is Physical")
+check(specialSet[1] and specialSet[2], "FIRE and WATER indices are Special")
+check(not specialSet[0], "NORMAL is Physical")
 -- The chart's axis by name (`typeIds`): what Gold's badge type boost reads a
 -- move's type index through on the referee (BattleSim2 `_typeIdOf`), and what
 -- Red's side effects ask POISON / FIRE through (BattleSim `typeIndexOf`).  The
@@ -637,20 +637,20 @@ local function goldWith(data)
   game.generation = 2
   return game
 end
-eq(table.concat(ruleset.typeIds or {}, ","), "FIRE,NORMAL,WATER",
+eq(table.concat(ruleset.typeIds or {}, ","), "NORMAL,FIRE,WATER",
    "typeIds: a Gen 1 ruleset names the chart's axis too (Red's POISON / FIRE side-effect checks)")
 local redWire = Wire.battleRuleset(ruleset, 1)
-eq(table.concat(redWire and redWire.typeIds or {}, ","), "FIRE,NORMAL,WATER",
+eq(table.concat(redWire and redWire.typeIds or {}, ","), "NORMAL,FIRE,WATER",
    "typeIds: Wire keeps them on a Gen 1 ruleset")
 local goldRules = Mediated.snapshotRuleset(goldWith(DATA))
-eq(table.concat(goldRules.typeIds or {}, ","), "FIRE,NORMAL,WATER",
+eq(table.concat(goldRules.typeIds or {}, ","), "NORMAL,FIRE,WATER",
    "typeIds: Gold's ruleset names the chart's axis, in order")
 local ruleWire = Wire.battleRuleset(goldRules, 2)
-eq(table.concat(ruleWire and ruleWire.typeIds or {}, ","), "FIRE,NORMAL,WATER",
+eq(table.concat(ruleWire and ruleWire.typeIds or {}, ","), "NORMAL,FIRE,WATER",
    "typeIds: Wire keeps them on a Gen 2 ruleset")
 if goldRules.typeIds then
   goldRules.typeIds[1] = "SCRIBBLED"
-  eq(Mediated.typeOrder(DATA).ids[1], "FIRE", "typeIds: a copy -- the type order's cache is not written through it")
+  eq(Mediated.typeOrder(DATA).ids[1], "NORMAL", "typeIds: a copy -- the type order's cache is not written through it")
 end
 
 -- A registry id is any non-empty string, and a content mod's type need not fit
@@ -817,11 +817,11 @@ local goldCutWire = Wire.battleRuleset(goldCut, 2)
 eq(goldCutWire and goldCutWire.typeIds and #goldCutWire.typeIds, Config.BATTLE_TYPE_MAX,
    "typeIds: ...and crosses it whole")
 
--- The ordering is a plain sort, and it has to be: nothing on the wire states
+-- The ordering is a fixed sort, and it has to be: nothing on the wire states
 -- it, so two clients whose tables iterated differently would read every one of
 -- the guest's moves off the wrong row of the host's chart.
 local order = Mediated.typeOrder(DATA)
-eq(table.concat(order.ids, ","), "FIRE,NORMAL,WATER", "types sort into one order")
+eq(table.concat(order.ids, ","), "NORMAL,FIRE,WATER", "types sort into one order")
 
 -- ------------------------------------------------------------------
 -- 3. a session that opens a battle uploads, and nothing else
@@ -4785,13 +4785,13 @@ do
       },
     },
   }, { __index = DATA })
-  -- Sorted axis: BIRD 0, GRND 1, ROCK 2.
+  -- Ordered axis (cart ids first): ROCK 0, BIRD 1, GRND 2.
   local red = Mediated.snapshotRuleset(gameWith({}, CH))
-  eq(table.concat(red.chartOrder or {}, ","), "1,2,1,0,0,1",
+  eq(table.concat(red.chartOrder or {}, ","), "2,0,2,1,1,2",
      "chartOrder (Red): TypeEffects' rows in table order, as chart-index pairs")
-  eq(red.chart[2][1], 0, "chartOrder (Red): ...each row's multiplier still its chart cell")
+  eq(red.chart[3][2], 0, "chartOrder (Red): ...each row's multiplier still its chart cell")
   local packed = Wire.battleRuleset(red, 1)
-  eq(table.concat(packed and packed.chartOrder or {}, ","), "1,2,1,0,0,1",
+  eq(table.concat(packed and packed.chartOrder or {}, ","), "2,0,2,1,1,2",
      "chartOrder (Red): a Red hub keeps it")
   eq(Mediated.snapshotRuleset(goldWith(CH)).chartOrder, nil,
      "chartOrder: Gold uploads none (its walk leaves the product, not the last row)")
@@ -7169,25 +7169,25 @@ do
       CHARMANDER = DATA.pokemon.CHARMANDER, SQUIRTLE = DATA.pokemon.SQUIRTLE,
     } }, { __index = DATA })
     local game = goldGame({ goldMon("CHARMANDER", nil, 4321) }, data)
-    eq(table.concat(Mediated.countSpeciesTypes2(game, 2) or {}, ","), "2,0",
+    eq(table.concat(Mediated.countSpeciesTypes2(game, 2) or {}, ","), "2,1",
        "K23: the species numbered the party's size, its two types as chart indices")
-    eq(table.concat(Mediated.countSpeciesTypes2(game, 1) or {}, ","), "1,1",
+    eq(table.concat(Mediated.countSpeciesTypes2(game, 1) or {}, ","), "0,0",
        "K23: a mono-typed species, its byte twice")
     eq(Mediated.countSpeciesTypes2(game, 3), nil, "K23: no species with that number, none stated")
     eq(Mediated.countSpeciesTypes2(game, 7), nil, "K23: a count past a party's six is none")
     eq(Mediated.countSpeciesTypes2(gameWith({}, K_RED), 2), nil, "K23: Red states none")
     local seat = Mediated.npcSeat(game, { name = "SCOUT", attributes = { 0, 0, 30, 0, 0, 0, 0 } }, nil,
       { { species = "X" }, { species = "Y" } })
-    eq(table.concat(seat.countSpeciesTypes or {}, ","), "2,0", "K23: npcSeat states it for the party it is given")
+    eq(table.concat(seat.countSpeciesTypes or {}, ","), "2,1", "K23: npcSeat states it for the party it is given")
     eq(Mediated.npcSeat(game, { name = "SCOUT" }).countSpeciesTypes, nil, "K23: ...and none with no party")
     local t = recorder()
     Mediated.sendParty(t, "k23", { { species = "X" }, { species = "Y" } }, "b", nil, nil, seat)
     local p = t.sent[1] and t.sent[1].p or {}
-    eq(table.concat(p.countSpeciesTypes or {}, ","), "2,0", "K23: sendParty carries it")
+    eq(table.concat(p.countSpeciesTypes or {}, ","), "2,1", "K23: sendParty carries it")
     local packed = Wire.battleParty({ battle = "k23w", side = "b", generation = 2,
       countSpeciesTypes = seat.countSpeciesTypes,
       mons = Mediated.snapshotMons(game, { goldMon("SQUIRTLE"), goldMon("CHARMANDER") }) }, 2)
-    eq(packed and table.concat(packed.countSpeciesTypes or {}, ","), "2,0", "K23: Wire.battleParty takes it")
+    eq(packed and table.concat(packed.countSpeciesTypes or {}, ","), "2,1", "K23: Wire.battleParty takes it")
     -- The screen's own NPC upload.
     local nf = screenFor(game, "coop_npc", "k23n", { trainer = { name = "SCOUT" },
       npcParty = Mediated.snapshotMons(game, { goldMon("SQUIRTLE"), goldMon("CHARMANDER") }) })
@@ -7195,7 +7195,7 @@ do
     for _, m in ipairs(nf.transport.sent) do
       if m.t == Wire.BATTLE_PARTY and m.p.side == "b" then npc = m.p end
     end
-    eq(npc and table.concat(npc.countSpeciesTypes or {}, ","), "2,0",
+    eq(npc and table.concat(npc.countSpeciesTypes or {}, ","), "2,1",
        "K23: a Gold trainer fight's side-b upload states it")
     -- Crystal walks wOTPartySpecies (its fix): no field.
     package.loaded["src.core.GameVersion"] = {

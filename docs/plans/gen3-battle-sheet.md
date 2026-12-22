@@ -388,9 +388,9 @@ read as the neutral value named below, never an error).
 | `hp`, `maxHp` | 0..999 / 1..999 | yes | |
 | `stats` | `{ atk, def, spe, spa, spd }` 1..999 | yes | **final** stats (nature, IVs, EVs already applied client-side by `Pokemon.calcStats`; Deoxys cross-version PvP must use its link stats) |
 | `types` | `{ t1 }` or `{ t1, t2 }` 0..17 | yes | pret `TYPE_*` (MYSTERY = 9). A second type equal to the first is dropped |
-| `ability` | 0..77 | yes | pret `ABILITY_*` id (0 = none); the sim maps ids to names itself (§5.3) |
+| `ability` | 0..65535 | yes | pret `ABILITY_*` id (0 = none; 0..77 until PROTOCOL 36, which carries a mod's number and plays it as no ability); the sim maps ids to names itself (§5.3) |
 | `abilityName` | string | opt | display name for `ability` events / sentences (fallback: the pret token with `_` → space) |
-| `heldItem` | 0..376 | yes | pret `ITEM_*` id (0 = none). Mail = 121..132, Enigma Berry = 175 (the sim branches on these for Thief / Trick) |
+| `heldItem` | 0..65535 | yes | pret `ITEM_*` id (0 = none; 0..376 until PROTOCOL 36, which carries a mod's number: the sim reads `holdEffect`, never the id's own row). Mail = 121..132, Enigma Berry = 175 (the sim branches on these for Thief / Trick) |
 | `holdEffect` | 0..66 | yes | `HOLD_EFFECT_*` of `heldItem`, from `ItemsData.info(id).holdEffect` |
 | `holdEffectParam` | 0..255 | yes | `ItemsData.info(id).holdEffectParam` |
 | `itemName` | string | opt | display name for `held` events (fallback `ITEM <n>`) |
@@ -937,7 +937,7 @@ stat switch item run turn over wait reconnect chose unchose moves exp team`);
 
 | kind | fields | when |
 | --- | --- | --- |
-| `ability` | `slot`, `side`, `amount` = ability id (1..77), `text` = ability display name | an ability visibly acted: Intimidate, Drizzle/Drought/Sand Stream, Trace (the traced id), Speed Boost, Rain Dish, Shed Skin, Levitate / Wonder Guard / Volt Absorb / Water Absorb / Flash Fire / Lightning Rod / Soundproof / Damp / Sturdy / Suction Cups / Sticky Hold / Clear Body / Keen Eye / Hyper Cutter / Own Tempo / Oblivious / Insomnia / Vital Spirit / Limber / Immunity / Water Veil / Magma Armor / Inner Focus / Shield Dust-less prevention text, contact procs (Static, Flame Body, Poison Point, Effect Spore, Rough Skin, Cute Charm), Color Change, Synchronize, Natural Cure (no text on the cart; the event only), Liquid Ooze, Forecast, Truant loafing. Always followed or preceded by the `msg` that narrates it |
+| `ability` | `slot`, `side`, `amount` = ability id, `text` = ability display name | an ability visibly acted: Intimidate, Drizzle/Drought/Sand Stream, Trace (the traced id), Speed Boost, Rain Dish, Shed Skin, Levitate / Wonder Guard / Volt Absorb / Water Absorb / Flash Fire / Lightning Rod / Soundproof / Damp / Sturdy / Suction Cups / Sticky Hold / Clear Body / Keen Eye / Hyper Cutter / Own Tempo / Oblivious / Insomnia / Vital Spirit / Limber / Immunity / Water Veil / Magma Armor / Inner Focus / Shield Dust-less prevention text, contact procs (Static, Flame Body, Poison Point, Effect Spore, Rough Skin, Cute Charm), Color Change, Synchronize, Natural Cure (no text on the cart; the event only), Liquid Ooze, Forecast, Truant loafing. Always followed or preceded by the `msg` that narrates it |
 | `weather` | `text` = `RAIN` / `SUN` / `SAND` / `HAIL`, `amount` = 1 started, 2 continues, 0 ended, `slot`/`side` = the seat that started it (absent otherwise) | move or ability starts, each end-of-turn continue, expiry |
 | `held` | `slot`, `side`, `mon` (party index), `amount` = item id that acted, **`holding`** = item id the mon holds once the battle is over (0 = none), `text` = item display name | Leftovers, Shell Bell, every berry, White Herb, Mental Herb, Focus Band (a Choice Band lock is a submit refusal, no event), Quick Claw is silent on the cart (no event), King's Rock is silent (the flinch is the effect), Thief / Covet steal (both mons), Knock Off, Trick (both), Recycle, Smoke Ball fleeing. `holding` is the client's writeback: consumed / stolen items persist after a `wild` / `coop_wild` / `coop_npc` fight (there only side a steals or swaps, §6 item theft); a PvP mode (`1v1` / `coop_pvp`) writes nothing home, as the cart reloads the party after a link battle (`cable_club.c` `LoadPlayerParty`). **Knock Off** is the exception to "now holds": the item is gone for the rest of the fight but comes back afterwards (pret keeps it in the party struct), so its `held` event says `holding` = the knocked-off id; Trick and Thief then fail against it, and the knocked-off mon itself can no longer steal with Thief / Covet (pret `knockedOffMons`: it would lose the item it still owns) |
 | `form` | `slot`, `side`, `amount` = Castform form (0 normal, 1 sunny, 2 rainy, 3 snowy) **or** `speciesId` + `text` = species (Transform) | the battler's picture changes |
@@ -981,7 +981,7 @@ side conditions (Reflect, Light Screen, Mist, Safeguard, Spikes — `msg`).
 
 `target` (number, field slot 0..FIELD_MAX), `spread` (0/1), `stat` (string, the
 seven keys), `stage` (number −6..6), `delta` (number −12..12), `holding`
-(number 0..376). The new kinds `ability weather held form sub ball obey lesson
+(number 0..65535). The new kinds `ability weather held form sub ball obey lesson
 palace arena wallyThrow` live in their own Gen 3 whitelist, `Wire.BATTLE_EVENTS3` (twin:
 `sanitize.BATTLE_EVENT_TYPES3`), beside the unchanged Gen 1/2
 `Wire.BATTLE_EVENTS`; `Wire.battleEvent` accepts a kind from either for a Gen 3
@@ -1233,7 +1233,7 @@ its next send-out. PvP and facility fights without experience refuse growth.
 
 A Gen 3 level-up evolution is published on the same `mmo.battle_moveset`:
 optional `species` (display name), `speciesId` and `speciesNum` (1..65535 from protocol 33),
-`types` (one or two chart indices), `ability` (0..77), `abilityName`,
+`types` (one or two chart indices), `ability` (0..65535), `abilityName`,
 `weight` (0..9999) and `beatUp` (`atk` / `def` 1..255). The client builds them
 from `Sheet3.evolveFields(mon)` after `Evolution.apply`, so the hub holds no
 ROM table. Present-and-unreadable fields refuse the message; PvP and no-EXP

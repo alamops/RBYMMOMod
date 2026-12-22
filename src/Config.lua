@@ -285,7 +285,13 @@ M.MOD_ID = "rby_mmo"
 -- move mod's type (WoobleDex's Fairy) fights on its owner's chart and borrows
 -- rows a vanilla copy lacks; the chart cap goes 150 -> 200 triples.  A
 -- protocol-34 hub would drop the chart and fight Fairy as neutral.
-M.PROTOCOL = 35
+-- 36 reads a Gen 3 sheet's `heldItem` and `ability` (and the events that name
+-- them) to 65535 rather than 376 / 77, so item and ability mods ride whole;
+-- a protocol-35 hub refuses such a sheet.  It also fixes the order Red and
+-- Gold count their types in (MediatedBattle.typeOrder): the carts' own types
+-- first, a mod's after, so a player with a type mod and one without mean the
+-- same type by the same index.  An older client counts them alphabetically.
+M.PROTOCOL = 36
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -1653,8 +1659,9 @@ M.GEN3_START_ANCHOR_ID = "save"
 -- GEN3_MOVE_LAST for the Metronome / Sketch pool, which is the cart's own
 -- table), but a move mod numbers past it (WoobleDex's new moves), so a move
 -- row's `num` is bounded by the cart's u16 move word (pret
--- PokemonSubstruct1 `moves[4]`), 65535.  Items stop at 376 (Emerald's ITEMS_COUNT - 1; FireRed stops at
--- 374 and every FireRed id is an Emerald id), abilities at 77, natures are
+-- PokemonSubstruct1 `moves[4]`), 65535.  Items (the carts stop at 376,
+-- Emerald's ITEMS_COUNT - 1; FireRed stops at 374 and every FireRed id is an
+-- Emerald id) and abilities (77) are the same case again.  Natures are
 -- personality % 25.  IVs are 0..31 per stat, EVs 0..255 per stat and 510
 -- in all -- the Gen 1 / Gen 2 caps (15 and 65535 Stat Exp) do not apply.
 M.GEN3_SPECIES_MAX = 65535
@@ -1671,8 +1678,19 @@ M.GEN3_TYPE_LAST = 17
 M.GEN3_EFFECT_LAST = 213
 M.GEN3_EFFECT_HIT = 0
 M.GEN3_EFFECT_SPLASH = 85
-M.GEN3_ITEM_MAX = 376
-M.GEN3_ABILITY_MAX = 77
+-- Items and abilities ride whole (PROTOCOL 36), for the reason species and
+-- moves do: a mod numbers past the carts' last (WoobleDex's items from 900 and
+-- 1300, its abilities from 78).  Cut to the carts' own maximum, a modded
+-- ability fought as AIR LOCK (77) and a modded held item came home as item 376.
+-- The referee plays an item from the hold effect its sheet states and an
+-- ability from its own 1..77 list; one past that list has no effect in the
+-- fight.  *_LAST is the carts' own last id: up to there a number means the same
+-- thing on every copy.
+M.GEN3_ITEM_MAX = 65535
+M.GEN3_ITEM_LAST = 376
+M.GEN3_ABILITY_MAX = 65535
+M.GEN3_ABILITY_LAST = 77
+M.GEN3_SPECIES_LAST = 411
 M.GEN3_NATURE_COUNT = 25
 M.GEN3_IV_MAX = 31
 M.GEN3_EV_MAX = 255
@@ -1699,5 +1717,10 @@ M.MOD_PIC_BOX = {
 -- mod adds it, this player runs none): the first of these the local dex
 -- holds. The nameplate keeps the real name.
 M.STAND_IN_SPECIES = { "DITTO" }
+-- The same on Gen 3, where a species is a number: by National Dex number.
+M.STAND_IN_NATIONAL = { 132 }
+-- The most experience yield another copy may state for a monster this one has
+-- no record of (PeerMon): above every published species, below a windfall.
+M.PEER_YIELD_MAX = 1000
 
 return M

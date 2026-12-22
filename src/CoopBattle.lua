@@ -110,6 +110,7 @@ local ClassicBattle = need("ClassicBattle")
 local Gen3 = need("Gen3")
 local Gen3Ui = need("Gen3Ui")
 local Sheet3 = need("Sheet3")
+local PeerMon = need("PeerMon")
 local Exp3 = need("Exp3")
 
 local M = {}
@@ -305,6 +306,15 @@ end
 
 -- ------- packing a party for the wire
 --
+-- A monster a mod added carries one extra key, and one this copy has no
+-- record of is read as well as it can be rather than refused: src/PeerMon.lua.
+local function withExtras(game, party, packed)
+  for index, entry in ipairs(packed) do
+    if type(entry) == "table" then entry.mmo = PeerMon.describe(game, party[index]) end
+  end
+  return packed
+end
+
 -- Through the engine's own pack/unpack, and -- this is the part that matters --
 -- **both** sides go through it, exactly as LinkBattle does. A mon that has been
 -- packed and rebuilt has had its stats recomputed from real species data, so
@@ -329,10 +339,11 @@ function M.packParty(party, game)
       out[#out + 1] = packed
     end
     if #out == 0 then return nil end
-    return out
+    return withExtras(game, party, out)
   end
   local ok, packed = pcall(eng.Protocol.packParty, party)
-  return ok and packed or nil
+  if not (ok and packed) then return nil end
+  return type(packed) == "table" and withExtras(game, party, packed) or packed
 end
 
 function M.unpackParty(game, packed)
@@ -345,8 +356,8 @@ function M.unpackParty(game, packed)
     unpack = eng.Protocol.unpackMon2
   end
   for _, entry in ipairs(packed or {}) do
-    local ok, mon = pcall(unpack, game.data, entry, {})
-    if not (ok and mon) then return nil end
+    local mon = PeerMon.unpack12(unpack, game, entry)
+    if not mon then return nil end
     out[#out + 1] = mon
   end
   if #out == 0 then return nil end
@@ -3230,7 +3241,8 @@ function M:updateItem(input)
       -- A Gen 3 ball at a wild monster this copy could not keep (a partner's
       -- species-mod slot it has no row for): refused before the referee
       -- spends the ball, not after a catch that has nowhere to go.
-      local cantKeep = effect and effect.ball and self.gen3 and not self:canKeepWild3()
+      -- (Red and Gold: a species this copy has no record of at all.)
+      local cantKeep = effect and effect.ball and not self:canKeepWild()
       if not effect then
         self:commitMediatedItem(active, nil)
       elseif notTime then
@@ -10186,7 +10198,8 @@ function M:gainExp(event)
   end
 
   local eng = engine
-  local def = mon and event.species and (self.game.data.pokemon or {})[event.species]
+  local def = mon and event.species and (event.foreign
+    or (self.game.data.pokemon or {})[event.species])
   -- Which generation's formula prices this faint. The referee's facts are
   -- generation-free; everything downstream of them is not. See MediatedBattle's
   -- twin of this branch and `src/Exp2.lua`.
@@ -12160,11 +12173,16 @@ function M:medRows(msg)
       -- and a nickname matches no pokedex row -- so a nicknamed foe fell for
       -- nothing at all. `speciesKeyFromSheet` already prefers the id and falls
       -- back to the name, which is what a pre-22 referee still gets.
-      local key = speciesKeyFromSheet(self.game,
+      -- A species only its owner's mod has is priced off what the owner said
+      -- of it, and asked first: the name alone could match a local one.
+      local pokedex = self.game and self.game.data and self.game.data.pokemon
+      local foreign = not (type(pokedex) == "table" and pokedex[msg.speciesId or 0])
+        and PeerMon.foreignDef(self.sim and self.sim.slots, msg.speciesId) or nil
+      local key = foreign and msg.speciesId or speciesKeyFromSheet(self.game,
         { species = msg.species, speciesId = msg.speciesId })
       if key then
         rows[#rows + 1] = {
-          kind = "exp", slot = index, species = key,
+          kind = "exp", slot = index, species = key, foreign = foreign,
           level = msg.level, participants = msg.participants,
           -- Which of that seat's six banks it. Carried through untouched --
           -- it is a party index and needs none of the field-slot translation
@@ -14011,6 +14029,7 @@ function M.packParty3(Protocol, party)
     if okEgg then
       local ok, packed = pcall(Protocol.packMon3, mon)
       if ok and type(packed) == "table" and not packed.isEgg then
+        packed.mmo = PeerMon.describe(nil, mon)
         out[#out + 1] = packed
       end
     end
@@ -14024,8 +14043,8 @@ function M.unpackParty3(Protocol, game, packed)
   if type(Protocol.unpackMon3) ~= "function" then return nil end
   local out = {}
   for _, entry in ipairs(packed or {}) do
-    local ok, mon = pcall(Protocol.unpackMon3, game and game.data, entry, { strict = true })
-    if not (ok and type(mon) == "table") then return nil end
+    local mon = PeerMon.unpack3(Protocol, game, entry)
+    if not mon then return nil end
     out[#out + 1] = mon
   end
   if #out == 0 then return nil end
@@ -14192,6 +14211,20 @@ end
 -- nothing to read, the throw goes ahead as it always has.
 M.CANT_KEEP_WILD3 = "Your game doesn't\nknow this POKéMON."
 
+-- The same question on Red and Gold, where the partner's seat is a stand-in
+-- (PeerMon) exactly when this copy has no record to rebuild a catch from.
+function M:canKeepWild()
+  if self.gen3 then return self:canKeepWild3() end
+  if type(self.wildCatchMon) == "table" then return true end
+  for _, slot in ipairs(self.sim and self.sim.slots or {}) do
+    if slot.owner == nil then
+      local mon = slot.party and slot.party[1]
+      return not (type(mon) == "table" and mon.foreign ~= nil)
+    end
+  end
+  return true
+end
+
 function M:canKeepWild3()
   if type(self.wildCatchMon) == "table" then return true end
   local sheet = type(self.wildParty) == "table" and self.wildParty[1] or nil
@@ -14218,6 +14251,8 @@ function M:wildDexCaught3()
   if not sp and self.sim then
     for _, slot in ipairs(self.sim.slots or {}) do
       if slot.owner == nil and slot.battler and slot.battler.mon then
+        -- A stand-in's species is not the wild one's.
+        if slot.battler.mon.foreign then return false end
         sp = tonumber(slot.battler.mon.species)
         break
       end
@@ -14805,7 +14840,7 @@ function M:applyState3(row)
     slot.substitute = row.value == true or nil
   elseif row.what == "form" then
     if row.speciesId ~= nil then
-      slot.transformId = tonumber(row.speciesId)
+      slot.transformId = self:localSpecies3(row.speciesId)
     else
       slot.form = tonumber(row.form)
     end
@@ -14814,6 +14849,20 @@ function M:applyState3(row)
     return self:applyEvolveEvent3(row, slot)
   end
   return true
+end
+
+-- The species this copy draws for a number the referee names.  Species mods
+-- number their own slots, so a number past the carts' is its owner's word:
+-- the seat it was uploaded for says which local species that is (PeerMon),
+-- else this copy's own row, else the stand-in.
+function M:localSpecies3(num)
+  num = tonumber(num)
+  if not num then return nil end
+  if num <= Config.GEN3_SPECIES_LAST then return num end
+  local mon = PeerMon.bySpeciesNum(self.sim and self.sim.slots, num)
+  if mon then return tonumber(mon.species) end
+  if Gen3.speciesInfo(num) then return num end
+  return PeerMon.standIn3() or num
 end
 
 -- The referee's `evolve` event on a co-op screen: update the seat's local
@@ -14846,6 +14895,12 @@ function M:applyEvolveEvent3(row, slot)
     or pendingPub == true)
   if (not own) or localPending then
     local old = tonumber(mon.species or mon.speciesId)
+    if not own then
+      -- Another seat's: drawn as this copy can, known by its owner's number.
+      local here = self:localSpecies3(sp)
+      mon.speciesNum, mon.speciesNational = sp, nil
+      sp = here
+    end
     if old and old ~= sp and type(mon.nickname) == "string" and mon.nickname ~= "" then
       local oldName = Gen3.speciesName(old)
       if oldName and mon.nickname == oldName then
@@ -14951,6 +15006,16 @@ function M:flushExp3Batch(rows)
   return #list > 0
 end
 
+-- The seats across the field from ours.
+function M:foeSlots3()
+  local mine = self.sim and self.sim:slot(self.mine)
+  local out = {}
+  for _, slot in ipairs(self.sim and self.sim.slots or {}) do
+    if not mine or slot.side ~= mine.side then out[#out + 1] = slot end
+  end
+  return out
+end
+
 function M:gainExp3(row)
   local batch = row and row.batch
   if not batch then return false end
@@ -14979,8 +15044,17 @@ function M:gainExp3(row)
       }
     end
   end
+  -- The referee names the fallen species by its owner's number; the seat it
+  -- was uploaded for says what that is here, or what it is worth when this
+  -- copy has no such species (PeerMon).
+  local species, foreign = batch.species, nil
+  local fallen = PeerMon.bySpeciesNum(self:foeSlots3(), species)
+  if fallen then
+    foreign = fallen.foreign
+    if not foreign then species = tonumber(fallen.species) or species end
+  end
   local results, why = Exp3.award({
-    species = batch.species, level = batch.level,
+    species = species, level = batch.level, foreign = foreign,
     isTrainer = EXP_TRAINER_MODES[self.mode] or false,
     sentIn = batch.sentIn, party = party, session = Gen3.session(),
     battle = self,

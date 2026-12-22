@@ -94,6 +94,8 @@ M.SPECIES_DEOXYS = 410
 
 -- pret SPECIES_EGG.  An egg is not a fighter.
 local SPECIES_EGG = 412
+-- pret include/constants/hold_effects.h: the last HOLD_EFFECT_*.
+local HOLD_EFFECT_LAST = 66
 
 -- Mew and Deoxys: the two species the obedience check asks about their
 -- fateful-encounter bit (battle/engine.lua:1299, pret
@@ -604,11 +606,42 @@ end
 
 local function abilityOf(mon, species, info)
   local id = int(mon.ability or mon.abilityId, nil)
-  if id and id > 0 and id <= 255 then return id end
+  if id and id > 0 and id <= Config.GEN3_ABILITY_MAX then return id end
   local pair = info and info.abilities or {}
   local a1, a2 = int(pair[1], 0), int(pair[2], 0)
   if a2 ~= 0 and (int(mon.personality, 0) % 2) == 1 then return a2 end
   return a1
+end
+M.abilityOf = abilityOf
+M.moveAt = moveAt
+
+-- What a rebuilt monster holds.  An item past the cart's own list is a mod's,
+-- and an item id is only that mod's business: it is kept when this copy has a
+-- row for it under the name the sheet gives it, and is nothing otherwise --
+-- never a number this save cannot read.
+local function rebuiltItem(sheet)
+  local id = clamp(int(sheet.heldItem, 0), 0, Config.GEN3_ITEM_MAX)
+  if id <= Config.GEN3_ITEM_LAST then return id end
+  if not Gen3.itemInfo(id) then return 0 end
+  local said = sheet.itemName
+  if type(said) == "string" and said ~= ""
+      and M.wireName(Gen3.itemName(id) or "", "move") ~= said then
+    return 0
+  end
+  return id
+end
+
+-- And its ability: a mod's (past the cart's list) is kept when it is one of
+-- this copy's own two for the species; otherwise the species' slot for the
+-- personality, the pick the cart makes.
+local function rebuiltAbility(sheet, species)
+  local id = int(sheet.ability, 0)
+  if id <= Config.GEN3_ABILITY_LAST then return id end
+  local info = Gen3.speciesInfo(species)
+  for _, own in ipairs(info and info.abilities or {}) do
+    if own == id then return id end
+  end
+  return abilityOf({ personality = sheet.personality }, species, info)
 end
 
 -- Contract K2's `traded` (docs/plans/gen3-badge-rules.md): the engine battle's
@@ -679,6 +712,10 @@ function M.mon(session, mon, slot, opts)
   local ability = abilityOf(mon, species, info)
   local held = heldItemOf(mon)
   local item = held > 0 and Gen3.itemInfo(held) or nil
+  -- A hold effect past the carts' own list is a mod's code for something no
+  -- referee plays: none, not whichever cart effect is last.
+  local holdEffect = int(item and item.holdEffect, 0)
+  if holdEffect < 0 or holdEffect > HOLD_EFFECT_LAST then holdEffect = 0 end
   local nature = int(mon.nature, nil)
   if not nature or nature < 0 or nature > 24 then nature = int(mon.personality, 0) % 25 end
   local hpType, hpPower = M.hiddenPower(mon.ivs)
@@ -711,7 +748,7 @@ function M.mon(session, mon, slot, opts)
     ability = clamp(ability, 0, Config.GEN3_ABILITY_MAX or 77),
     abilityName = M.wireName(Gen3.abilityName(ability) or "", "move") or nil,
     heldItem = clamp(held, 0, Config.GEN3_ITEM_MAX or 376),
-    holdEffect = clamp(int(item and item.holdEffect, 0), 0, 66),
+    holdEffect = holdEffect,
     holdEffectParam = clamp(int(item and item.holdEffectParam, 0), 0, 255),
     itemName = held > 0 and M.wireName(Gen3.itemName(held) or "", "move") or nil,
     gender = gender,
@@ -921,7 +958,11 @@ end
 -- mon, with the IVs / EVs / personality passthrough the sheet carries).  The
 -- engine recomputes its stats and exp from its own tables, so the result is
 -- the cart's mon at that level, holding what the fight left it holding.
-function M.monFromSheet(sheet, session)
+--
+-- `opts.looksOnly`: the copy another player's seat is drawn from (PeerMon),
+-- never a monster anybody keeps.  It holds the item and ability its owner
+-- says, and may know no move this copy has a row for.
+function M.monFromSheet(sheet, session, opts)
   if type(sheet) ~= "table" then return nil end
   local species = M.localSpecies(sheet)
   if not species then return nil end
@@ -950,7 +991,10 @@ function M.monFromSheet(sheet, session)
       maxPp[#maxPp + 1] = clamp(int(row.maxPp, pp[#pp]), pp[#pp], 64)
     end
   end
-  if #moves == 0 then return nil end
+  local looksOnly = type(opts) == "table" and opts.looksOnly == true
+  if #moves == 0 and not looksOnly then return nil end
+  local ability = looksOnly and int(sheet.ability, 0) or rebuiltAbility(sheet, species)
+  local item = looksOnly and int(sheet.heldItem, 0) or rebuiltItem(sheet)
   local meta = try(P.speciesMeta, species)
   local growth = int(type(meta) == "table" and meta.growthRate, 0) % 6
   local SummaryData = engine("src.core.game3.summary_data")
@@ -973,12 +1017,12 @@ function M.monFromSheet(sheet, session)
     personality = personality,
     nature = personality % 25,
     ivs = ivs, evs = evs,
-    ability = int(sheet.ability, 0), abilityId = int(sheet.ability, 0),
+    ability = ability, abilityId = ability,
     gender = gender,
     friendship = clamp(int(sheet.friendship, 70), 0, 255),
     happiness = clamp(int(sheet.friendship, 70), 0, 255),
-    heldItem = clamp(int(sheet.heldItem, 0), 0, 999),
-    item = clamp(int(sheet.heldItem, 0), 0, 999),
+    heldItem = item,
+    item = item,
     pokerus = 0,
     pokeball = 4,
   }

@@ -1106,7 +1106,7 @@ function dialect3() {
       stat: 'hp',
       stage: 9,
       delta: -20,
-      holding: 999,
+      holding: 65536,
     }],
     ['event', {
       battle: 'b1', seq: 7, t: 'weather', text: 'RAIN', amount: 1,

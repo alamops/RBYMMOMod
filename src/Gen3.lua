@@ -833,6 +833,19 @@ end
 
 -- ------- pictures
 
+-- The species drawn for `sp`: itself when this copy has it, else the local
+-- stand-in (Config.STAND_IN_NATIONAL) -- another player's species mod adds it
+-- and this copy runs none, and an unknown number has no picture at all.
+local function drawn(P, sp)
+  if type(P.isInternalSpecies) ~= "function" then return sp end
+  if try(P.isInternalSpecies, sp) ~= false then return sp end
+  for _, nat in ipairs(Config.STAND_IN_NATIONAL or {}) do
+    local alt = M.speciesFromNational(nat)
+    if alt and try(P.isInternalSpecies, alt) then return alt end
+  end
+  return sp
+end
+
 -- { image, w, h } (64x64 battle pics).  A mon table gets the engine's own
 -- mon-aware pick (egg, Unown letter, Spinda spots, shiny from OT + PID); a
 -- bare species reads opts.form / opts.shiny / opts.personality.  The engine
@@ -845,7 +858,7 @@ function M.frontPic(subject, opts)
   if type(subject) == "table" then return try(P.monFrontPic, subject, opts.form) end
   local sp = tonumber(subject)
   if not sp then return nil end
-  return try(P.frontPic, sp, opts.form, opts.shiny == true, opts.personality)
+  return try(P.frontPic, drawn(P, sp), opts.form, opts.shiny == true, opts.personality)
 end
 
 function M.backPic(subject, opts)
@@ -856,7 +869,7 @@ function M.backPic(subject, opts)
   if type(subject) == "table" then return try(P.monBackPic, subject, opts.form) end
   local sp = tonumber(subject)
   if not sp then return nil end
-  return try(P.backPic, sp, opts.form, opts.shiny == true)
+  return try(P.backPic, drawn(P, sp), opts.form, opts.shiny == true)
 end
 
 -- { image, w = 32, h = 32, sheetH, frames, quads[0..frames-1] }: the party
@@ -868,7 +881,7 @@ function M.icon(subject)
   if type(subject) == "table" then return try(P.monIcon, subject) end
   local sp = tonumber(subject)
   if not sp then return nil end
-  return try(P.icon, sp)
+  return try(P.icon, drawn(P, sp))
 end
 
 -- Opponent trainer front pic, 64x64, by TRAINER_PIC_* id.

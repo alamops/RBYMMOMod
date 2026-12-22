@@ -74,7 +74,7 @@ test('evolution preserves Transform copies, refuses PvP, and validates the sheet
 
   for (const raw of [{ ...payload(), speciesNum: 0 }, { ...payload(), speciesNum: 65536 },
     { ...payload(), types: [] }, { ...payload(), types: 'fire' }, { ...payload(), types: [0, 99] },
-    { ...payload(), ability: 999 }, { ...payload(), weight: -1 },
+    { ...payload(), ability: 65536 }, { ...payload(), weight: -1 },
     { ...payload(), beatUp: { atk: 0, def: 5 } }, { ...payload(), stats: { atk: 10 } }]) {
     assert.equal(cleanBattleMoveset(raw, 3), null, `refuses ${JSON.stringify(raw)}`);
   }
