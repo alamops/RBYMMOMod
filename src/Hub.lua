@@ -2353,7 +2353,7 @@ function M:tryStartSim(record)
     -- (BattleSim2 `_typeIdOf`), Red's POISON immunity and FIRE thaw (BattleSim
     -- `typeIndexOf`); never on Gen 3.
     typeIds = typed.typeIds,
-    metronomePool = rules.metronomePool,
+    metronomePool = TypeShare.moves(rules.metronomePool, shared and shared.host, Config.BATTLE_TYPE_MAX),
     choiceTimeout = Config.BATTLE_CHOICE_TIMEOUT,
     reconnectGrace = Config.BATTLE_RECONNECT_GRACE,
     resolveTimeout = Config.BATTLE_RESOLVE_TIMEOUT,

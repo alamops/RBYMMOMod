@@ -261,6 +261,24 @@ for case = 1, 200 do
   lines[#lines + 1] = table.concat(line, "|")
 end
 
+-- ------- an index past a list names no type
+do
+  local function chartOf(n)
+    local c = {}
+    for r = 1, n do c[r] = {}; for d = 1, n do c[r][d] = 100 end end
+    return c
+  end
+  local function read(ids, guest)
+    return TypeShare.merge(1, { typeIds = ids, chart = chartOf(#ids) },
+      { { id = "b", typeChart = { ids = guest, rows = {}, special = {} } } }, 20)
+  end
+  local short = read(MIST.ids, CART.ids)
+  eq(TypeShare.moves({ { type = 3 } }, short.maps.b, 20)[1].type, 20, "a guest's, on a longer host axis")
+  eq(short.host, nil, "nothing added: the host's pool is as it was")
+  eq(TypeShare.moves({ { type = 3 } }, read(CART.ids, GLOW.ids).host, 20)[1].type, 20,
+     "the host's Metronome pool, once a guest's type is there")
+end
+
 -- ------- two of a guest's types that did not fit are not one type
 do
   local map = { [0] = 0, [1] = 5, [2] = 5 }

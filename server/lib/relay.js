@@ -3905,7 +3905,7 @@ class Relay {
       // checks (lib/battle2 `_typeIdOf`), Red's POISON immunity and FIRE thaw
       // (lib/battle `typeIndexOf`); never on Gen 3.
       typeIds: typed.typeIds,
-      metronomePool: rules.metronomePool,
+      metronomePool: TypeShare.moves(rules.metronomePool, shared && shared.host, BATTLE_TYPE_MAX),
       choiceTimeout: BATTLE_CHOICE_TIMEOUT,
       reconnectGrace: BATTLE_RECONNECT_GRACE,
       resolveTimeout: BATTLE_RESOLVE_TIMEOUT,
