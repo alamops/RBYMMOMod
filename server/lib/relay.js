@@ -3795,14 +3795,15 @@ class Relay {
     const rules = record.ruleset;
     // PROTOCOL 38: on Red and Gold, one type axis for every player's copy, and
     // each player's own matchups for the types a mod added. An NPC seat's sheet
-    // is the host's, and is on the host's axis already.
+    // is the host's, on the host's axis, and states no chart of its own.
     let shared = null;
     if (this.generation !== 3) {
       const seats = [];
       for (const seat of [...(record.sides.a || []), ...(record.sides.b || [])]) {
         const party = record.parties.get(seat);
-        if (party && !this.isNpcSeat(record, seat)) {
-          seats.push({ id: seat, typeChart: party.typeChart });
+        if (party) {
+          seats.push({ id: seat,
+            typeChart: this.isNpcSeat(record, seat) ? undefined : party.typeChart });
         }
       }
       shared = TypeShare.merge(this.generation, rules, seats, BATTLE_TYPE_MAX);

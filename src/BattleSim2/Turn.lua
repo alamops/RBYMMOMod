@@ -472,6 +472,16 @@ M.CART_TYPES = {
   [22] = "GRASS", [23] = "ELECTRIC", [24] = "PSYCHIC_TYPE", [25] = "ICE",
   [26] = "DRAGON", [27] = "DARK",
 }
+-- A mod's type has only its registry id, as the wire spells it (MediatedBattle
+-- `wireTypeId`: "-2E" is the dot of "mymod.FAIRY"), and is named by the part
+-- after the last dot.
+function M.typeNameOf(id)
+  if M.CART_TYPE_NAMES[id] then return M.CART_TYPE_NAMES[id] end
+  local name = id:gsub("%-([2-7]%x)", function(hex)
+    return hex ~= "7F" and string.char(tonumber(hex, 16)) or nil
+  end)
+  return name:match("[^.]+$") or name
+end
 M.CART_TYPE_NAMES = {
   PSYCHIC_TYPE = "PSYCHIC", CURSE_TYPE = "???",
 }
@@ -1246,6 +1256,7 @@ function M.create(opts)
   }, Battle)
 
   self.specialTypes = specialSetOf(opts.specialTypes)
+  self.fieldSpecial = self.specialTypes -- the ruleset's, whoever's move is out
   if type(opts.metronomePool) == "table" then
     local pool = {}
     for i = 1, #opts.metronomePool do
@@ -2351,7 +2362,9 @@ function Battle:_autoItemChoice(fighter, mon)
   return nil
 end
 
-function Battle:_autoChoice(fighter)
+function Battle:_autoChoice(fighter) return self:_onOwnTypes("_autoChoiceBody", fighter) end
+
+function Battle:_autoChoiceBody(fighter)
   if fighter.mustReplace then
     local foe = self:_autoTarget(fighter)
     local defender = foe and activeMon(foe)
@@ -5789,6 +5802,18 @@ local function withType(move, structType)
   return copy
 end
 
+-- `method` run for a seat on its own type rules when it has some (`typeRules`:
+-- a mod's type fights as its owner's copy says).
+function Battle:_onOwnTypes(method, fighter, ...)
+  local own = fighter.typeRules
+  if not own then return self[method](self, fighter, ...) end
+  local chart, special = self.chart, self.specialTypes
+  self.chart, self.specialTypes = own.chart, own.specialTypes
+  local result = self[method](self, fighter, ...)
+  self.chart, self.specialTypes = chart, special
+  return result
+end
+
 -- One use of a move, its clip filed as the use's own (`useAnim`, K22: see
 -- `_noAnim`): a move it calls (METRONOME, MIRROR MOVE, SLEEP TALK, a
 -- disobedience's "used instead") is a use of its own, with its own clip,
@@ -5796,13 +5821,7 @@ end
 function Battle:_useMove(fighter, mon, opts)
   local outer = self.useAnim
   self.useAnim = nil
-  -- On its owner's own type rules when that seat has some (`typeRules`: a
-  -- mod's type fights as its owner's copy says).
-  local chart, special = self.chart, self.specialTypes
-  local own = fighter.typeRules
-  if own then self.chart, self.specialTypes = own.chart, own.specialTypes end
-  self:_useMoveBody(fighter, mon, opts)
-  self.chart, self.specialTypes = chart, special
+  self:_onOwnTypes("_useMoveBody", fighter, mon, opts)
   self.useAnim = outer
 end
 
@@ -6824,7 +6843,7 @@ end
 --      (`_wentFirst`);
 --   4. that move had power, and was physical for COUNTER (`cp SPECIAL / ret
 --      nc`) or special for MIRROR COAT (`ret c`) -- the ruleset's
---      `specialTypes`, Struggle physical;
+--      `specialTypes` (or its own user's, `typeRules`), Struggle physical;
 --   5. wCurDamage (`curDamage`) is not 0 -- what the last hit took (the cart's
 --      one register; 0 at the turn's open, after a miss and after a hit a
 --      substitute took);
@@ -6841,7 +6860,9 @@ function Battle:_counter(fighter, mon, target, defender, move, effectId)
   if ok and not self:_wentFirst(target, fighter) then ok = false end
   if ok and int(last.power, 0) <= 0 then ok = false end
   if ok then
-    local special = last ~= STRUGGLE and Effects.isSpecialType(last.type, self.specialTypes)
+    local split = self.fieldSpecial
+    if target.typeRules then split = target.typeRules.specialTypes end
+    local special = last ~= STRUGGLE and Effects.isSpecialType(last.type, split)
     if special ~= (effectId == Effects.MIRROR_COAT) then ok = false end
   end
   if ok and self.curDamage <= 0 then ok = false end
@@ -7574,7 +7595,7 @@ function Battle:_conversion(mon)
   end
   mon.types = { pick }
   local id = self:_typeIdOf(pick)
-  local name = id and (M.CART_TYPE_NAMES[id] or id) or tostring(pick)
+  local name = id and M.typeNameOf(id) or tostring(pick)
   self:_say(nameOf(mon) .. "\ntransformed into\nthe " .. name .. "-type!")
 end
 
@@ -7720,7 +7741,7 @@ function Battle:_batonPass(fighter, mon)
     if pick and pick.hp > 0 and named ~= outIndex then dest = named end
     if not dest then
       local foe = self:_firstLivingFoe(fighter)
-      dest = self:_bestSeBench(fighter, foe and activeMon(foe))
+      dest = self:_onOwnTypes("_bestSeBench", fighter, foe and activeMon(foe))
         or firstLiving(fighter.mons, outIndex)
     end
   end

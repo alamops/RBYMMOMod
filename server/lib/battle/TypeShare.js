@@ -21,23 +21,35 @@ function isCart(generation, id) {
   return (generation === 2 ? GEN2 : GEN1).has(id);
 }
 
-const copyChart = (chart) => chart.map((row) => row.slice());
+// `chart` as an n by n copy: a cell a narrow row left out is neutral.
+const copyChart = (chart, n) => Array.from({ length: n }, (_, r) => (
+  Array.from({ length: n }, (__, c) => (chart[r][c] === undefined ? 100 : chart[r][c]))));
 
-// rules: { chart, typeIds, specialTypes?, chartOrder? }; seats: [{ id, typeChart }].
+// rules: { chart, typeIds, specialTypes?, chartOrder? }; seats: every seat's
+// { id, typeChart }, one without a typeChart being read on the host's axis.
 // Returns null when there is nothing to share, else { rules, maps, own } with
 // maps: Map(seat id -> [merged index by seat index]) and own: Map(seat id ->
-// { chart, chartOrder, specialTypes }), each only where that seat differs.
+// { chart, chartOrder, specialTypes }) only where that seat differs. Once a type
+// was added every seat has a map: an index past its own axis is nobody's type.
 function merge(generation, rules, seats, width) {
   if (!rules || !Array.isArray(rules.typeIds) || !Array.isArray(rules.chart)
       || rules.typeIds.length !== rules.chart.length) {
     return null;
   }
   const ids = rules.typeIds.slice();
+  const base = ids.length;
   const index = new Map();
   ids.forEach((id, i) => { if (!index.has(id)) index.set(id, i); });
-  const chart = copyChart(rules.chart);
-  const order = rules.chartOrder ? rules.chartOrder.slice() : null;
-  const special = (rules.specialTypes || []).slice();
+  let chart = copyChart(rules.chart, base);
+  // An index past the host's own axis named no type, and must not come to name
+  // one a guest adds.
+  const order = rules.chartOrder ? [] : null;
+  for (let i = 0; order && i + 1 < rules.chartOrder.length; i += 2) {
+    const a = rules.chartOrder[i];
+    const d = rules.chartOrder[i + 1];
+    if (a < base && d < base) order.push(a, d);
+  }
+  const special = (rules.specialTypes || []).filter((t) => t < base);
   const maps = new Map();
   const own = new Map();
   const mapOf = new Map();
@@ -56,24 +68,38 @@ function merge(generation, rules, seats, width) {
         index.set(id, ids.length - 1);
         fresh.add(ids.length - 1);
         added = true;
-        for (const row of chart) row.push(100);
-        chart.push(new Array(ids.length).fill(100));
+        chart.push([]);
+        chart = copyChart(chart, ids.length);
       }
       map[i] = index.has(id) ? index.get(id) : width;
       if (map[i] !== i) moved = true;
     });
     if (moved) maps.set(seat.id, map);
     mapOf.set(seat, map);
+    const stated = new Set();
     for (let i = 0; i + 2 < tc.rows.length; i += 3) {
       const a = map[tc.rows[i]];
       const d = map[tc.rows[i + 1]];
-      if (a < width && d < width && (fresh.has(a) || fresh.has(d))) {
+      // A cart type the host's axis lacks is still the cart's.
+      if (a < width && d < width && (fresh.has(a) || fresh.has(d))
+          && !(isCart(generation, ids[a]) && isCart(generation, ids[d]))) {
         chart[a][d] = tc.rows[i + 2];
-        if (order) order.push(a, d);
+        if (order && !stated.has(a * 256 + d)) {
+          stated.add(a * 256 + d);
+          order.push(a, d);
+        }
       }
     }
     for (const entry of tc.special) {
-      if (fresh.has(map[entry])) special.push(map[entry]);
+      const t = map[entry];
+      if (fresh.has(t) && !isCart(generation, ids[t])) special.push(t);
+    }
+  }
+  if (added) {
+    for (const seat of seats) {
+      if (maps.has(seat.id)) continue;
+      const length = seat.typeChart ? seat.typeChart.ids.length : base;
+      maps.set(seat.id, Array.from({ length }, (_, i) => i));
     }
   }
 
@@ -104,7 +130,7 @@ function merge(generation, rules, seats, width) {
         owned.set(map[a] * 256 + map[d], pct === undefined ? false : pct);
         const cell = pct === undefined ? 100 : pct;
         if (chart[map[a]][map[d]] !== cell) {
-          if (!rows) rows = copyChart(chart);
+          if (!rows) rows = copyChart(chart, ids.length);
           rows[map[a]][map[d]] = cell;
         }
       }
@@ -156,7 +182,8 @@ function merge(generation, rules, seats, width) {
 
 const place = (map, t, width) => (map[t] === undefined ? width : map[t]);
 
-// Move rows with their types on the merged axis: copies, never the input.
+// Move rows with their types on the merged axis: copies, never the input. A
+// type off the seat's own axis is `width`, which is past every chart.
 function moves(list, map, width) {
   if (!map || !Array.isArray(list)) return list;
   return list.map((move) => ({ ...move, type: place(map, move.type, width) }));

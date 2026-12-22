@@ -263,7 +263,7 @@ const RUN_ROLL_MODES = { coop_wild: true };
 
 // How many TypeEffects rows a ruleset's `chartOrder` may name (pokered's
 // table has 82; a chart is at most 16 types wide, so 256 cells).
-const CHART_ORDER_MAX = 256;
+const CHART_ORDER_MAX = 256 + 20 * 20; // an upload, and TypeShare's cells
 
 // The modes a faint pays experience in -- the ones vanilla awards it in. 1v1
 // and coop_pvp never do; see `_awardExp` for why the gate is the mode rather
@@ -2269,7 +2269,9 @@ class Battle {
     return foe;
   }
 
-  _autoChoice(fighter) {
+  _autoChoice(fighter) { return this._onOwnTypes('_autoChoiceBody', fighter); }
+
+  _autoChoiceBody(fighter) {
     if (fighter.mustReplace) {
       const foe = this._autoTarget(fighter);
       const defender = foe && activeMon(foe);
@@ -5250,13 +5252,20 @@ class Battle {
     return `Hit ${hits} times!`;
   }
 
-  // One use of a move, on its owner's own type rules when that seat has some
+  // `method` run for a seat on its own type rules when it has some
   // (`typeRules`: a mod's type fights as its owner's copy says).
-  _useMove(fighter, mon, opts = {}) {
+  _onOwnTypes(method, fighter, ...args) {
+    if (!fighter.typeRules) return this[method](fighter, ...args);
     const { chart, chartRows, specialTypes } = this;
-    if (fighter.typeRules) Object.assign(this, fighter.typeRules);
-    this._useMoveBody(fighter, mon, opts);
+    Object.assign(this, fighter.typeRules);
+    const result = this[method](fighter, ...args);
     Object.assign(this, { chart, chartRows, specialTypes });
+    return result;
+  }
+
+  // One use of a move.
+  _useMove(fighter, mon, opts = {}) {
+    this._onOwnTypes('_useMoveBody', fighter, mon, opts);
   }
 
   _useMoveBody(fighter, mon, opts = {}) {

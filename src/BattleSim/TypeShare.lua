@@ -43,15 +43,13 @@ function M.isCart(generation, id)
   return (generation == 2 and GEN2 or GEN1)[id] == true
 end
 
-local function copyList(list)
+-- `chart` as an n by n copy: a cell a narrow row left out is neutral.
+local function copyChart(chart, n)
   local out = {}
-  for i = 1, #(list or {}) do out[i] = list[i] end
-  return out
-end
-
-local function copyChart(chart)
-  local out = {}
-  for i = 1, #chart do out[i] = copyList(chart[i]) end
+  for r = 1, n do
+    out[r] = {}
+    for c = 1, n do out[r][c] = chart[r][c] or 100 end
+  end
   return out
 end
 
@@ -62,12 +60,16 @@ local function setOf(list)
 end
 
 -- `rules`: { chart, typeIds, specialTypes?, chartOrder? } as the host sent it.
--- `seats`: a list of { id, typeChart } -- the human seats, in field order.
+-- `seats`: a list of { id, typeChart } -- every seat, in field order.  A seat
+-- with no `typeChart` (the computer's, or a copy that stated none) is read on
+-- the host's axis.
 -- Returns nil when there is nothing to share (no axis by name, or a chart of
--- another width), else { rules, maps, own }:
+-- another height), else { rules, maps, own }:
 --   rules  the ruleset's four fields for the merged field (never the input
 --          tables when anything was added)
---   maps   seat id -> { [seat index] = merged index }, only where they differ
+--   maps   seat id -> { [seat index] = merged index }, for every seat once a
+--          type was added (an index past a seat's own axis is no type of
+--          anybody's), and otherwise only where they differ
 --   own    seat id -> { chart, chartOrder, specialTypes }, only where that
 --          player's copy disagrees with the base about a mod's type
 function M.merge(generation, rules, seats, width)
@@ -75,13 +77,25 @@ function M.merge(generation, rules, seats, width)
       or type(rules.chart) ~= "table" or #rules.typeIds ~= #rules.chart then
     return nil
   end
-  local ids, index = copyList(rules.typeIds), {}
-  for i = 1, #ids do
+  local ids, index, base = {}, {}, #rules.typeIds
+  for i = 1, base do
+    ids[i] = rules.typeIds[i]
     if index[ids[i]] == nil then index[ids[i]] = i - 1 end
   end
-  local chart = copyChart(rules.chart)
-  local order = rules.chartOrder and copyList(rules.chartOrder) or nil
-  local special = copyList(rules.specialTypes)
+  local chart = copyChart(rules.chart, base)
+  -- An index past the host's own axis named no type, and must not come to name
+  -- one a guest adds.
+  local order, special = rules.chartOrder and {} or nil, {}
+  for i = 1, #(order and rules.chartOrder or {}) - 1, 2 do
+    local a, d = rules.chartOrder[i], rules.chartOrder[i + 1]
+    if a < base and d < base then
+      order[#order + 1] = a
+      order[#order + 1] = d
+    end
+  end
+  for _, t in ipairs(rules.specialTypes or {}) do
+    if t < base then special[#special + 1] = t end
+  end
   local maps, own, added = {}, {}, false
 
   -- The axis and the base chart.
@@ -96,21 +110,23 @@ function M.merge(generation, rules, seats, width)
           index[id] = #ids - 1
           fresh[#ids - 1] = true
           added = true
-          for r = 1, #chart do chart[r][#ids] = 100 end
-          local row = {}
-          for c = 1, #ids do row[c] = 100 end
-          chart[#ids] = row
+          chart[#ids] = {}
+          chart = copyChart(chart, #ids)
         end
         map[i - 1] = index[id] or width
         if map[i - 1] ~= i - 1 then moved = true end
       end
       if moved then maps[seat.id] = map end
       seat.map = map
+      local stated = {}
       for i = 1, #tc.rows - 2, 3 do
         local a, d = map[tc.rows[i]], map[tc.rows[i + 1]]
-        if a < width and d < width and (fresh[a] or fresh[d]) then
+        -- A cart type the host's axis lacks is still the cart's.
+        if a < width and d < width and (fresh[a] or fresh[d])
+            and not (M.isCart(generation, ids[a + 1]) and M.isCart(generation, ids[d + 1])) then
           chart[a + 1][d + 1] = tc.rows[i + 2]
-          if order then
+          if order and not stated[a * 256 + d] then
+            stated[a * 256 + d] = true
             order[#order + 1] = a
             order[#order + 1] = d
           end
@@ -118,7 +134,16 @@ function M.merge(generation, rules, seats, width)
       end
       for i = 1, #tc.special do
         local t = map[tc.special[i]]
-        if fresh[t] then special[#special + 1] = t end
+        if fresh[t] and not M.isCart(generation, ids[t + 1]) then special[#special + 1] = t end
+      end
+    end
+  end
+  if added then
+    for _, seat in ipairs(seats) do
+      if not maps[seat.id] then
+        local map = {}
+        for i = 0, (seat.typeChart and #seat.typeChart.ids or base) - 1 do map[i] = i end
+        maps[seat.id] = map
       end
     end
   end
@@ -148,7 +173,7 @@ function M.merge(generation, rules, seats, width)
             local ma, md = map[a], map[d]
             owned[ma * 256 + md] = pct or false
             if chart[ma + 1][md + 1] ~= (pct or 100) then
-              rows = rows or copyChart(chart)
+              rows = rows or copyChart(chart, #ids)
               rows[ma + 1][md + 1] = pct or 100
               differs = true
             end
@@ -204,7 +229,8 @@ function M.merge(generation, rules, seats, width)
   return { rules = merged, maps = maps, own = own }
 end
 
--- Move rows with their types on the merged axis: copies, never the input.
+-- Move rows with their types on the merged axis: copies, never the input.  A
+-- type off the seat's own axis is `width`, which is past every chart.
 function M.moves(list, map, width)
   if not map or type(list) ~= "table" then return list end
   local out = {}

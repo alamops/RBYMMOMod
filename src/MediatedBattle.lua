@@ -343,9 +343,9 @@ M.NEUTRAL_TYPES = 16
 -- mod's after them.  A plain alphabetical list moved every cart type a mod's
 -- sorted ahead of, so one player with DARK, STEEL and FAIRY on Red and one
 -- without read each other's GRASS and WATER off the wrong rows.  Now the cart
--- types agree whoever runs what.  An added type is only good between copies
--- that add the same ones: the referee reads one the host's chart lacks as
--- neutral, and two mods' different additions can still share an index.
+-- types agree whoever runs what.  An added type's index is only this
+-- copy's: since PROTOCOL 38 each party names its axis (`M.typeChart`) and the
+-- hub matches them by name (BattleSim/TypeShare).
 --
 -- Memoised against the data table itself and weakly, so a hot reload that
 -- rebuilds `game.data` does not keep the old ordering alive.  `false` is
@@ -421,28 +421,50 @@ end
 M.typeOrder = typeOrder
 
 -- A type's registry id as the wire spells it.  A registry id is any non-empty
--- string and the wire's ids are letters, digits, _ and -, so a mod's
--- "mymod.FAIRY" travels as "mymod_FAIRY" -- the same spelling on every copy
--- that runs the mod, which is what lets two of them be matched by name.
-local function wireTypeId(id) return (tostring(id):gsub("[^%w_%-]", "_")) end
+-- string and the wire's ids are letters, digits, _ and -, so every other byte
+-- of a mod's id, and a - itself, travels as - and its two hex digits:
+-- "mymod.FAIRY" is "mymod-2EFAIRY".  Every copy that runs the mod spells it
+-- alike, which is what matches two of them by name, and no two ids share a
+-- spelling.  The cart's own ids travel as they are.
+local function wireTypeId(id)
+  return (tostring(id):gsub("[^%w_]", function(c) return ("-%02X"):format(c:byte()) end))
+end
 
--- A whole axis so spelled, or nil when one id still cannot ride (too long) or
--- two would read as one type.
+-- A whole axis so spelled, or nil when one id still cannot ride (too long).
 function M.wireTypeIds(ids)
-  local out, seen = {}, {}
-  for i, id in ipairs(ids) do
-    out[i] = wireTypeId(id)
-    if seen[out[i]] then return nil end
-    seen[out[i]] = true
-  end
+  local out = {}
+  for i, id in ipairs(ids) do out[i] = wireTypeId(id) end
   return Wire.typeIds(out)
 end
 
--- Whether a type's moves are Special, off its own record; nil when it has none.
+-- The split of a type whose record states no `category`.  Gold needs the
+-- lists: `TypeChart.TYPES` carries records for the fifteen Gen 1 types only,
+-- so on a Gen 2 boot Dark and Steel reach the chart through their matchups
+-- with no record behind them.
+--
+-- **Physical is listed as well as Special, and not for symmetry.**
+-- `snapshotRuleset` warns of a type neither list nor record can place, and
+-- without the physical names every Gen 2 Steel move would raise a false alarm
+-- about a type that is Physical exactly as intended.  A warning that cries
+-- wolf on stock data is a warning nobody reads.
+local CATEGORY = {
+  FIRE = "special", WATER = "special", GRASS = "special", ELECTRIC = "special",
+  ICE = "special", DRAGON = "special", DARK = "special",
+  PSYCHIC = "special", PSYCHIC_TYPE = "special",
+  NORMAL = "physical", FIGHTING = "physical", FLYING = "physical", POISON = "physical",
+  GROUND = "physical", ROCK = "physical", BUG = "physical", GHOST = "physical",
+  STEEL = "physical",
+  BIRD = "physical", -- the unused beta type at chart index 13
+}
+
+-- "special", "physical" or whatever else a type's own record says; the lists
+-- where it says nothing, and nil where nothing places it.
 local function categoryOf(data, id)
   local records = type(data.type_chart) == "table" and data.type_chart.types or nil
   local record = type(records) == "table" and records[id] or nil
-  return type(record) == "table" and record.category or nil
+  local category = type(record) == "table" and record.category or nil
+  if category == nil then category = CATEGORY[id] end
+  return category
 end
 
 -- This copy's type axis by name, and what it says about the types a mod added
@@ -619,46 +641,16 @@ function M.snapshotRuleset(game, opts)
   -- Screen not halving it. Six of the seven types matched, so the guard below
   -- -- which only fired at *zero* -- never said a word.
   --
-  -- The two name lists are the fallback for a type the chart ships without a
-  -- category, and Gold needs them: `TypeChart.TYPES` carries records for the
-  -- fifteen Gen 1 types only, so on a Gen 2 boot Dark and Steel reach the
-  -- chart through their matchups with no record behind them.
-  --
-  -- **Physical is listed as well as Special, and not for symmetry.** The
-  -- warning below fires for a type neither list nor record can place, and
-  -- without the physical names every Gen 2 Steel move would raise a false
-  -- alarm about a type that is Physical exactly as intended. A warning that
-  -- cries wolf on stock data is a warning nobody reads.
-  local SPECIAL = {
-    FIRE = true, WATER = true, GRASS = true, ELECTRIC = true,
-    ICE = true, DRAGON = true, DARK = true,
-    PSYCHIC = true, PSYCHIC_TYPE = true,
-  }
-  local PHYSICAL = {
-    NORMAL = true, FIGHTING = true, FLYING = true, POISON = true,
-    GROUND = true, ROCK = true, BUG = true, GHOST = true, STEEL = true,
-    BIRD = true, -- the unused beta type at chart index 13
-  }
+  -- `categoryOf` holds the name lists for a type the chart ships without one.
   local specialTypes = {}
   if order then
-    local records = type(data) == "table" and type(data.type_chart) == "table"
-      and data.type_chart.types or nil
     local unknown = {}
     for i, id in ipairs(order.ids) do
-      local record = type(records) == "table" and records[id] or nil
-      local category = type(record) == "table" and record.category or nil
-      local isSpecial
-      if category ~= nil then
-        isSpecial = (category == "special")
-      else
-        isSpecial = SPECIAL[id] == true
-        -- Neither the record nor either name list places this one, so it is
-        -- about to be fought as Physical on a guess.
-        if not isSpecial and not PHYSICAL[id] then
-          unknown[#unknown + 1] = id
-        end
-      end
-      if isSpecial then specialTypes[#specialTypes + 1] = i - 1 end
+      local category = categoryOf(data, id)
+      -- Neither the record nor either name list places this one, so it is
+      -- about to be fought as Physical on a guess.
+      if category == nil then unknown[#unknown + 1] = id end
+      if category == "special" then specialTypes[#specialTypes + 1] = i - 1 end
     end
     -- Named rather than counted, and that is the fix to the guard: a list
     -- that is *partly* wrong is the dangerous case, and counting only caught
@@ -800,9 +792,8 @@ function M.snapshotRuleset(game, opts)
   -- BattleSim `typeIndexOf`.  So it rides Gen 1 and Gen 2, never Gen 3 (whose
   -- sheets name their types).  Read through Wire.typeIds, the hub's own
   -- question, which answers with a copy (nothing downstream can write into
-  -- `typeOrder`'s cache) or nil when one id cannot ride the wire: a registry
-  -- id is any non-empty string, and a content mod's type ("mymod.FAIRY") fails
-  -- the wire's id alphabet.  Then the list is left off rather than sent for a
+  -- `typeOrder`'s cache) or nil when one id cannot ride the wire: spelled
+  -- for it (`wireTypeId`), a content mod's is over 40 characters.  Then the list is left off rather than sent for a
   -- hub to drop, and the fight -- solo too, which reads this same ruleset, so
   -- both fight alike -- goes on without the rules that read a type by name.
   if order and #order.ids > 0 and Gen.generation(game) <= 2 then
@@ -814,12 +805,10 @@ function M.snapshotRuleset(game, opts)
       for _, id in ipairs(order.ids) do
         if not Wire.typeIds({ wireTypeId(id) }) then bad[#bad + 1] = ("%q"):format(id) end
       end
-      -- Every one fits alone: two of them read as one on the wire.
-      if #bad == 0 then bad = order.ids end
       mod.log:warn("type chart id %s cannot ride the wire, so this fight has "
         .. "no rule that names a type (Gold's badge type boost; Red's POISON "
         .. "and FIRE side-effect checks) -- the type chart is unchanged. Give "
-        .. "the type a registry id made of letters, digits, _ and - (40 "
+        .. "the type a shorter registry id (40 "
         .. "characters at most)",
         table.concat(bad, ", "))
     end

@@ -1294,12 +1294,13 @@ test('wave 5 bounds: chartOrder and the Gold pool number match Wire, sanitize an
     'Wire.CHART_ORDER_MAX and sanitize.CHART_ORDER_MAX must match');
   assert.strictEqual(luaNumber(wire, 'NUM_ATTACKS2', 'Wire.lua'), sanitize.NUM_ATTACKS2,
     'Wire.NUM_ATTACKS2 and sanitize.NUM_ATTACKS2 must match');
-  // Two integers a TypeEffects row: the wire takes exactly the rows the Red
-  // referee's chartRowsOf takes, on both twins.
-  const rows1 = luaNumber(read('src/BattleSim/Turn.lua'), 'CHART_ORDER_MAX', 'BattleSim/Turn.lua');
-  assert.strictEqual(sanitize.CHART_ORDER_MAX, 2 * rows1, 'twice BattleSim Turn.CHART_ORDER_MAX');
-  assert.strictEqual(sanitize.CHART_ORDER_MAX, 2 * require('./lib/battle/Turn.js').CHART_ORDER_MAX,
-    'twice lib/battle Turn CHART_ORDER_MAX');
+  // Two integers a TypeEffects row: the Red referee's chartRowsOf takes every
+  // row the wire does and each cell TypeShare can add, on both twins.
+  const rowMax = sanitize.CHART_ORDER_MAX / 2 + sanitize.BATTLE_TYPE_MAX ** 2;
+  assert.ok(/M\.CHART_ORDER_MAX = 256 \+ 20 \* 20\n/.test(read('src/BattleSim/Turn.lua')), 'BattleSim Turn');
+  assert.strictEqual(rowMax, 256 + 20 * 20, 'an upload and a 20-type chart');
+  assert.strictEqual(require('./lib/battle/Turn.js').CHART_ORDER_MAX, rowMax,
+    'lib/battle Turn CHART_ORDER_MAX');
   assert.ok(sanitize.CHART_ORDER_MAX >= 164, 'pokered TypeEffects (82 rows) fits');
   // pokecrystal / pokegold NUM_ATTACKS, which `.GetMove` compares its byte with.
   assert.strictEqual(sanitize.NUM_ATTACKS2, 251, 'Gold has 251 moves');

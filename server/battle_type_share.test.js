@@ -20,8 +20,10 @@ const MIST = { ids: ['NORMAL', 'ROCK', 'FIRE', 'MIST', 'GLOW'], rows: [3, 1, 50,
 function sheet(generation, seat) {
   const stats = generation === 2 ? { atk: 100, def: 100, spe: 50, spa: 60, spd: 140 }
     : { atk: 100, def: 100, spd: 50, spc: seat.spc || 60 };
-  return { species: 'ALPHA', level: 50, hp: 900, maxHp: 900, stats, types: [seat.mon],
-    moves: [{ id: 'thump', pp: 20, power: 60, accuracy: 255, type: seat.move, effect: 0, chance: 0 }] };
+  const moves = [{ id: 'thump', pp: 20, power: seat.counter ? 1 : 60, accuracy: 255,
+    type: seat.move, effect: seat.counter ? 122 : 0, chance: 0 }];
+  if (seat.second) moves.push({ id: 'bump', pp: 20, power: 70, accuracy: 255, type: 0, effect: 0, chance: 0 });
+  return { species: 'ALPHA', level: 50, hp: 900, maxHp: 900, stats, types: [seat.mon], moves };
 }
 
 function rules(generation, ids = CART.ids, rows = [[1, 2, 200]]) {
@@ -54,6 +56,8 @@ function duel(generation, ruleset, ann, bob) {
     relay.handle(who.id, { type: 'mmo.battle_party', battle, typeChart: seat.chart,
       mons: [sheet(generation, seat)] });
   }
+  const { sim } = relay.battles.get(battle);
+  const auto = sim._autoChoice(sim.byId.get ? sim.byId.get(b.id) : sim.byId[b.id]);
   a.peer.outbox = [];
   for (const who of [a, b]) {
     relay.handle(who.id, { type: 'mmo.battle_choice', battle, action: 'fight', move: 0 });
@@ -62,7 +66,7 @@ function duel(generation, ruleset, ann, bob) {
   for (const m of a.peer.outbox) {
     if (m.type === 'mmo.battle_event' && m.t === 'damage') dealt[m.side] = m.amount;
   }
-  return `${dealt.a}/${dealt.b}`;
+  return `${dealt.a}/${dealt.b}/${auto && auto.move}`;
 }
 
 function fights() {
@@ -77,6 +81,13 @@ function fights() {
     run('ownA', mistRules(g), { chart: MIST, mon: 1, move: 4 }, { chart: GLOW, mon: 1, move: 3 });
     run('axis', mistRules(g), { chart: MIST, mon: 4, move: 0 }, { chart: GLOW, mon: 3, move: 1 });
     run('axis1', mistRules(g), { chart: MIST, mon: 0, move: 0 }, { chart: GLOW, mon: 3, move: 1 });
+    run('late', mistRules(g), { chart: MIST, mon: 1, move: 4 }, { chart: GLOW, mon: 1, move: 3, second: true });
+    run('stray', rules(g), { chart: CART, mon: 3, move: 0 }, { chart: GLOW, mon: 3, move: 2 });
+    run('unnamed', mistRules(g), { chart: MIST, mon: 1, move: 0 }, { mon: 3, move: 4 });
+    if (g === 2) {
+      run('counter', mistRules(2), { chart: MIST, mon: 1, move: 4 },
+        { chart: GLOW_SPECIAL, mon: 1, move: 0, counter: true });
+    }
   }
   return out;
 }
@@ -115,11 +126,12 @@ function merges() {
       order.push(rows[i], rows[i + 1]);
     }
     if (generation === 1 && order.length) ruleset.chartOrder = order;
+    if (c % 5 === 0 && ids.length > 1) for (const row of ruleset.chart) row.pop();
     const seats = [1, 2, 3].map((s) => {
       const axis = axisOf().slice(0, width);
       const typeChart = { ids: axis, rows: rowsOf(axis) };
       typeChart.special = [roll(axis.length)];
-      return { id: `p${s}`, typeChart };
+      return roll(6) === 0 ? { id: `p${s}` } : { id: `p${s}`, typeChart };
     });
     const got = TypeShare.merge(generation, ruleset, seats, width);
     const line = ['merge', c, got.rules.typeIds.join(','), chartLine(got.rules.chart),

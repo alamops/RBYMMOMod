@@ -2248,15 +2248,16 @@ function M:tryStartSim(record)
   local rules = record.ruleset
   -- PROTOCOL 38: on Red and Gold, one type axis for every player's copy, and
   -- each player's own matchups for the types a mod added.  An NPC seat's sheet
-  -- is the host's, and is on the host's axis already.
+  -- is the host's, on the host's axis, and states no chart of its own.
   local shared = nil
   if self.generation ~= 3 then
     local seats = {}
     for _, side in ipairs({ "a", "b" }) do
       for _, seat in ipairs(record.sides[side] or {}) do
         local party = record.parties[seat]
-        if party and not self:isNpcSeat(record, seat) then
-          seats[#seats + 1] = { id = seat, typeChart = party.typeChart }
+        if party then
+          seats[#seats + 1] = { id = seat,
+            typeChart = not self:isNpcSeat(record, seat) and party.typeChart or nil }
         end
       end
     end

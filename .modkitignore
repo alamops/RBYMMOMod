@@ -82,6 +82,7 @@ tests/drivers/run-classic-battle-e2e.sh
 # Gen 1 drivers and suites.
 tests/battle_sim_effects.lua
 tests/mod_remap_fs.lua
+tests/type_share.lua
 tests/drivers/battlefield_shot.lua
 tests/drivers/coop_status_shot.lua
 tests/drivers/hub_protocol_parity.lua

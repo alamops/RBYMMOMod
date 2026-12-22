@@ -17,6 +17,7 @@ here must match `manifest.version`.
   matched by name, not by their place in the list.
 - **A mod type with a dot in its id** ("mymod.FAIRY") no longer switches off
   Gold's badge type boosts and Red's Poison and Fire side-effect checks.
+  CONVERSION names such a type by the part after the dot.
 
 ### Changed
 

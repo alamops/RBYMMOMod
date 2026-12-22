@@ -345,9 +345,10 @@ M.PAY_DAY_MAX = 999999
 -- second roll here would halve the odds the cart gives.
 M.RUN_ROLL_MODES = { coop_wild = true }
 
--- How many TypeEffects rows a ruleset's `chartOrder` may name (pokered's
--- table has 82; a chart is at most 16 types wide, so 256 cells).
-M.CHART_ORDER_MAX = 256
+-- How many TypeEffects rows a `chartOrder` may name.  pokered's table has 82
+-- and a ruleset uploads at most 256 (Wire.CHART_ORDER_MAX, two integers a
+-- row); TypeShare then adds each cell of a 20-type chart at most once.
+M.CHART_ORDER_MAX = 256 + 20 * 20
 
 -- Roster cap per side. coop_wild is humans vs one wild (up to FIGHTERS_PER_SIDE
 -- humans on a, wild on b); other modes keep a single per-side ceiling
@@ -2318,7 +2319,9 @@ function Battle:_autoFoe(fighter)
   return foe
 end
 
-function Battle:_autoChoice(fighter)
+function Battle:_autoChoice(fighter) return self:_onOwnTypes("_autoChoiceBody", fighter) end
+
+function Battle:_autoChoiceBody(fighter)
   if fighter.mustReplace then
     local foe = self:_autoTarget(fighter)
     local defender = foe and activeMon(foe)
@@ -5309,14 +5312,21 @@ function Battle:_hitTimesText(fighter, hits)
   return "Hit " .. hits .. " times!"
 end
 
--- One use of a move, on its owner's own type rules when that seat has some
--- (`typeRules`: a mod's type fights as its owner's copy says).
-function Battle:_useMove(fighter, mon, opts)
-  local chart, rows, special = self.chart, self.chartRows, self.specialTypes
+-- `method` run for a seat on its own type rules when it has some (`typeRules`:
+-- a mod's type fights as its owner's copy says).
+function Battle:_onOwnTypes(method, fighter, ...)
   local own = fighter.typeRules
-  if own then self.chart, self.chartRows, self.specialTypes = own.chart, own.chartRows, own.specialTypes end
-  self:_useMoveBody(fighter, mon, opts)
+  if not own then return self[method](self, fighter, ...) end
+  local chart, rows, special = self.chart, self.chartRows, self.specialTypes
+  self.chart, self.chartRows, self.specialTypes = own.chart, own.chartRows, own.specialTypes
+  local result = self[method](self, fighter, ...)
   self.chart, self.chartRows, self.specialTypes = chart, rows, special
+  return result
+end
+
+-- One use of a move.
+function Battle:_useMove(fighter, mon, opts)
+  self:_onOwnTypes("_useMoveBody", fighter, mon, opts)
 end
 
 function Battle:_useMoveBody(fighter, mon, opts)

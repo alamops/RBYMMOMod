@@ -48,12 +48,17 @@ local function join(hub, name, generation)
   return client, peer
 end
 
-local function sheet(generation, monType, moveType, spc)
+-- `second`: a stronger NORMAL move beside the first.  `counter`: Gold's COUNTER.
+local function sheet(generation, monType, moveType, spc, second, counter)
   local stats = generation == 2 and { atk = 100, def = 100, spe = 50, spa = 60, spd = 140 }
     or { atk = 100, def = 100, spd = 50, spc = spc or 60 }
-  return { species = "ALPHA", level = 50, hp = 900, maxHp = 900, stats = stats, types = { monType },
-    moves = { { id = "thump", pp = 20, power = 60, accuracy = 255, type = moveType,
-                effect = 0, chance = 0 } } }
+  local moves = { { id = "thump", pp = 20, power = counter and 1 or 60, accuracy = 255,
+    type = moveType, effect = counter and 122 or 0, chance = 0 } }
+  if second then
+    moves[2] = { id = "bump", pp = 20, power = 70, accuracy = 255, type = 0, effect = 0, chance = 0 }
+  end
+  return { species = "ALPHA", level = 50, hp = 900, maxHp = 900, stats = stats,
+    types = { monType }, moves = moves }
 end
 
 -- The host's axis is three of the cart's types; ROCK beats FIRE on it.
@@ -87,8 +92,10 @@ local function duel(generation, ruleset, ann, bob)
   hub:receive(a, ruleset)
   for client, seat in pairs({ [a] = ann, [b] = bob }) do
     hub:receive(client, { type = Wire.BATTLE_PARTY, battle = id, typeChart = seat.chart,
-      mons = { sheet(generation, seat.mon, seat.move, seat.spc) } })
+      mons = { sheet(generation, seat.mon, seat.move, seat.spc, seat.second, seat.counter) } })
   end
+  local sim = hub.battles[id].sim
+  local auto = sim:_autoChoice(sim.byId[b.id])
   peer.outbox = {}
   hub:receive(a, { type = Wire.BATTLE_CHOICE, battle = id, action = "fight", move = 0 })
   hub:receive(b, { type = Wire.BATTLE_CHOICE, battle = id, action = "fight", move = 0 })
@@ -96,7 +103,8 @@ local function duel(generation, ruleset, ann, bob)
   for _, msg in ipairs(peer.outbox) do
     if msg.type == Wire.BATTLE_EVENT and msg.t == "damage" then dealt[msg.side] = msg.amount end
   end
-  return dealt.a .. "/" .. dealt.b, dealt
+  dealt.auto = auto and auto.move
+  return dealt.a .. "/" .. dealt.b .. "/" .. tostring(dealt.auto), dealt
 end
 
 local CART = { ids = { "NORMAL", "ROCK", "FIRE" } }
@@ -136,6 +144,19 @@ for generation = 1, 2 do
   local axis = run("axis", mistRules(generation), { chart = MIST, mon = 4, move = 0 }, { chart = GLOW, mon = 3, move = 1 })
   eq(axis.a, run("axis1", mistRules(generation), { chart = MIST, mon = 0, move = 0 }, { chart = GLOW, mon = 3, move = 1 }).a,
      tag .. "BOB's copy states no ROCK > GLOW row, so his ROCK move is neutral on GLOW")
+  local late = run("late", mistRules(generation), { chart = MIST, mon = 1, move = 4 },
+    { chart = GLOW, mon = 1, move = 3, second = true })
+  eq(late.auto, 1, tag .. "a player who runs out of time gets the pick their own matchups make")
+  local stray = run("stray", rules(generation), { chart = CART, mon = 3, move = 0 }, { chart = GLOW, mon = 3, move = 2 })
+  eq(stray.a > 0, true, tag .. "an index past the host's axis is not the guest's new type")
+  local unnamed = run("unnamed", mistRules(generation), { chart = MIST, mon = 1, move = 0 }, { mon = 3, move = 4 })
+  eq(unnamed.a > 0, true, tag .. "a party with no chart is read on the host's axis")
+  if generation == 2 then
+    -- ANN's GLOW is Physical and BOB's Special: her move is what she says it is.
+    local back = run("counter", mistRules(2), { chart = MIST, mon = 1, move = 4 },
+      { chart = GLOW_SPECIAL, mon = 1, move = 0, counter = true })
+    eq(back.a, back.b * 2, tag .. "COUNTER reads the move on its own user's split")
+  end
 end
 
 -- ------- merge itself: seeded cases, one line each
@@ -181,26 +202,57 @@ for case = 1, 200 do
     order[#order + 1] = rows[i + 1]
   end
   if generation == 1 and #order > 0 then ruleset.chartOrder = order end
+  -- Every fifth host sends a chart a column short of its axis.
+  if case % 5 == 0 and #ids > 1 then
+    for r = 1, #ids do ruleset.chart[r][#ids] = nil end
+  end
   local seats = {}
   for s = 1, 3 do
     local axis = axisOf()
     while #axis > width do axis[#axis] = nil end
     seats[s] = { id = "p" .. s, typeChart = { ids = axis, rows = rowsOf(axis), special = { roll(#axis) } } }
+    if roll(6) == 0 then seats[s].typeChart = nil end
   end
   local snapshot = chartLine(ruleset.chart)
   local got = TypeShare.merge(generation, ruleset, seats, width)
   eq(chartLine(ruleset.chart), snapshot, "merge never writes into the ruleset, case " .. case)
   eq(#got.rules.typeIds <= width, true, "the axis stays within its width, case " .. case)
+  local index = {}
+  for i, id in ipairs(got.rules.typeIds) do index[id] = i end
+  local dark = index.DARK
+  if generation == 2 and dark and dark > #ids then
+    eq(got.rules.chart[dark][index.NORMAL or dark], 100, "a cart type the host lacks is still the cart's, case " .. case)
+  end
   local line = { "merge", case, list(got.rules.typeIds), chartLine(got.rules.chart),
                  list(got.rules.chartOrder), list(got.rules.specialTypes) }
   for _, seat in ipairs(seats) do
     local map, own = got.maps[seat.id], got.own[seat.id]
     local flat = {}
-    if map then for i = 0, #seat.typeChart.ids - 1 do flat[#flat + 1] = map[i] end end
+    if map then
+      for i = 0, (seat.typeChart and #seat.typeChart.ids or #ids) - 1 do flat[#flat + 1] = map[i] end
+    end
     line[#line + 1] = list(flat)
     line[#line + 1] = own and (chartLine(own.chart) .. "!" .. list(own.chartOrder) .. "!" .. list(own.specialTypes)) or "-"
   end
   lines[#lines + 1] = table.concat(line, "|")
+end
+
+-- ------- Red's order past an upload's 256 rows: the referee keeps it whole
+do
+  local ids, full, rows = { "A1", "A2" }, {}, {}
+  for i = 1, 128 do full[#full + 1] = { 0, 1, 200 }; full[#full + 1] = { 1, 0, 50 } end
+  local host = rules(1, ids, full)
+  host.specialTypes = nil
+  for d = 0, 2 do rows[#rows + 1] = 2; rows[#rows + 1] = d; rows[#rows + 1] = 200 end
+  local got = TypeShare.merge(1, host, { { id = "p1", typeChart =
+    { ids = { "A1", "A2", "B1" }, rows = rows, special = {} } } }, 20)
+  eq(#got.rules.chartOrder / 2, 259, "every row is on the merged walk")
+  local party = { sheet(1, 0, 0) }
+  local sim = need("BattleSim/Turn").create({ id = "x", mode = "1v1", seed = 1,
+    chart = got.rules.chart, chartOrder = got.rules.chartOrder, typeIds = got.rules.typeIds,
+    sides = { a = { { playerId = "p1", name = "A", mons = party } },
+              b = { { playerId = "p2", name = "B", mons = party } } } })
+  eq(sim and sim.chartRows and #sim.chartRows, 259, "...and the referee's")
 end
 
 -- ------- the sanitiser: whole or not at all, and never the party's refusal

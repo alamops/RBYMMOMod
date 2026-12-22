@@ -298,6 +298,15 @@ const CART_TYPES = {
   26: 'DRAGON', 27: 'DARK',
 };
 const CART_TYPE_NAMES = { PSYCHIC_TYPE: 'PSYCHIC', CURSE_TYPE: '???' };
+// A mod's type has only its registry id, as the wire spells it ("-2E" is the dot
+// of "mymod.FAIRY"), and is named by the part after the last dot.
+function typeNameOf(id) {
+  if (has(CART_TYPE_NAMES, id)) return CART_TYPE_NAMES[id];
+  const name = id.replace(/-([2-7][0-9A-Fa-f])/g, (whole, hex) => (
+    hex === '7F' ? whole : String.fromCharCode(parseInt(hex, 16))));
+  const last = /[^.]+$/.exec(name);
+  return last ? last[0] : name;
+}
 const UNUSED_TYPES = 10;
 const UNUSED_TYPES_END = 20;
 const TYPES_END = 28;
@@ -1138,6 +1147,7 @@ class Battle {
     this.ghostType = typeIndexOf(opts.typeIds, 'GHOST');
     this.flyingType = typeIndexOf(opts.typeIds, 'FLYING');
     this.specialTypes = specialSetOf(opts.specialTypes);
+    this.fieldSpecial = this.specialTypes; // the ruleset's, whoever's move is out
     this.metronomePool = null;
     if (Array.isArray(opts.metronomePool)) {
       const pool = [];
@@ -2018,7 +2028,9 @@ class Battle {
     return null;
   }
 
-  _autoChoice(fighter) {
+  _autoChoice(fighter) { return this._onOwnTypes('_autoChoiceBody', fighter); }
+
+  _autoChoiceBody(fighter) {
     if (fighter.mustReplace) {
       const foe = this._autoTarget(fighter);
       const defender = foe && activeMon(foe);
@@ -4921,17 +4933,23 @@ class Battle {
     return null;
   }
 
+  // `method` run for a seat on its own type rules when it has some
+  // (`typeRules`: a mod's type fights as its owner's copy says).
+  _onOwnTypes(method, fighter, ...args) {
+    if (!fighter.typeRules) return this[method](fighter, ...args);
+    const { chart, specialTypes } = this;
+    Object.assign(this, fighter.typeRules);
+    const result = this[method](fighter, ...args);
+    Object.assign(this, { chart, specialTypes });
+    return result;
+  }
+
   // One use of a move, its clip filed as the use's own (`useAnim`, K22): a
   // move it calls is a use of its own, and the caller's comes back after.
   _useMove(fighter, mon, opts = {}) {
     const outer = this.useAnim;
     this.useAnim = null;
-    // On its owner's own type rules when that seat has some (`typeRules`: a
-    // mod's type fights as its owner's copy says).
-    const { chart, specialTypes } = this;
-    if (fighter.typeRules) Object.assign(this, fighter.typeRules);
-    this._useMoveBody(fighter, mon, opts);
-    Object.assign(this, { chart, specialTypes });
+    this._onOwnTypes('_useMoveBody', fighter, mon, opts);
     this.useAnim = outer;
   }
 
@@ -5807,7 +5825,9 @@ class Battle {
     if (ok && !this._wentFirst(target, fighter)) ok = false;
     if (ok && int(last.power, 0) <= 0) ok = false;
     if (ok) {
-      const special = last !== STRUGGLE && Effects.isSpecialType(last.type, this.specialTypes);
+      // Its own user's split, where that seat has one (`typeRules`).
+      const split = target.typeRules ? target.typeRules.specialTypes : this.fieldSpecial;
+      const special = last !== STRUGGLE && Effects.isSpecialType(last.type, split);
       if (special !== (effectId === Effects.MIRROR_COAT)) ok = false;
     }
     if (ok && this.curDamage <= 0) ok = false;
@@ -6410,7 +6430,7 @@ class Battle {
     }
     mon.types = [pick];
     const id = this._typeIdOf(pick);
-    const name = id ? (CART_TYPE_NAMES[id] || id) : String(pick);
+    const name = id ? typeNameOf(id) : String(pick);
     this._say(`${nameOf(mon)}\ntransformed into\nthe ${name}-type!`);
   }
 
@@ -6518,7 +6538,7 @@ class Battle {
       if (pick && pick.hp > 0 && named !== outIndex) dest = named;
       if (dest === null) {
         const foe = this._firstLivingFoe(fighter);
-        dest = this._bestSeBench(fighter, foe ? activeMon(foe) : null);
+        dest = this._onOwnTypes('_bestSeBench', fighter, foe ? activeMon(foe) : null);
         if (dest === null || dest === undefined) dest = firstLiving(fighter.mons, outIndex);
       }
     }

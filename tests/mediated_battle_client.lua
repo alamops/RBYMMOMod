@@ -655,8 +655,8 @@ end
 
 -- A registry id is any non-empty string, and a content mod's type need not fit
 -- the wire's id alphabet.  The client respells it for the wire; an axis that
--- still cannot ride (two ids reading as one) is left off, naming the id, and
--- the ruleset, chart and all, still goes up.
+-- still cannot ride (an id too long) is left off, naming the id, and the
+-- ruleset, chart and all, still goes up.
 do
   local modded = { type_chart = {
     types = { NORMAL = { name = "NORMAL", category = "physical" },
@@ -666,22 +666,41 @@ do
   local mark = #warns
   local rules = Mediated.snapshotRuleset(goldWith(modded))
   eq(#rules.chart, 2, "typeIds (modded): the chart still names both types")
-  eq(table.concat(rules.typeIds or {}, ","), "NORMAL,mymod_FAIRY",
+  eq(table.concat(rules.typeIds or {}, ","), "NORMAL,mymod-2EFAIRY",
      "typeIds (modded): an id off the wire's alphabet is respelled")
   eq(#warns, mark, "typeIds (modded): ...with nothing to warn about")
   local chart = Mediated.typeChart(goldWith(modded))
-  eq(table.concat(chart.ids, ","), "NORMAL,mymod_FAIRY", "typeChart: the axis by name")
+  eq(table.concat(chart.ids, ","), "NORMAL,mymod-2EFAIRY", "typeChart: the axis by name")
   eq(table.concat(chart.rows, ","), "1,0,20", "typeChart: the mod type's matchups, in percent")
   eq(table.concat(chart.special, ","), "1", "typeChart: and that it is Special")
   local vanilla = Mediated.typeChart(goldWith(DATA))
   check(vanilla and vanilla.rows == nil and vanilla.special == nil,
         "typeChart: a game with no type mod states its axis alone")
-  modded.type_chart.types.mymod_FAIRY = { name = "FAIRY", category = "special" }
-  local clash = { type_chart = modded.type_chart, moves = {} }
-  eq(Mediated.snapshotRuleset(goldWith(clash)).typeIds, nil,
-     "typeIds (modded): two ids that read as one leave the axis off")
-  check(#warns > mark, "typeIds (modded): ...with a warning")
-  eq(Mediated.typeChart(goldWith(clash)), nil, "typeChart: ...and no chart is sent")
+  local near = Mediated.wireTypeIds({ "mymod.FAIRY", "mymod_FAIRY", "mymod-FAIRY",
+    "mymod-2EFAIRY", "PSYCHIC_TYPE" }) or {}
+  eq(table.concat(near, ","),
+     "mymod-2EFAIRY,mymod_FAIRY,mymod-2DFAIRY,mymod-2D2EFAIRY,PSYCHIC_TYPE",
+     "typeIds (modded): no two ids share a spelling, and the cart's are as they were")
+  local long = ("mymod."):rep(7) .. "FAIRY"
+  modded.type_chart.types[long] = { name = "FAIRY", category = "special" }
+  local over = { type_chart = modded.type_chart, moves = {} }
+  eq(Mediated.snapshotRuleset(goldWith(over)).typeIds, nil,
+     "typeIds (modded): an id too long for the wire leaves the axis off")
+  local named = false
+  for i = mark + 1, #warns do
+    if tostring(warns[i]):find(long, 1, true) then named = true end
+  end
+  check(named, "typeIds (modded): ...and the warning names the id")
+  eq(Mediated.typeChart(goldWith(over)), nil, "typeChart: ...and no chart is sent")
+  -- A type with no record of its own is split alike by the ruleset and the
+  -- party that share a fight: a Red mod's DARK is Special in both.
+  local bare = { moves = {}, type_chart = { types = { NORMAL = { category = "physical" } },
+    matchups = { { attacker = "DARK", defender = "NORMAL", multiplier = 20 } } } }
+  local red = { data = bare }
+  eq(table.concat(Mediated.snapshotRuleset(red).specialTypes or {}, ","), "1",
+     "specialTypes: DARK with no category is Special by name")
+  eq(table.concat((Mediated.typeChart(red) or {}).special or {}, ","), "1",
+     "typeChart: ...and the party says the same")
   local clean = Wire.battleRuleset(rules, 2)
   check(clean ~= nil and clean.chart ~= nil, "typeIds (modded): the ruleset survives its sanitiser")
   -- A hub handed one anyway (an older client, a hand-made upload) drops the
