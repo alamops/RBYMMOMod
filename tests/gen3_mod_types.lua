@@ -46,6 +46,17 @@ same(Types.mergeCharts(V, M), { 11, 10, 20, 18, 16, 20, 16, 18, 0, -1, -1, 0, 0,
   'a vanilla chart borrows only the rows naming type 18, ahead of the sentinel')
 same(Types.mergeCharts(M, V), M, 'a modded chart borrows nothing it already has a type for')
 
+-- ------- cartChart, and the hub cutting a ranked fight's charts with it
+eq(Types.cartChart(V), V, 'a cart chart is untouched')
+eq(Types.cartChart(nil), nil, 'no chart')
+same(Types.cartChart(M), { 11, 10, 20, 7, 0, 0, -1, -1, 0 }, 'every row naming type 18 is dropped')
+
+same(Types.cartChart({ 0, 9, 0, 9, 9, 0, 11, 10, 20 }), { 11, 10, 20 }, 'and so is every row naming MYSTERY')
+eq(Types.unknownTo(V, 18, 18), true, 'a type no chart names')
+eq(Types.unknownTo(M, 18, 18), false, '...one it does')
+eq(Types.unknownTo(V, 18, 8), false, '...and a cart type beside it')
+eq(Types.unknownTo(nil, 18), true, '...with no chart at all')
+
 -- ------- the referee
 local function row(num, t)
   return { id = 'MOVE_' .. num, num = num, effect = 0, power = 60, accuracy = 100, pp = 15,
@@ -104,6 +115,72 @@ same(p.typeTable, M, 'and keeps the chart')
 local bad = Wire.battleParty(party({ 1, 2 }), 3)
 eq(bad ~= nil and bad.typeTable == nil, true, 'a malformed chart is dropped, the party still reads')
 eq(Config.BATTLE_TYPE_TABLE3_MAX, 200, 'the chart cap leaves room for a type mod')
+
+-- ------- a real fight through the hub: ANN and BOB, one of them modded
+do
+  local Hub, TypeShare = need('Hub'), need('BattleSim/TypeShare')
+  local function duel(chartA, chartB, a, b, ability, extra)
+    local hub = Hub.new({ maxPlayers = 4, generation = 3 })
+    hub.forceBattleSeed = 11
+    local function join(name, fill)
+      local peer = { outbox = {} }
+      function peer:send(msg) self.outbox[#self.outbox + 1] = msg return true end
+      function peer:close() end
+      local client = hub:accept(peer)
+      hub:receive(client, { type = Wire.HELLO, proto = Config.PROTOCOL, name = name, map = 'FR_TOWN',
+        x = 5, y = 5, facing = 'down', generation = 3, version = 'firered', playerId = fill:rep(32) })
+      return client, peer
+    end
+    local ann, peer = join('ANN', 'a')
+    local bob = join('BOB', 'b')
+    hub:receive(ann, { type = Wire.REQUEST, to = bob.id, kind = 'battle' })
+    hub:receive(bob, { type = Wire.RESPOND, to = ann.id, kind = 'battle', accept = true })
+    local id = ann.sessionId
+    hub:receive(ann, { type = Wire.BATTLE_RULESET, battle = id, generation = 3, typeTable = chartA })
+    for client, seat in pairs({ [ann] = { chartA, a }, [bob] = { chartB, b } }) do
+      local p = party(seat[1])
+      p.type, p.battle, p.mons[1].types, p.mons[1].moves[1].type = Wire.BATTLE_PARTY, id, { seat[2] }, seat[2]
+      if client == bob and ability then p.mons[1].ability, p.mons[1].abilityName = ability, 'WONDER_GUARD' end
+      if client == bob then p.mons[1].moves[1].extra = extra end
+      hub:receive(client, p)
+    end
+    eq(hub.battles[id].sim ~= nil, true, 'the fight starts')
+    peer.outbox = {}
+    hub:receive(ann, { type = Wire.BATTLE_CHOICE, battle = id, action = 'fight', move = 0 })
+    hub:receive(bob, { type = Wire.BATTLE_CHOICE, battle = id, action = 'fight', move = 0 })
+    local out, hits = {}, 0
+    for _, e in ipairs(peer.outbox) do
+      if e.type == Wire.BATTLE_EVENT then
+        out[#out + 1] = tostring(e.text)
+        if e.t == 'damage' then hits = hits + 1 end
+      end
+    end
+    return table.concat(out, '|'), hits
+  end
+  for name, charts in pairs({ guest = { V, M }, host = { M, V }, both = { M, M } }) do
+    local said, hits = duel(charts[1], charts[2], 16, 18)
+    eq(has(said, 'effective') or has(said, "doesn't affect"), false, 'ranked: neutral, modded ' .. name)
+    eq(hits, 2, 'ranked: both hit, modded ' .. name)
+  end
+  eq(has((duel(V, M, 11, 10)), 'super effective'), true, "ranked: the cart's own matchups stand")
+  local cheat = { 11, 10, 20, 10, 11, 20, -1, -1, 0, 0, 7, 0 }
+  eq(select(2, (duel(V, cheat, 11, 10)):gsub('super effective', '')), 1,
+    "ranked: a player's own copy cannot rewrite the cart's matchups")
+  local said, hits = duel(V, M, 16, 18, 25)
+  eq(hits, 2, 'ranked: WONDER GUARD on a mod type does not stop everything')
+  said, hits = duel(V, M, 16, 16, 25)
+  eq(has(said, 'WONDER GUARD') and hits, 1, 'ranked: ...and on a cart type it is what it was')
+  -- A move mod's effect on a mod type's move (PROTOCOL 37).
+  said, hits = duel(V, M, 16, 18, nil, { drain = 50 })
+  eq(has(said, 'energy drained') and hits == 2 and not has(said, 'effective'), true,
+    'ranked: the type is neutral and the effect still plays')
+  -- The rule goes by the fight's mode alone: the same parties, not ranked.
+  TypeShare.RANKED['1v1'] = nil
+  eq(has((duel(V, M, 16, 18)), 'super effective'), true, 'not ranked: the mod type keeps its matchups')
+  said = duel(V, M, 16, 18, nil, { drain = 50 })
+  eq(has(said, 'super effective') and has(said, 'energy drained'), true, 'not ranked: both count')
+  TypeShare.RANKED['1v1'] = true
+end
 
 -- ------- the sheet
 eq(Sheet3.wireType(18, 0), 18, "a mod's type id rides as it is")

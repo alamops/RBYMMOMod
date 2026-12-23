@@ -21,6 +21,7 @@ const TEXT_OK = /[^A-Za-z0-9 .,!?'\-:;()/]/g;
 const EffectsGen1 = require('./battle/Effects');
 const EffectsGen2 = require('./battle2/Effects');
 const Items3 = require('./battle3/Items');
+const MoveExtra = require('./moveExtra');
 
 const EffectsGen3 = { itemEffect: (id) => Items3.bagEffect(id) };
 
@@ -782,6 +783,7 @@ const GEN3_ABILITY_MAX = 65535; // Config.GEN3_ABILITY_MAX
 const GEN3_NATURE_COUNT = 25; // Config.GEN3_NATURE_COUNT
 const GEN3_IV_MAX = 31; // Config.GEN3_IV_MAX
 const GEN3_EV_MAX = 255; // Config.GEN3_EV_MAX
+const BATTLE_TYPE_SHARE_MAX = 400; // Config.BATTLE_TYPE_SHARE_MAX (rows)
 const BATTLE_TYPE_TABLE3_MAX = 200; // Config.BATTLE_TYPE_TABLE3_MAX (triples)
 const BATTLE_MOVE_POOL3_MAX = 360; // Config.BATTLE_MOVE_POOL3_MAX
 const POWER3_MAX = 255;
@@ -1566,6 +1568,34 @@ function cleanChartOrder(value) {
   return out;
 }
 
+/*
+ * A Gen 1 / Gen 2 player's own type axis and the matchups of the types a mod
+ * added to it (PROTOCOL 37), which lib/battle/TypeShare folds into the field:
+ * { ids, rows: [attacker, defender, percent, ...], special }. Read whole or not
+ * at all. Twin of Wire.lua's typeChartOf.
+ */
+function cleanTypeChart(raw) {
+  if (raw === null || typeof raw !== 'object') return null;
+  const ids = cleanIdList(luaList(raw.ids), BATTLE_TYPE_MAX);
+  if (!ids || new Set(ids).size !== ids.length) return null;
+  const indices = (value, limit, step) => {
+    if (value === undefined || value === null) return [];
+    const list = luaList(value);
+    if (!list || list.length > limit || list.length % step !== 0) return null;
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const top = step === 3 && i % 3 === 2 ? CHART_MAX : ids.length - 1;
+      const n = luaInt(list[i], 0, top);
+      if (n === null) return null;
+      out.push(n);
+    }
+    return out;
+  };
+  const rows = indices(raw.rows, BATTLE_TYPE_SHARE_MAX * 3, 3);
+  const special = indices(raw.special, ids.length, 1);
+  return rows && special ? { ids, rows, special } : null;
+}
+
 // `generation` (optional) is the hub's; Gen 1 / Gen 2 rulesets are read
 // exactly as before.
 function cleanBattleRuleset(raw, generation) {
@@ -1702,6 +1732,17 @@ function cleanBattleRuleset(raw, generation) {
  * the boundary instead of a quiet one three formulas in.
  */
 /*
+ * `extra` (PROTOCOL 37), optional on every generation's row: a content mod's
+ * own effect as data (lib/moveExtra.js). Present and unreadable refuses the
+ * row. Twin of Wire.lua's moveExtra.
+ */
+function moveExtra(raw, move) {
+  const [ok, extra] = MoveExtra.read(raw.extra);
+  if (extra !== null) move.extra = extra;
+  return ok;
+}
+
+/*
  * The Gen 3 move row (docs/plans/gen3-battle-sheet.md §2): Gen 3 widths plus
  * `num`, `target`, `priority` and `flags`, every one required; `maxPp` and
  * `name` optional. Twin of Wire.lua's battleMove3.
@@ -1734,6 +1775,7 @@ function cleanBattleMove3(raw) {
     if (!name) return null;
     move.name = name;
   }
+  if (!moveExtra(raw, move)) return null;
   return move;
 }
 
@@ -1802,6 +1844,7 @@ function cleanBattleMove(raw, generation) {
     if (priority === null) return null;
     move.priority = priority;
   }
+  if (!moveExtra(raw, move)) return null;
   return move;
 }
 
@@ -2028,7 +2071,7 @@ function cleanBattleMon3(raw) {
   // absent and anything that is not a boolean refuses the mon -- the ruleset's
   // `underwater` posture. `unfateful` names a Mew / Deoxys whose
   // fateful-encounter bit is explicitly clear (the engine's
-  // `fatefulEncounter == false`); its absence is the ordinary rules, so the
+  // `modernFatefulEncounter == false`); its absence is the ordinary rules, so the
   // retired `fateful` is not copied and a sheet still carrying one fights as
   // if it said nothing. `unfateful` is Gen 3's alone (neither Kanto nor Johto
   // cart has an event-Mew rule): the Gen 1 / Gen 2 reader builds its sheet
@@ -2638,6 +2681,12 @@ function cleanBattleParty(raw, hubGeneration) {
   if (partyGen === 3 && stated(raw.typeTable)) {
     const typeTable = cleanTypeTable3(raw.typeTable);
     if (typeTable) party.typeTable = typeTable;
+  }
+  // PROTOCOL 37: a Gen 1 / Gen 2 player's own type axis (cleanTypeChart).
+  // Unreadable is dropped, not refused. Twin of Wire.battleParty.
+  if ((partyGen === 1 || partyGen === 2) && stated(raw.typeChart)) {
+    const typeChart = cleanTypeChart(raw.typeChart);
+    if (typeChart) party.typeChart = typeChart;
   }
 
   // A Gen 3 party's list is read as the Lua decoder leaves it (luaList).
@@ -3457,6 +3506,7 @@ module.exports = {
   GEN3_IV_MAX,
   GEN3_EV_MAX,
   BATTLE_TYPE_TABLE3_MAX,
+  BATTLE_TYPE_SHARE_MAX,
   BATTLE_MOVE_POOL3_MAX,
   POWER3_MAX,
   ACCURACY3_MAX,

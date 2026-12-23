@@ -46,6 +46,7 @@ const Abilities = require('./Abilities.js');
 const Items = require('./Items.js');
 const Field = require('./Field.js');
 const Effects = require('./Effects.js');
+const MoveExtra = require('../moveExtra.js');
 const {
   int, truthy, isTable, mod, at,
 } = require('./lua.js');
@@ -444,6 +445,8 @@ Bm.copyMove = function copyMove(row) {
   // Lua `{ id = row.id, name = row.name }` leaves the key out when the value is nil.
   if (row.id != null) out.id = row.id;
   if (row.name != null) out.name = row.name;
+  const extra = MoveExtra.copy(row.extra);
+  if (extra !== null) out.extra = extra;
   return out;
 };
 
@@ -542,6 +545,7 @@ Bm.emitMovesOf = function emitMovesOf(b, real) {
     const row = this.copyMove(m);
     if (typeof row.id !== 'string' || row.id === '') row.id = 'MOVE';
     if (typeof m.name !== 'string' || m.name === '') delete row.name;
+    delete row.extra; // the referee's to play; a client shows the list
     list.push(row);
   }
   if (list.length === 0) return undefined;
@@ -1231,7 +1235,7 @@ Bm._obeyLine = function _obeyLine(b, token, tail) {
 // instead). Only for a fighter with `badgeRules` (side a against the computer),
 // badges or none; the rest is the engine line for line, its draws in its order,
 // each only when reached. The Mew / Deoxys rule fires only on `unfateful`
-// (K2': the engine mon's `fatefulEncounter` is explicitly false, engine.lua:1299),
+// (K2': the engine mon's `modernFatefulEncounter` is explicitly false, engine.lua:1299),
 // so a sheet that says nothing obeys under the ordinary traded / cap rule. See
 // the Lua twin for the prose.
 Bm._disobey = function _disobey(C) {
@@ -1480,6 +1484,10 @@ function preChecks(C) {
     fail(C);
     return true;
   }
+  if (Effects.extraFails(C)) {
+    fail(C);
+    return true;
+  }
   if (eff === E.DREAM_EATER && (int(target.substituteHP, 0) > 0
       || Status.normalise(target.mon.status) !== 'SLP')) {
     fail(C, `${B.nameOf(target)} wasn't affected!`);
@@ -1606,6 +1614,13 @@ function onMiss(C) {
   if (eff === E.SEMI_INVULNERABLE) delete user.semi;
 }
 
+// A mod move's HP cost (Effects.extraCost) when the attack did nothing: a miss,
+// a type or WONDER GUARD that is immune, an ability that absorbed it.
+function payExtra(C) {
+  Effects.extraCost(C);
+  if (truthy(C.checkUserFaint)) C.tryFaintUser();
+}
+
 function flagsImmune(C, info) {
   const { B, target } = C;
   const mt = int(truthy(info) ? info.moveType : info, C.moveType);
@@ -1629,6 +1644,8 @@ function wonderGuard(C, info) {
   if (C.mnum === MOVE.STRUGGLE) return false;
   const f = (truthy(info) && truthy(info.typeFlags)) ? info.typeFlags : {};
   if (truthy(f.super) && !truthy(f.notVery)) return false;
+  // A mod's type no chart here knows has no weakness to hit.
+  if (Types.unknownTo(B.typeTable, C.target.type1, C.target.type2)) return false;
   B.emitAbility(C.target);
   B.say(`${B.nameOf(C.target)} avoided damage with WONDER GUARD!`);
   return true;
@@ -1925,6 +1942,7 @@ M.hit = function hit(C) {
   // ppreduce, then straight to critcalc / damagecalc.
   if (!truthy(C.opts.pursuit) && !C.accuracyCheck('normal', true)) {
     onMiss(C);
+    payExtra(C);
     return;
   }
 
@@ -1934,6 +1952,16 @@ M.hit = function hit(C) {
   const { target } = C;
   const calcExtra = {};
   if (truthy(magnitude)) calcExtra.power = magnitude.power;
+  // A content mod's own power rule and sure critical hit (Effects.extraPower;
+  // the armours and the scripted fights' no-crit gate still stand).
+  const { extra } = C.move;
+  if (truthy(extra)) {
+    if (!truthy(calcExtra.power)) calcExtra.power = Effects.extraPower(C);
+    if (truthy(extra.crit) && !truthy(B.critGate()) && target.ability !== 'BATTLE_ARMOR'
+        && target.ability !== 'SHELL_ARMOR') {
+      calcExtra.forceCrit = true;
+    }
+  }
 
   if (eff === E.ROLLOUT) {
     const [, f] = Types.typeCalc(B.typeTable, int(C.move.type, 0), target.type1, target.type2,
@@ -2009,6 +2037,12 @@ M.hit = function hit(C) {
   } else if (eff === E.DOUBLE_HIT || eff === E.TWINEEDLE) {
     nHits = 2;
     isMulti = true;
+  } else if (truthy(extra) && truthy(extra.multi)) {
+    nHits = multiHitCount(C);
+    isMulti = true;
+  } else if (truthy(extra) && truthy(extra.hits)) {
+    nHits = extra.hits;
+    isMulti = true;
   }
 
   let landed = 0;
@@ -2025,6 +2059,10 @@ M.hit = function hit(C) {
     lastStatus = status;
     if (status !== 'ok' && status !== 'endured' && status !== 'hung') break;
     landed += 1;
+    // what a content mod's recoil is a share of: every strike. Its drain is a
+    // share of the ones no substitute took.
+    C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0);
+    if (!truthy(C.subStrike)) C.extraReal = int(C.extraReal, 0) + int(C.hpDealt, 0);
     if (status === 'endured') {
       // battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       // FOE_ENDURED jump; a single hit prints it straight away.
@@ -2055,11 +2093,13 @@ M.hit = function hit(C) {
   if (landed === 0) {
     C.noEffect = true;
     if (eff === E.ROLLOUT) B.cancelMultiTurn(user);
+    if (lastStatus === 'immune') payExtra(C);
     return;
   }
 
   if (eff === E.ABSORB || eff === E.DREAM_EATER) drain(C);
   Effects.secondaryAfter(C);
+  Effects.extraHit(C);
   C.tryFaintTarget();
   if (truthy(C.checkUserFaint)) C.tryFaintUser();
 };
@@ -2611,9 +2651,11 @@ function resetTargetValues(C) {
   C.absorbed = null;
   C.endFrom = null;
   C.subStrike = null;
+  C.extraDealt = null;
+  C.extraReal = null;
 }
 
-function forEachTarget(C, body) {
+function eachTarget(C, body) {
   const { B } = C;
   const ttype = int(C.move.target, 0);
   if (!truthy(B.double)) return body(C);
@@ -2667,6 +2709,20 @@ function forEachTarget(C, body) {
   return body(C);
 }
 
+// A spread move's HP cost (Effects.extraCost) is paid after its last target,
+// so a user it knocks out has still hit everyone.
+function forEachTarget(C, body) {
+  const ttype = int(C.move.target, 0);
+  C.extraLater = truthy(C.B.double) && (ttype === T.FOES_AND_ALLY || ttype === T.BOTH);
+  eachTarget(C, body);
+  C.extraLater = false;
+  if (truthy(C.extraOwed)) {
+    C.extraOwed = false;
+    Effects.extraCost(C);
+    C.tryFaintUser();
+  }
+}
+
 // ------------------------------------------------------------------
 // run (engine.lua run) and resolveMove
 // ------------------------------------------------------------------
@@ -2703,6 +2759,7 @@ function body(C) {
     lightningRodTook(C);
     C.moveType = dynamicMoveType(C);
     if (absorbCheck(C)) {
+      if (int(C.move.power, 0) > 0) payExtra(C);
       moveEnd(C);
       return;
     }

@@ -78,6 +78,8 @@ local need, mod = ...
 local Config = need("Config")
 local Wire = need("Wire")
 local Effects1 = need("BattleSim/Effects")
+local TypeShare = need("BattleSim/TypeShare")
+local Sha256 = need("Sha256")
 local Gen = need("Gen")
 -- The Gen 3 engine adapters and the modal-stack toolkit (lazy and guarded:
 -- nothing of src.core.game3.* is reached off a Gen 3 boot).
@@ -85,6 +87,7 @@ local Gen3 = need("Gen3")
 local Gen3Ui = need("Gen3Ui")
 -- The Gen 3 upload (C4 sheets, ruleset, bag) and the Gen 3 award.
 local Sheet3 = need("Sheet3")
+local ModMoves = need("ModMoves")
 
 local Exp3 = need("Exp3")
 local SoloBrain = need("SoloBrain")
@@ -342,9 +345,9 @@ M.NEUTRAL_TYPES = 16
 -- mod's after them.  A plain alphabetical list moved every cart type a mod's
 -- sorted ahead of, so one player with DARK, STEEL and FAIRY on Red and one
 -- without read each other's GRASS and WATER off the wrong rows.  Now the cart
--- types agree whoever runs what.  An added type is only good between copies
--- that add the same ones: the referee reads one the host's chart lacks as
--- neutral, and two mods' different additions can still share an index.
+-- types agree whoever runs what.  An added type's index is only this
+-- copy's: since PROTOCOL 37 each party names its axis (`M.typeChart`) and the
+-- hub matches them by name (BattleSim/TypeShare).
 --
 -- Memoised against the data table itself and weakly, so a hot reload that
 -- rebuilds `game.data` does not keep the old ordering alive.  `false` is
@@ -419,6 +422,95 @@ end
 
 M.typeOrder = typeOrder
 
+-- A type's registry id as the wire spells it.  A registry id is any non-empty
+-- string and the wire's ids are letters, digits, _ and -, so every other byte
+-- of a mod's id, and a - itself, travels as - and its two hex digits:
+-- "mymod.FAIRY" is "mymod-2EFAIRY".  Every copy that runs the mod spells it
+-- alike, which is what matches two of them by name, and no two ids share a
+-- spelling.  The cart's own ids travel as they are.  One too long for the wire
+-- (40) ends in "--" and a digest of the whole id instead.
+local function wireTypeId(id)
+  local out = tostring(id):gsub("[^%w_]", function(c) return ("-%02X"):format(c:byte()) end)
+  if #out > 40 then out = out:sub(1, 26) .. "--" .. Sha256.hex(out):sub(1, 12) end
+  return out
+end
+
+-- A whole axis so spelled.
+function M.wireTypeIds(ids)
+  local out = {}
+  for i, id in ipairs(ids) do out[i] = wireTypeId(id) end
+  return Wire.typeIds(out)
+end
+
+-- The split of a type whose record states no `category`.  Gold needs the
+-- lists: `TypeChart.TYPES` carries records for the fifteen Gen 1 types only,
+-- so on a Gen 2 boot Dark and Steel reach the chart through their matchups
+-- with no record behind them.
+--
+-- **Physical is listed as well as Special, and not for symmetry.**
+-- `snapshotRuleset` warns of a type neither list nor record can place, and
+-- without the physical names every Gen 2 Steel move would raise a false alarm
+-- about a type that is Physical exactly as intended.  A warning that cries
+-- wolf on stock data is a warning nobody reads.
+local CATEGORY = {
+  FIRE = "special", WATER = "special", GRASS = "special", ELECTRIC = "special",
+  ICE = "special", DRAGON = "special", DARK = "special",
+  PSYCHIC = "special", PSYCHIC_TYPE = "special",
+  NORMAL = "physical", FIGHTING = "physical", FLYING = "physical", POISON = "physical",
+  GROUND = "physical", ROCK = "physical", BUG = "physical", GHOST = "physical",
+  STEEL = "physical",
+  BIRD = "physical", -- the unused beta type at chart index 13
+}
+
+-- "special", "physical" or whatever else a type's own record says; the lists
+-- where it says nothing, and nil where nothing places it.
+local function categoryOf(data, id)
+  local records = type(data.type_chart) == "table" and data.type_chart.types or nil
+  local record = type(records) == "table" and records[id] or nil
+  local category = type(record) == "table" and record.category or nil
+  if category == nil then category = CATEGORY[id] end
+  return category
+end
+
+-- This copy's type axis by name, and what it says about the types a mod added
+-- to the cart's (PROTOCOL 37): each player's party carries it, so a type only
+-- one player's game knows fights with its real matchups for everybody
+-- (BattleSim/TypeShare).  All read from this player's own game.  nil on Gen 3,
+-- whose parties carry a `typeTable`.
+function M.typeChart(game)
+  local generation = Gen.generation(game)
+  local data = game and game.data
+  local order = generation <= 2 and typeOrder(data) or nil
+  local ids = order and M.wireTypeIds(order.ids) or nil
+  if not ids then return nil end
+  local rows, special, at = {}, {}, {}
+  for i, id in ipairs(ids) do
+    if not TypeShare.isCart(generation, id) and categoryOf(data, order.ids[i]) == "special" then
+      special[#special + 1] = i - 1
+    end
+  end
+  for _, entry in ipairs(type(data.type_chart.matchups) == "table" and data.type_chart.matchups or {}) do
+    local a = type(entry) == "table" and order.index[entry.attacker] or nil
+    local d = type(entry) == "table" and order.index[entry.defender] or nil
+    local mult = type(entry) == "table" and tonumber(entry.multiplier) or nil
+    if a and d and mult and not (TypeShare.isCart(generation, ids[a + 1])
+        and TypeShare.isCart(generation, ids[d + 1])) then
+      -- One row a cell, and the last word on it, as `snapshotRuleset` reads it.
+      local key = a * 256 + d
+      if not at[key] then
+        at[key] = #rows
+        rows[#rows + 1] = a
+        rows[#rows + 1] = d
+      end
+      rows[at[key] + 3] = min(Wire.CHART_MAX, max(0, floor(mult * 10)))
+    end
+  end
+  local out = { ids = ids }
+  if #rows > 0 then out.rows = rows end
+  if #special > 0 then out.special = special end
+  return out
+end
+
 local moveOf
 
 -- The moves each cart's METRONOME can never call, by registry id (the pool
@@ -470,6 +562,25 @@ M.METRONOME_EXCEPT = {
 function M.timeOfDay2(game)
   local word = EvolveFx.timeOfDay2(game)
   return type(word) == "string" and word:lower() or nil
+end
+
+-- The Metronome pool inside its share of the ruleset's line
+-- (Config.BATTLE_METRONOME_POOL_BYTES): a big move mod's effects can take it
+-- past the 64 KiB at which both hubs close the connection, so the last rows
+-- lose their `extra` until it fits.  METRONOME still calls those moves, as
+-- plain hits.
+local function fitPool(pool)
+  local ok, Json = pcall(require, "src.link.Json")
+  if not ok or type(Json) ~= "table" then return pool end
+  local size = #Json.encode(pool)
+  for i = #pool, 1, -1 do
+    if size <= Config.BATTLE_METRONOME_POOL_BYTES then break end
+    if pool[i].extra then
+      size = size - #Json.encode(pool[i].extra) - #',"extra":'
+      pool[i].extra = nil
+    end
+  end
+  return pool
 end
 
 -- The ephemeral rules for one match: the type chart, as integer percent.
@@ -553,46 +664,16 @@ function M.snapshotRuleset(game, opts)
   -- Screen not halving it. Six of the seven types matched, so the guard below
   -- -- which only fired at *zero* -- never said a word.
   --
-  -- The two name lists are the fallback for a type the chart ships without a
-  -- category, and Gold needs them: `TypeChart.TYPES` carries records for the
-  -- fifteen Gen 1 types only, so on a Gen 2 boot Dark and Steel reach the
-  -- chart through their matchups with no record behind them.
-  --
-  -- **Physical is listed as well as Special, and not for symmetry.** The
-  -- warning below fires for a type neither list nor record can place, and
-  -- without the physical names every Gen 2 Steel move would raise a false
-  -- alarm about a type that is Physical exactly as intended. A warning that
-  -- cries wolf on stock data is a warning nobody reads.
-  local SPECIAL = {
-    FIRE = true, WATER = true, GRASS = true, ELECTRIC = true,
-    ICE = true, DRAGON = true, DARK = true,
-    PSYCHIC = true, PSYCHIC_TYPE = true,
-  }
-  local PHYSICAL = {
-    NORMAL = true, FIGHTING = true, FLYING = true, POISON = true,
-    GROUND = true, ROCK = true, BUG = true, GHOST = true, STEEL = true,
-    BIRD = true, -- the unused beta type at chart index 13
-  }
+  -- `categoryOf` holds the name lists for a type the chart ships without one.
   local specialTypes = {}
   if order then
-    local records = type(data) == "table" and type(data.type_chart) == "table"
-      and data.type_chart.types or nil
     local unknown = {}
     for i, id in ipairs(order.ids) do
-      local record = type(records) == "table" and records[id] or nil
-      local category = type(record) == "table" and record.category or nil
-      local isSpecial
-      if category ~= nil then
-        isSpecial = (category == "special")
-      else
-        isSpecial = SPECIAL[id] == true
-        -- Neither the record nor either name list places this one, so it is
-        -- about to be fought as Physical on a guess.
-        if not isSpecial and not PHYSICAL[id] then
-          unknown[#unknown + 1] = id
-        end
-      end
-      if isSpecial then specialTypes[#specialTypes + 1] = i - 1 end
+      local category = categoryOf(data, id)
+      -- Neither the record nor either name list places this one, so it is
+      -- about to be fought as Physical on a guess.
+      if category == nil then unknown[#unknown + 1] = id end
+      if category == "special" then specialTypes[#specialTypes + 1] = i - 1 end
     end
     -- Named rather than counted, and that is the fix to the guard: a list
     -- that is *partly* wrong is the dangerous case, and counting only caught
@@ -689,7 +770,7 @@ function M.snapshotRuleset(game, opts)
   -- randomness that this side deliberately no longer has.
   local out = { chart = chart }
   if #specialTypes > 0 then out.specialTypes = specialTypes end
-  if #metronomePool > 0 then out.metronomePool = metronomePool end
+  if #metronomePool > 0 then out.metronomePool = fitPool(metronomePool) end
   -- Red's TypeEffects order (built with the chart, above).  Whole or not at
   -- all, on the wire's rule (Wire.battleRuleset refuses a list longer than
   -- CHART_ORDER_MAX, and with it the ruleset): a content pack whose chart
@@ -732,29 +813,10 @@ function M.snapshotRuleset(game, opts)
   -- side effects, which ask whether the target is POISON (PoisonEffect turns a
   -- Poison type away) and whether a FIRE move thaws it (CheckDefrost) --
   -- BattleSim `typeIndexOf`.  So it rides Gen 1 and Gen 2, never Gen 3 (whose
-  -- sheets name their types).  Read through Wire.typeIds, the hub's own
-  -- question, which answers with a copy (nothing downstream can write into
-  -- `typeOrder`'s cache) or nil when one id cannot ride the wire: a registry
-  -- id is any non-empty string, and a content mod's type ("mymod.FAIRY") fails
-  -- the wire's id alphabet.  Then the list is left off rather than sent for a
-  -- hub to drop, and the fight -- solo too, which reads this same ruleset, so
-  -- both fight alike -- goes on without the rules that read a type by name.
+  -- sheets name their types).  A copy, spelled for the wire (`wireTypeId`), so
+  -- nothing downstream can write into `typeOrder`'s cache.
   if order and #order.ids > 0 and Gen.generation(game) <= 2 then
-    local ids = Wire.typeIds(order.ids)
-    if ids then
-      out.typeIds = ids
-    else
-      local bad = {}
-      for _, id in ipairs(order.ids) do
-        if not Wire.typeIds({ id }) then bad[#bad + 1] = ("%q"):format(id) end
-      end
-      mod.log:warn("type chart id %s cannot ride the wire, so this fight has "
-        .. "no rule that names a type (Gold's badge type boost; Red's POISON "
-        .. "and FIRE side-effect checks) -- the type chart is unchanged. Give "
-        .. "the type a registry id made of letters, digits, _ and - (40 "
-        .. "characters at most)",
-        table.concat(bad, ", "))
-    end
+    out.typeIds = M.wireTypeIds(order.ids)
   end
   return out
 end
@@ -950,6 +1012,7 @@ moveOf = function(data, slot, order, generation)
 
   local effect = 0
   local chance = 0
+  local extra, modCrit = nil, false
   if def then
     if def.effect then
       -- Gen 2 EFFECT_* names (Crystal moveEffectOrder) only resolve on
@@ -960,7 +1023,13 @@ moveOf = function(data, slot, order, generation)
         if not Effects2 then Effects2 = need("BattleSim2/Effects") end
         pack = Effects2
       end
-      effect = pack.idOf(def.effect) or 0
+      effect = pack.idOf(def.effect)
+      if effect == nil then
+        -- A move mod's own effect: no cart id, so the mod is asked what it
+        -- does (src/ModMoves.lua) and the answer rides on the row.
+        effect = 0
+        extra, modCrit = ModMoves.forId(id, generation == 2 and 2 or 1)
+      end
     end
     -- See the header: Gold's odds are `effectChance`, a `chance` a record
     -- states wins, and Gen 1 reads `chance` alone.
@@ -1005,6 +1074,7 @@ moveOf = function(data, slot, order, generation)
   elseif HIGH_CRIT_MOVES[id] then
     highCrit = true
   end
+  if modCrit and not (def and def.highCrit ~= nil) then highCrit = true end
   local out = {
     id       = id,
     -- What the referee narrates this move under (PROTOCOL 26).  `id` is a
@@ -1026,6 +1096,7 @@ moveOf = function(data, slot, order, generation)
     -- reads in the raw PP byte (pokered `.chooseMove`: a move at 0 PP that
     -- has PP Ups is still selectable) -- every Red and Gold row.
     ppUps    = ppUps,
+    extra    = extra,
   }
   if highCrit then out.highCrit = true end
   -- ...and Gold's priority byte (K8; `M.goldPriority`), on every Gold row so
@@ -1700,7 +1771,8 @@ end
 -- `seat` is optional too, and only an NPC upload's (`M.npcSeat`): the
 -- trainer's `name` and Red move-choice layers (`aiMods`), which the hub hands
 -- the computer seat it fills (Wire.battleParty, wave 6).
-function M.sendParty(transport, battle, mons, side, bag, badges, seat)
+-- `game` is optional, and a human seat's: whose type axis the sheets are on.
+function M.sendParty(transport, battle, mons, side, bag, badges, seat, game)
   if not (transport and battle) then return false end
   if type(mons) ~= "table" or #mons == 0 then return false end
   local msg = { battle = battle, mons = mons, side = side, bag = bag }
@@ -1734,6 +1806,8 @@ function M.sendParty(transport, battle, mons, side, bag, badges, seat)
     local ok, chart = pcall(Sheet3.typeTable)
     if ok and type(chart) == "table" then msg.typeTable = chart end
   end
+  -- PROTOCOL 37: and a Red or Gold player's own type axis (`M.typeChart`).
+  if type(seat) ~= "table" and game then msg.typeChart = M.typeChart(game) end
   transport:send(Wire.BATTLE_PARTY, msg)
   return true
 end
@@ -4573,7 +4647,8 @@ function M:start(game)
   local bag = self.bagEntries or M.snapshotBag(self.game)
   self.bagSheet = M.bagCounts(bag)
   -- The badges count only against the computer (`badgesOf`): a 1v1 sends none.
-  M.sendParty(self.transport, self.battle, mons, nil, bag, M.badgesOf(self.game, self.mode))
+  M.sendParty(self.transport, self.battle, mons, nil, bag, M.badgesOf(self.game, self.mode),
+    nil, self.game)
   if self.mode == "wild" and type(self.wildParty) == "table" and #self.wildParty > 0 then
     M.sendParty(self.transport, self.battle, self.wildParty, "b")
   elseif type(self.npcParty) == "table" and #self.npcParty > 0 then

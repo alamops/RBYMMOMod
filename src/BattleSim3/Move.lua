@@ -38,6 +38,7 @@ local Abilities = need("BattleSim3/Abilities")
 local Items     = need("BattleSim3/Items")
 local Field     = need("BattleSim3/Field")
 local Effects   = need("BattleSim3/Effects")
+local MoveExtra = need("MoveExtra")
 
 local M = {}
 
@@ -335,7 +336,7 @@ function Bm:copyMove(row)
     accuracy = max(0, int(row.accuracy, 0)), type = max(0, int(row.type, 0)),
     effect = max(0, int(row.effect, 0)), chance = max(0, int(row.chance, 0)),
     target = max(0, int(row.target, 0)), priority = int(row.priority, 0),
-    flags = max(0, int(row.flags, 0)),
+    flags = max(0, int(row.flags, 0)), extra = MoveExtra.copy(row.extra),
   }
 end
 
@@ -428,6 +429,7 @@ function Bm:emitMovesOf(b, real)
     local row = self:copyMove(m)
     if type(row.id) ~= "string" or row.id == "" then row.id = "MOVE" end
     if type(m.name) ~= "string" or m.name == "" then row.name = nil end
+    row.extra = nil   -- the referee's to play; a client shows the list
     list[#list + 1] = row
   end
   if #list == 0 then return end
@@ -1079,7 +1081,7 @@ end
 -- in its order and each only when reached; a mon at or under its cap draws
 -- nothing.  The Mew / Deoxys rule (engine.lua:1299) is on every cart, as the
 -- engine has it (docs/plans/gen3-badge-rules.md §8), and fires as the engine's
--- does: only on `unfateful` (K2', the engine mon's `fatefulEncounter` is
+-- does: only on `unfateful` (K2', the engine mon's `modernFatefulEncounter` is
 -- explicitly false), so a sheet that says nothing obeys under the ordinary
 -- traded / cap rule, as the engine's nil field does.  Focus Punch skips the
 -- random-move branch on FireRed / LeafGreen only (BattleProfile
@@ -1307,6 +1309,10 @@ local function preChecks(C)
     fail(C)
     return true
   end
+  if Effects.extraFails(C) then
+    fail(C)
+    return true
+  end
   if eff == E.DREAM_EATER and (int(target.substituteHP, 0) > 0
       or Status.normalise(target.mon.status) ~= "SLP") then
     fail(C, B:nameOf(target) .. " wasn't affected!")
@@ -1423,6 +1429,13 @@ local function onMiss(C)
   if eff == E.SEMI_INVULNERABLE then user.semi = nil end
 end
 
+-- A mod move's HP cost (Effects.extraCost) when the attack did nothing: a miss,
+-- a type or WONDER GUARD that is immune, an ability that absorbed it.
+local function payExtra(C)
+  Effects.extraCost(C)
+  if C.checkUserFaint then C:tryFaintUser() end
+end
+
 local function flagsImmune(C, info)
   local B, target = C.B, C.target
   local mt = int(info and info.moveType, C.moveType)
@@ -1446,6 +1459,8 @@ local function wonderGuard(C, info)
   if C.mnum == MOVE.STRUGGLE then return false end
   local f = info and info.typeFlags or {}
   if f.super and not f.notVery then return false end
+  -- A mod's type no chart here knows has no weakness to hit.
+  if Types.unknownTo(B.typeTable, C.target.type1, C.target.type2) then return false end
   B:emitAbility(C.target)
   B:say(B:nameOf(C.target) .. " avoided damage with WONDER GUARD!")
   return true
@@ -1724,6 +1739,7 @@ function M.hit(C)
   -- ppreduce, then straight to critcalc / damagecalc.
   if not C.opts.pursuit and not C:accuracyCheck("normal", true) then
     onMiss(C)
+    payExtra(C)
     return
   end
 
@@ -1733,6 +1749,16 @@ function M.hit(C)
   local target = C.target
   local calcExtra = {}
   if magnitude then calcExtra.power = magnitude.power end
+  -- A content mod's own power rule and sure critical hit (Effects.extraPower;
+  -- the armours and the scripted fights' no-crit gate still stand).
+  local extra = C.move.extra
+  if extra then
+    calcExtra.power = calcExtra.power or Effects.extraPower(C)
+    if extra.crit and B:critGate() == nil and target.ability ~= "BATTLE_ARMOR"
+        and target.ability ~= "SHELL_ARMOR" then
+      calcExtra.forceCrit = true
+    end
+  end
 
   if eff == E.ROLLOUT then
     local _, f = Types.typeCalc(B.typeTable, int(C.move.type, 0), target.type1, target.type2,
@@ -1796,7 +1822,9 @@ function M.hit(C)
 
   local nHits, isMulti = 1, false
   if eff == E.MULTI_HIT then nHits = multiHitCount(C); isMulti = true
-  elseif eff == E.DOUBLE_HIT or eff == E.TWINEEDLE then nHits = 2; isMulti = true end
+  elseif eff == E.DOUBLE_HIT or eff == E.TWINEEDLE then nHits = 2; isMulti = true
+  elseif extra and extra.multi then nHits = multiHitCount(C); isMulti = true
+  elseif extra and extra.hits then nHits = extra.hits; isMulti = true end
 
   local landed, lastInfo, lastStatus = 0, nil, nil
   for i = 1, nHits do
@@ -1810,6 +1838,10 @@ function M.hit(C)
     lastInfo, lastStatus = info, status
     if status ~= "ok" and status ~= "endured" and status ~= "hung" then break end
     landed = landed + 1
+    -- what a content mod's recoil is a share of: every strike.  Its drain is a
+    -- share of the ones no substitute took.
+    C.extraDealt = int(C.extraDealt, 0) + int(C.hpDealt, 0)
+    if not C.subStrike then C.extraReal = int(C.extraReal, 0) + int(C.hpDealt, 0) end
     if status == "endured" then
       -- battle_scripts_1.s:638: a multi-hit strike's move end runs before the
       -- FOE_ENDURED jump; a single hit prints it straight away.
@@ -1840,11 +1872,13 @@ function M.hit(C)
   if landed == 0 then
     C.noEffect = true
     if eff == E.ROLLOUT then B:cancelMultiTurn(user) end
+    if lastStatus == "immune" then payExtra(C) end
     return
   end
 
   if eff == E.ABSORB or eff == E.DREAM_EATER then drain(C) end
   Effects.secondaryAfter(C)
+  Effects.extraHit(C)
   C:tryFaintTarget()
   if C.checkUserFaint then C:tryFaintUser() end
 end
@@ -2353,9 +2387,10 @@ local function resetTargetValues(C)
   C.missed = false
   C.absorbed = nil
   C.endFrom, C.subStrike = nil, nil
+  C.extraDealt, C.extraReal = nil, nil
 end
 
-local function forEachTarget(C, body)
+local function eachTarget(C, body)
   local B = C.B
   local ttype = int(C.move.target, 0)
   if not B.double then return body(C) end
@@ -2407,6 +2442,20 @@ local function forEachTarget(C, body)
   return body(C)
 end
 
+-- A spread move's HP cost (Effects.extraCost) is paid after its last target,
+-- so a user it knocks out has still hit everyone.
+local function forEachTarget(C, body)
+  local ttype = int(C.move.target, 0)
+  C.extraLater = C.B.double and (ttype == T.FOES_AND_ALLY or ttype == T.BOTH) or nil
+  eachTarget(C, body)
+  C.extraLater = nil
+  if C.extraOwed then
+    C.extraOwed = nil
+    Effects.extraCost(C)
+    C:tryFaintUser()
+  end
+end
+
 -- ------------------------------------------------------------------
 -- run (engine.lua run) and resolveMove
 -- ------------------------------------------------------------------
@@ -2445,6 +2494,7 @@ local function body(C)
     user = C.user
     C.moveType = dynamicMoveType(C)
     if absorbCheck(C) then
+      if int(C.move.power, 0) > 0 then payExtra(C) end
       moveEnd(C)
       return
     end

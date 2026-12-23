@@ -112,7 +112,7 @@ Done means:
   - It applies badges only on side a in `wild`, `coop_wild` and `coop_npc`.
 - **K2 (Gen 3 mon sheet).**
   - `traded = true | nil`: the OT id or OT name differs from this player's.
-  - `unfateful = true | nil` (renamed from `fateful` in review, with the polarity flipped): set only when the engine mon's `fatefulEncounter` is explicitly false. It is read only for Mew (151) and Deoxys (410). Absent means the rule doesn't apply, exactly as the engine (`engine.lua:1299`) tests `== false`, so a dropped or unsent flag can never make a mon disobey.
+  - `unfateful = true | nil` (renamed from `fateful` in review, with the polarity flipped): set only when the engine mon's `modernFatefulEncounter` is explicitly false. It is read only for Mew (151) and Deoxys (410). Absent means the rule doesn't apply, exactly as the engine (`engine.lua:1299`) tests `== false`, so a dropped or unsent flag can never make a mon disobey.
 - **K3 (obedience event).** R3 defines it and documents it in the sheet doc §7. C3b renders it with the cart's own lines, in the cart's order.
 
 ## 4. Work breakdown — implementation tasks
@@ -178,7 +178,7 @@ After that: review (Phase 5), then TT-H and TT-E in parallel, then run, then fix
 | Gen 2 computer fights never applied badge boosts (Gen 1 names; Gold's type boosts missing) | **in this run**: R2b (found by R12, owner approved) |
 | Gen 2 client never sent Kanto badges (it read only `player.badges`) | **in this run**: C3b (`badgesOf` reads both stores, as the engine's `hasBadge` does) |
 | The hubs build Gen 3 fighters without `family` (Emerald got FRLG's Focus Punch rule) | **in this run**: H |
-| `fateful` sent unless the engine mon's `fatefulEncounter` is explicitly false (the engine ignores nil and never reads `modernFatefulEncounter`) | **in this run** (C3a), documented in the sheet doc §9.1. It follows the engine; a save-imported Mew/Deoxys without the event bit obeys here, where pret may not |
+| `fateful` sent unless the engine mon's `modernFatefulEncounter` is explicitly false (the engine ignores nil) | **in this run** (C3a), documented in the sheet doc §9.1. It follows the engine; a save-imported Mew/Deoxys without the event bit obeys here, where pret may not |
 | Thief/Covet/Trick by side b in `wild` / `coop_npc` (pret may forbid an opponent-side steal outside link battles) | **out of scope**: item-theft rules, not badge rules. Unverified (no pret source); reported, a referee-fidelity ticket. **Resolved later** by `docs/plans/gen12-referee-fidelity.md` (`3d356c2`, `7aeae6c`). |
 | Gen 1/2 obedience | **out of scope**: unchanged from the plan. **Resolved later** by `docs/plans/gen12-referee-fidelity.md` (`3d356c2`, `7aeae6c`). |
 | Gen 1 referee's badge boost lacked pokered's 999 cap | **in this run**: R2b (both twins; no existing expectation moved) |

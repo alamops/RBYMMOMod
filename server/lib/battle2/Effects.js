@@ -18,6 +18,7 @@
 // For the burn / paralysis tail of `battleStat`, so the halving and the
 // quartering are one rule with one owner rather than a second copy here.
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 // The HELD_PREVENT_* tokens the status commands ask about (Items.prevents).
 const Items = require('./Items.js');
 
@@ -973,7 +974,7 @@ function copyMoveRow(m) {
     type: Math.max(0, int(m.type, 0)),
     effect: Math.max(0, int(m.effect, 0)),
     chance: Math.max(0, int(m.chance, 0)),
-    highCrit: m.highCrit === true,
+    highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
     priority: m.priority,
     ppUps: m.ppUps,
     basePp: m.basePp,
@@ -1216,6 +1217,37 @@ function raiseStat(mon, badges, stat, delta) {
   mon.stages[stat] = after;
   dropSnap(mon);
   return { raised: true, stage: after };
+}
+
+// A content mod's stage changes (the row's `extra`, lib/moveExtra.js) on one
+// monster: RaiseStat for a raise, the -6 and battle-stat-of-1 floors for a drop,
+// and a stage already at its end passed over in silence. ctx: set, fighter, mon.
+// Returns { any, messages, events }.
+function extraStages(ctx) {
+  const out = { any: false, messages: [], events: [] };
+  const { fighter, mon } = ctx;
+  const badges = fighter ? fighter.badges : null;
+  for (const stat of MoveExtra.STATS) {
+    const delta = ctx.set[stat];
+    if (delta && mon.stages[stat] !== undefined) {
+      if (delta > 0) {
+        const before = clampStage(mon.stages[stat]);
+        const { raised, stage: after } = raiseStat(mon, badges, stat, delta);
+        if (raised) {
+          const text = statUpLine(mon, stat, delta);
+          out.messages.push(text);
+          statEvent(out, fighter, after, text);
+          out.any = true;
+        } else if (after !== before) { // 999 keeps one stage of two (raisePrimary)
+          statEvent(out, fighter, after, wontRiseLine(mon, stat));
+        }
+      } else if (clampStage(mon.stages[stat]) > -STAGE_MAX && !statAtFloor(mon, stat, badges)) {
+        applyStatChange(out, fighter, mon, stat, delta);
+        out.any = true;
+      }
+    }
+  }
+  return out;
 }
 
 // GetGender for CheckOppositeGender (the Lua twin explains): the Attack and
@@ -1706,7 +1738,7 @@ function applyPrimary(ctx) {
         type: Math.max(0, int(m.type, 0)),
         effect: Math.max(0, int(m.effect, 0)),
         chance: Math.max(0, int(m.chance, 0)),
-        highCrit: m.highCrit === true,
+        highCrit: m.highCrit === true, extra: MoveExtra.copy(m.extra),
         priority: m.priority,
         // SKETCH's base PP for the copy (wave 5).
         basePp: basePp(m),
@@ -1982,11 +2014,14 @@ const SIDE_FLINCH = {
 const SIDE_TEXT = {
   poison: '\nwas poisoned!', burn: '\nwas burned!',
   freeze: '\nwas frozen solid!', paralysis: "'s\nparalyzed! Maybe\nit can't attack!",
+  toxic: "'s\nbadly poisoned!",
 };
-const SIDE_TOKEN = { poison: 'PSN', burn: 'BRN', freeze: 'FRZ', paralysis: 'PAR' };
+const SIDE_TOKEN = {
+  toxic: 'TOX', poison: 'PSN', burn: 'BRN', freeze: 'FRZ', paralysis: 'PAR',
+};
 // Each command's PlayOpponentBattleAnim ahead of its line (K20).
 const SIDE_ANIM = {
-  poison: 'PSN_ANIM', burn: 'BRN_ANIM', freeze: 'FRZ_ANIM', paralysis: 'PAR_ANIM',
+  toxic: 'PSN_ANIM', poison: 'PSN_ANIM', burn: 'BRN_ANIM', freeze: 'FRZ_ANIM', paralysis: 'PAR_ANIM',
 };
 
 // The status lands the way the cart writes it (`setStatus`), on the target's
@@ -2030,7 +2065,11 @@ function poisonTarget(out, s, hit) {
   if (Items.prevents(s.target, 'poison')) return;
   if (!hit || s.safeguard) return;
   out.proc = true;
-  inflict(out, s.fighter, s.target, 'poison', s.wire);
+  if (s.toxic) { // a mod move's TOX; no cart side effect badly poisons
+    s.target.toxicCounter = 1;
+    s.target.toxicLatent = null;
+  }
+  inflict(out, s.fighter, s.target, s.toxic ? 'toxic' : 'poison', s.wire);
 }
 
 // BattleCommand_BurnTarget (:3930-3968): a substitute returns; a target with
@@ -2150,6 +2189,7 @@ function applySide(ctx) {
     moveType: int(c.moveType, null),
     normalType: c.normalType,
     poisonType: c.poisonType,
+    toxic: c.toxic === true,
     safeguard: c.targetSafeguard === true,
     sunny: c.sunny === true,
   };
@@ -3130,6 +3170,7 @@ module.exports = {
   drawsEffectChance,
   REDRAW_LIMIT,
   applySide,
+  extraStages,
   isMultihit,
   fixedHits,
   multiHitCount,

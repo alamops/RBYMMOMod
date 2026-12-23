@@ -647,6 +647,14 @@ function TradeSession:partyMessage()
   local indices = {}
   for i = 1, math.min(#party, PARTY_SIZE) do indices[i] = i end
   self.sendIndices = indices
+  -- An event monster caught under an older release has its fateful bit only
+  -- under the old name, which the codec no longer packs: the partner would be
+  -- shown one that no cart may trade.
+  for _, mon in ipairs(party) do
+    if type(mon) == "table" and mon.modernFatefulEncounter == nil then
+      Gen3.setFateful(mon, Gen3.fateful(mon))
+    end
+  end
   local mons = P.packParty3(party, indices)
   local keys = {}
   for pos, slot in ipairs(indices) do keys[pos] = identityOf(party[slot]) end
@@ -881,7 +889,7 @@ function TradeSession:theirRefusal()
   if type(mon) ~= "table" then return nil end
   local species = speciesOf(mon)
   if (species == SPECIES_MEW or species == SPECIES_DEOXYS)
-      and mon.fatefulEncounter == false then
+      and Gen3.fateful(mon) == false then
     return peerRefusalText()
   end
   local info, me = self.theirInfo, self.me

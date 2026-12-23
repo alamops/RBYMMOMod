@@ -77,6 +77,7 @@ local need, mod = ...
 local Config = need("Config")
 local Wire = need("Wire")
 local Gen3 = need("Gen3")
+local ModMoves = need("ModMoves")
 
 local M = {}
 
@@ -402,7 +403,8 @@ end
 -- A move's effect as the referee can play it: the carts' EFFECT_* 0..213 as
 -- they are; a move mod's own effect id (past 213, WoobleDex's 250) is code
 -- this copy runs and the referee cannot, so it fights as a plain hit when the
--- move has power and as Splash when it has none (Config.GEN3_EFFECT_*).
+-- move has power and as Splash when it has none (Config.GEN3_EFFECT_*) -- and
+-- what the mod says it does rides beside it as the row's `extra` (moveRow).
 function M.refereeEffect(effect, power)
   local e = int(effect, 0)
   if e >= 0 and e <= (Config.GEN3_EFFECT_LAST or 213) then return e end
@@ -436,6 +438,8 @@ function M.moveRow(moveId, pp, maxPp, opts)
     priority = clamp(int(info.priority, 0), -7, 7),
     flags = clamp(int(info.flags, 0), 0, 63),
   }
+  -- A move mod's move: what it does beyond its damage, as the mod tells it.
+  if id > (Config.GEN3_MOVE_LAST or 354) then row.extra = ModMoves.forNumber(id) end
   if type(opts) == "table" and opts.arena then row.arenaMind = M.arenaMind(id) end
   return row
 end
@@ -666,20 +670,20 @@ end
 
 -- Contract K2's `unfateful`: does the obedience check hold this Mew / Deoxys
 -- to the always-disobey rule?  The engine reads one field for it and applies
--- the rule to an explicit false only (battle/engine.lua:1299,
--- `mon.fatefulEncounter == false`): a link-traded monster carries the bit as a
--- boolean (src/link/Protocol.lua unpackMon3), an event encounter sets it true
--- (scripting/natives_events.lua, natives_event_islands.lua), and a monster
--- that never had the field obeys the ordinary rules -- a save import keeps the
--- cart's ribbon bit as `modernFatefulEncounter`, which that check does not
--- read.  So the sheet names the one case that check punishes, an explicit
+-- the rule to an explicit false only (battle/engine.lua `disobedient`,
+-- `mon.modernFatefulEncounter == false`; Gen3.fateful reads it under either
+-- release's name): a link-traded or save-imported monster carries the bit as a
+-- boolean (src/link/Protocol.lua unpackMon3, src/save_convert/Gen3Save.lua),
+-- an event encounter sets it true (scripting/natives_events.lua,
+-- natives_event_islands.lua), and a monster that never had the field obeys the
+-- ordinary rules.  So the sheet names the one case that check punishes, an explicit
 -- false, and says nothing otherwise: an absent flag reads as the engine's
 -- nil, the ordinary rules, so a sheet that leaves it out can never cost a
 -- Mew its obedience (the referee reads `unfateful == true`, not "no fateful
 -- bit").  Any other species never asks, and carries nothing.
 local function unfatefulOf(mon, species)
   if not FATEFUL_SPECIES[species] then return false end
-  return mon.fatefulEncounter == false
+  return Gen3.fateful(mon) == false
 end
 
 -- One C4 sheet.  `slot` is the 0-based party index the sheet was cut from
@@ -775,10 +779,10 @@ function M.mon(session, mon, slot, opts)
     local flee = type(meta) == "table" and int(meta.safariZoneFleeRate, nil) or nil
     if flee then sheet.safariFleeRate = clamp(flee, 0, 255) end
     -- A wild met by seteventmon (Mew, Deoxys and the island legendaries:
-    -- the engine's natives_events.lua marks it `fatefulEncounter`): carried
+    -- the engine's natives_events.lua marks it, Gen3.fateful): carried
     -- like the IVs, so a catch rebuilt from the sheet keeps the bit its
     -- obedience reads (M.monFromSheet).
-    if mon.fatefulEncounter == true then sheet.fateful = true end
+    if Gen3.fateful(mon) == true then sheet.fateful = true end
   end
   -- Passthrough: never read by a formula, copied onto a caught sheet so the
   -- catcher can rebuild the exact mon (Sheet3.monFromSheet).
@@ -1043,7 +1047,7 @@ function M.monFromSheet(sheet, session, opts)
     pokeball = 4,
   }
   if tonumber(sheet.otId) then mon.otId = int(sheet.otId, 0) end
-  if sheet.fateful == true then mon.fatefulEncounter = true end
+  if sheet.fateful == true then Gen3.setFateful(mon, true) end
   pcall(P.applyStats, mon)
   M.applyToMon(mon, { hp = sheet.hp, status = sheet.status, sleepTurns = sheet.sleepTurns })
   return mon

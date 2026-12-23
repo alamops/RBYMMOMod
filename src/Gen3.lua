@@ -1557,4 +1557,26 @@ function M.audio.victorySong(opts)
   return role("victoryTrainer") or M.audio.songId("MUS_VICTORY_TRAINER")
 end
 
+-- ------------------------------------------------------------------
+-- the fateful-encounter bit (event MEW / DEOXYS and the island legends)
+-- ------------------------------------------------------------------
+-- The engine keeps it as `modernFatefulEncounter`; releases before that kept
+-- it as `fatefulEncounter`, and a monster caught there still does.  True,
+-- false, or nil for a monster that never had either (which obeys and trades
+-- as an ordinary one).
+function M.fateful(mon)
+  if type(mon) ~= "table" then return nil end
+  local bit = mon.modernFatefulEncounter
+  if bit == nil then bit = mon.fatefulEncounter end
+  if bit == nil then return nil end
+  return bit == true
+end
+
+-- Written under both names, so either release reads it.  Nil writes nothing.
+function M.setFateful(mon, bit)
+  if type(mon) ~= "table" or bit == nil then return end
+  mon.modernFatefulEncounter = bit == true
+  mon.fatefulEncounter = bit == true
+end
+
 return M

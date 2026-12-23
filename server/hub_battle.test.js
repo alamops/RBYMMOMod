@@ -1140,7 +1140,7 @@ function testMidFightMoveset() {
   };
   const newSlot = {
     id: 'NEW', pp: 20, power: 80, accuracy: 255, type: 0, effect: 0, chance: 0,
-    name: 'New Move',
+    name: 'New Move', extra: { flinch: 20 },
   };
   relay.handle(a.id, sheet([oldSlot, newSlot]));
   const live = record.sim.byId.get(a.id).mons[0];
@@ -1150,6 +1150,8 @@ function testMidFightMoveset() {
     'an unchanged slot keeps the hub PP, not a free refill');
   ok(live.moves[0].power === 40,
     'and the hub power, not a live rewrite of the same id');
+  ok(live.moves[1].extra && live.moves[1].extra.flinch === 20,
+    'a learned mod move brings its effect (PROTOCOL 37)');
 
   relay.handle(a.id, sheet([
     { id: 'AAA', pp: 20, power: 80, accuracy: 255, type: 0, effect: 0, chance: 0 },
@@ -1577,6 +1579,7 @@ function move3(o) {
     flags: p.flags === undefined ? 51 : p.flags,
   };
   if (p.name) row.name = p.name;
+  if (p.extra) row.extra = p.extra;
   return row;
 }
 
@@ -1888,6 +1891,7 @@ function testGen3MidFightMoveset() {
   const fighter = record.sim.byId.get(a.id);
   const learned = move3({
     id: 'SHIELD3', num: 182, power: 0, accuracy: 0, effect: 111, target: 16, priority: 3, flags: 0,
+    extra: { self: { def: 1 } },
   });
   relay.handle(a.id, {
     type: 'mmo.battle_moveset', battle: id, mon: 0, moves: [move3(), learned],
@@ -1896,6 +1900,7 @@ function testGen3MidFightMoveset() {
   ok(row && row.num === 182, 'the learned row keeps its move number');
   ok(row.priority === 3, 'its priority');
   ok(row.target === 16, 'and its target');
+  ok(row.extra && row.extra.self.def === 1, "and a mod's own effect");
   ok(fighter.b.moves === fighter.mons[0].moves, 'the active battler fights with the new list');
   ok(fighter.mons[0].moves[0].pp === 20, "the unchanged slot keeps the hub's PP");
 }

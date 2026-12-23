@@ -19,6 +19,7 @@
 
 local need = ...
 local Config = need("Config")
+local MoveExtra = need("MoveExtra")
 
 local M = {}
 
@@ -1838,6 +1839,40 @@ local function typeIdsOf(raw)
 end
 M.typeIds = typeIdsOf
 
+-- A Gen 1 / Gen 2 player's own type axis and the matchups of the types a mod
+-- added to it (`typeChart`, PROTOCOL 37), which BattleSim/TypeShare folds into
+-- the field: { ids, rows, special }.
+--   ids      the axis by name, the indices this party's sheets use; no id twice
+--   rows     flat { attacker, defender, percent, ... }, indices into `ids`
+--   special  the added types that are Special, as indices
+-- Read whole or not at all, like every ordered list here: an index that lost
+-- its neighbour names another type.
+local function typeChartOf(raw)
+  if type(raw) ~= "table" then return nil end
+  local ids = typeIdsOf(raw.ids)
+  if not ids then return nil end
+  local seen = {}
+  for i = 1, #ids do
+    if seen[ids[i]] then return nil end
+    seen[ids[i]] = true
+  end
+  local function indices(list, limit, step)
+    if list == nil then return {} end
+    if not isList(list) or #list > limit or #list % step ~= 0 then return nil end
+    local out = {}
+    for i = 1, #list do
+      local top = (step == 3 and i % 3 == 0) and M.CHART_MAX or #ids - 1
+      out[i] = M.int(list[i], 0, top)
+      if out[i] == nil then return nil end
+    end
+    return out
+  end
+  local rows = indices(raw.rows, Config.BATTLE_TYPE_SHARE_MAX * 3, 3)
+  local special = indices(raw.special, #ids, 1)
+  if not (rows and special) then return nil end
+  return { ids = ids, rows = rows, special = special }
+end
+
 -- Red's type chart as the cart walks it (`chartOrder`, wave 5 of
 -- docs/plans/gen12-referee-gaps-fix.md): pokered's TypeEffects rows
 -- (data/types/type_matchups.asm) in table order, each row's attacker and
@@ -2058,6 +2093,15 @@ local function id3(value)
   return M.id(value)
 end
 
+-- `extra` (PROTOCOL 37), optional on every generation's row: a content mod's
+-- own effect as data (src/MoveExtra.lua).  Present and unreadable refuses the
+-- row, on the rule above.
+local function moveExtra(raw, out)
+  local ok, extra = MoveExtra.read(raw.extra)
+  out.extra = extra
+  return ok
+end
+
 local function battleMove3(raw)
   local out = {
     id = id3(raw.id),
@@ -2084,6 +2128,7 @@ local function battleMove3(raw)
     out.name = M.moveName(raw.name)
     if out.name == nil then return nil end
   end
+  if not moveExtra(raw, out) then return nil end
   return out
 end
 
@@ -2158,6 +2203,7 @@ function M.battleMove(raw, generation)
     out.priority = M.int(raw.priority, 0, M.PRIORITY2_MAX)
     if out.priority == nil then return nil end
   end
+  if not moveExtra(raw, out) then return nil end
   return out
 end
 
@@ -2437,7 +2483,7 @@ local function battleMon3(raw)
   -- absent and anything that is not a boolean refuses the mon -- the same
   -- posture as the ruleset's `underwater`.  `unfateful` names a Mew / Deoxys
   -- whose fateful-encounter bit is explicitly clear (the engine's
-  -- `fatefulEncounter == false`); its absence is the ordinary rules, so the
+  -- `modernFatefulEncounter == false`); its absence is the ordinary rules, so the
   -- retired `fateful` is not copied and a sheet still carrying one fights as
   -- if it said nothing.  `unfateful` is Gen 3's alone (neither Kanto nor Johto
   -- cart has an event-Mew rule): the Gen 1 / Gen 2 reader below builds its
@@ -3123,6 +3169,12 @@ function M.battleParty(raw, generation)
   -- chart, the way every seat did before.
   if partyGen == 3 and raw.typeTable ~= nil then
     out.typeTable = typeTable3(raw.typeTable)
+  end
+  -- PROTOCOL 37: a Gen 1 / Gen 2 player's own type axis (typeChartOf).
+  -- Unreadable is dropped, not refused: the seat then fights on the host's
+  -- chart, the way every seat did before.
+  if (partyGen == 1 or partyGen == 2) and raw.typeChart ~= nil then
+    out.typeChart = typeChartOf(raw.typeChart)
   end
 
   if type(raw.mons) ~= "table" then return nil end

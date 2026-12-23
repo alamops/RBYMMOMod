@@ -331,6 +331,7 @@ local Damage   = need("BattleSim2/Damage")
 local Accuracy = need("BattleSim2/Accuracy")
 local Crit     = need("BattleSim2/Crit")
 local Status   = need("BattleSim2/Status")
+local MoveExtra = need("MoveExtra")
 local Effects  = need("BattleSim2/Effects")
 local Rng      = need("BattleSim2/Rng")
 local Events   = need("BattleSim2/events")
@@ -346,7 +347,7 @@ local M = {}
 -- mark before it (contract K17, Effects.name).
 local nameOf = Effects.name
 
-local floor, max, min = math.floor, math.max, math.min
+local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 
 M.VERSION = 1
 
@@ -472,6 +473,16 @@ M.CART_TYPES = {
   [22] = "GRASS", [23] = "ELECTRIC", [24] = "PSYCHIC_TYPE", [25] = "ICE",
   [26] = "DRAGON", [27] = "DARK",
 }
+-- A mod's type has only its registry id, as the wire spells it (MediatedBattle
+-- `wireTypeId`: "-2E" is the dot of "mymod.FAIRY"), and is named by the part
+-- after the last dot.
+function M.typeNameOf(id)
+  if M.CART_TYPE_NAMES[id] then return M.CART_TYPE_NAMES[id] end
+  local name = id:gsub("%-([2-7]%x)", function(hex)
+    return hex ~= "7F" and string.char(tonumber(hex, 16)) or nil
+  end)
+  return name:match("[^.]+$") or name
+end
 M.CART_TYPE_NAMES = {
   PSYCHIC_TYPE = "PSYCHIC", CURSE_TYPE = "???",
 }
@@ -618,7 +629,7 @@ local function copyMove(raw)
     type     = max(0, int(raw.type, 0)),
     effect   = max(0, int(raw.effect, 0)),
     chance   = max(0, int(raw.chance, 0)),
-    highCrit = raw.highCrit == true,
+    highCrit = raw.highCrit == true, extra = MoveExtra.copy(raw.extra),
     -- Contract K8: the cart's raw GetMovePriority number (0..255) the client
     -- stamps from the move's effect, which Effects.movePriority reads before
     -- its move-id table, and the slot's PP Ups (0..3; the bits the cart keeps
@@ -951,6 +962,21 @@ local function seatBadges(mode, side, raw)
   return copyBadges(raw)
 end
 
+-- The ruleset's Special type indices as a set, or nil.
+local function specialSetOf(raw)
+  if type(raw) ~= "table" then return nil end
+  local set = {}
+  for i = 1, #raw do set[max(0, int(raw[i], 0))] = true end
+  return set
+end
+
+-- A seat's own chart and Special split (BattleSim/TypeShare), in the shape
+-- `create` keeps the ruleset's, or nil.
+local function typeRulesOf(raw)
+  if type(raw) ~= "table" or type(raw.chart) ~= "table" then return nil end
+  return { chart = raw.chart, specialTypes = specialSetOf(raw.specialTypes) }
+end
+
 -- The ruleset's type registry ids in chart-axis order, so `typeIds[i + 1]`
 -- names the type a move or a monster calls `i` (MediatedBattle.typeOrder
 -- builds that axis).  Kept dense: an entry that is not a string reads as
@@ -1230,13 +1256,8 @@ function M.create(opts)
     resolveDeadline = nil,
   }, Battle)
 
-  if type(opts.specialTypes) == "table" then
-    local set = {}
-    for i = 1, #opts.specialTypes do
-      set[max(0, int(opts.specialTypes[i], 0))] = true
-    end
-    self.specialTypes = set
-  end
+  self.specialTypes = specialSetOf(opts.specialTypes)
+  self.fieldSpecial = self.specialTypes -- the ruleset's, whoever's move is out
   if type(opts.metronomePool) == "table" then
     local pool = {}
     for i = 1, #opts.metronomePool do
@@ -1290,6 +1311,7 @@ function M.create(opts)
 
       local fighter = {
         playerId  = playerId,
+        typeRules = typeRulesOf(entry.typeRules),
         name      = str(entry.name) or playerId,
         side      = side,
         index     = index,
@@ -2341,7 +2363,9 @@ function Battle:_autoItemChoice(fighter, mon)
   return nil
 end
 
-function Battle:_autoChoice(fighter)
+function Battle:_autoChoice(fighter) return self:_onOwnTypes("_autoChoiceBody", fighter) end
+
+function Battle:_autoChoiceBody(fighter)
   if fighter.mustReplace then
     local foe = self:_autoTarget(fighter)
     local defender = foe and activeMon(foe)
@@ -5241,7 +5265,7 @@ end
 -- itself (TRI ATTACK's `tristatuschance`, DEFENSE_DOWN_HIT's second
 -- `effectchance`).  The user's seat badges go too: RaiseStat's 999 test reads
 -- the battle stat they boost.
-function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move)
+function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move, toxic)
   local before = { status = targetMon.status, confusion = targetMon.confusion }
   local result = Effects.applySide({
     effectId = effectId,
@@ -5254,6 +5278,7 @@ function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit
     statusToWire = M.STATUS_TO_WIRE,
     moveType = move and move.type,
     poisonType = self.poisonType,
+    toxic = toxic == true,
     normalType = self.normalType,
     computerMover = isComputerSeat(self.mode, fighter),
     chance = move and move.chance,
@@ -5277,6 +5302,7 @@ function Battle:_applySide(fighter, mon, targetFighter, targetMon, effectId, hit
     targetMon.mustRecharge = false
     targetMon.justFrozen = true
   end
+  return result.proc == true
 end
 
 -- SafeCheckSafeguard / BattleCommand_CheckSafeguard: whether the side a seat
@@ -5779,6 +5805,18 @@ local function withType(move, structType)
   return copy
 end
 
+-- `method` run for a seat on its own type rules when it has some (`typeRules`:
+-- a mod's type fights as its owner's copy says).
+function Battle:_onOwnTypes(method, fighter, ...)
+  local own = fighter.typeRules
+  if not own then return self[method](self, fighter, ...) end
+  local chart, special = self.chart, self.specialTypes
+  self.chart, self.specialTypes = own.chart, own.specialTypes
+  local result = self[method](self, fighter, ...)
+  self.chart, self.specialTypes = chart, special
+  return result
+end
+
 -- One use of a move, its clip filed as the use's own (`useAnim`, K22: see
 -- `_noAnim`): a move it calls (METRONOME, MIRROR MOVE, SLEEP TALK, a
 -- disobedience's "used instead") is a use of its own, with its own clip,
@@ -5786,7 +5824,7 @@ end
 function Battle:_useMove(fighter, mon, opts)
   local outer = self.useAnim
   self.useAnim = nil
-  self:_useMoveBody(fighter, mon, opts)
+  self:_onOwnTypes("_useMoveBody", fighter, mon, opts)
   self.useAnim = outer
 end
 
@@ -6292,6 +6330,146 @@ function Battle:_useMoveBody(fighter, mon, opts)
   })
 end
 
+-- ------------------------------------------------------------------
+-- a content mod's own effect (the row's `extra`, src/MoveExtra.lua)
+-- ------------------------------------------------------------------
+--
+-- Played with the cart's own routines, so a Substitute, Mist, Safeguard, a type and the
+-- cart's odds (its 1/256 miss included) answer it as they answer any effect:
+-- the ids below are the side effects and primaries that carry each status.
+-- Only a row with no cart effect of its own (effect 0) reads it.
+local EXTRA_SIDE = { PSN = 2, TOX = 2, BRN = 4, FRZ = 5, PAR = 6, CNF = 76 }
+local EXTRA_PRIMARY = { SLP = 32, PSN = 66, TOX = 105, PAR = 67, CNF = 49 }
+local EXTRA_FLINCH = 31
+
+local function extraOf(move, effectId)
+  return effectId == 0 and move.extra or nil
+end
+
+-- An added effect's chance on one BattleRandom; none is drawn for a sure one.
+function Battle:_extraLands(chance)
+  chance = int(chance, 100)
+  return chance >= 100 or self.rng:byte() < floor(chance * 255 / 100)
+end
+
+function Battle:_extraStages(fighter, mon, set)
+  local result = Effects.extraStages({ set = set, fighter = fighter, mon = mon })
+  self:_sayLines(result)
+  for _, entry in ipairs(result.events) do self:_emit(entry.kind, entry.fields) end
+  return result.any
+end
+
+local function extraSub(mon) return int(mon.substitute, 0) > 0 end
+
+-- What stops a drop on the target: "mist", or "missed" for BattleCommand_
+-- StatDown's `.ComputerMiss` byte (none against a locked-on target).
+function Battle:_extraDropStop(fighter, defender, set)
+  if not MoveExtra.lowers(set) then return nil end
+  if defender.mist then return "mist" end
+  if isComputerSeat(self.mode, fighter) and defender.lockOn ~= true
+     and self.rng:byte() < Effects.COMPUTER_DROP_MISS then
+    return "missed"
+  end
+  return nil
+end
+
+-- Whether it landed: a held berry may have cured it again by the return.
+function Battle:_extraAilment(fighter, mon, target, defender, status, chance, move)
+  if status == "SLP" then
+    if extraSub(defender) or Effects.hasMajorStatus(defender) or self:_safeguarded(target)
+       or not self:_extraLands(chance) then
+      return false
+    end
+    local result = self:_applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move)
+    return result.failed ~= true
+  end
+  return self:_applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+    self:_extraLands(chance), move, status == "TOX")
+end
+
+-- The drain or recoil, after the damage and before `checkfaint` as SapHealth
+-- and BattleCommand_Recoil are, on the HP the hits took; a recoil is at least
+-- 1, so 1 when a substitute took them.
+function Battle:_extraDrain(fighter, mon, defender, x, dealt)
+  if not x.drain or (x.drain > 0 and dealt <= 0) or mon.hp <= 0 then return end
+  local amount = max(1, floor(dealt * abs(x.drain) / 100))
+  if x.drain > 0 then
+    self:_heal(fighter, mon, amount)
+    self:_say("Sucked health from\n" .. nameOf(defender) .. "!")
+  else
+    self:_say(nameOf(mon) .. "'s\nhit with recoil!")
+    self:_damage(fighter, mon, amount, nil, true, self.bondPending ~= nil)
+  end
+end
+
+-- After `checkfaint`: the user's own stages, then the target's stages, status
+-- and flinch.
+function Battle:_extraHit(fighter, mon, target, defender, move, x)
+  if x.self and mon.hp > 0 and self:_extraLands(x.chance) then
+    self:_extraStages(fighter, mon, x.self)
+  end
+  if defender.hp <= 0 or mon.hp <= 0 then return end
+  if x.foe and not self:_extraDropStop(fighter, defender, x.foe) and not extraSub(defender)
+     and self:_extraLands(x.chance) then
+    self:_extraStages(target, defender, x.foe)
+  end
+  if x.status then
+    self:_extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move)
+  end
+  if x.flinch then
+    self:_applySide(fighter, mon, target, defender, EXTRA_FLINCH, self:_extraLands(x.flinch), move)
+  end
+end
+
+-- A power-0 move.  One that only inflicts a status the cart has a routine for,
+-- and always does, is that routine, whole.  Anything else aimed at the target takes one
+-- `checkhit` (PROTECT and a vanished target included), then Safeguard, Mist
+-- and a substitute, then stages, status and healing.
+function Battle:_extraStatus(fighter, mon, target, defender, move, x, targetSlot, called)
+  if x.status and EXTRA_PRIMARY[x.status] and int(x.statusChance, 100) >= 100
+     and not (x.self or x.foe or x.heal) then
+    return self:_statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
+      targetSlot, called)
+  end
+  local choice = fighter.choice
+  local function failed(line)
+    self.lastAttackMissed = true
+    self:_noAnim()
+    self:_say(line)
+    self:_markLastMove(mon, choice.move)
+  end
+  if x.foe or x.status or (x.heal and x.healFoe) then
+    if self:_checkHit(mon, defender, move, 0) ~= "hit" then
+      self.curDamage = 0
+      return failed(Effects.missLine(mon))
+    end
+    if x.status and not x.foe and self:_safeguarded(target) then
+      return failed(nameOf(defender) .. "\nis protected by\nSAFEGUARD!")
+    end
+    local stop = x.foe and self:_extraDropStop(fighter, defender, x.foe) or nil
+    if stop == "mist" then return failed(Effects.mistLine(defender)) end
+    if stop or extraSub(defender) then return failed("But it failed!") end
+  end
+  local worked = false
+  if x.self and self:_extraStages(fighter, mon, x.self) then worked = true end
+  if x.foe and self:_extraStages(target, defender, x.foe) then worked = true end
+  if x.status and self:_extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move) then
+    worked = true
+  end
+  if x.heal then
+    local seat, who = fighter, mon
+    if x.healFoe then seat, who = target, defender end
+    if who.hp < who.maxHp then
+      local sand = x.sandHeal and self:_weatherKind() == "sandstorm"
+      self:_heal(seat, who, max(1, floor(who.maxHp * (sand and x.sandHeal or x.heal) / 100)))
+      self:_say(nameOf(who) .. "\nregained health!")
+      worked = true
+    end
+  end
+  if not worked then return failed("But it failed!") end
+  self:_markLastMove(mon, choice.move)
+end
+
 -- A 0-power move after `usedmovetext`: the field moves Turn runs itself
 -- (Effects.FIELD_MOVES), or `checkhit` -- none for a script that has no
 -- `checkhit` (Effects.NO_CHECKHIT: no byte, no `.Protect`, the target's
@@ -6305,6 +6483,10 @@ end
 -- `checkhit` scripts whose command Turn runs (Effects.TURN_COMMANDS:
 -- CONVERSION2, ENCORE, PAIN SPLIT) get the miss the same way.
 function Battle:_statusMove(fighter, mon, target, defender, move, effectId, targetSlot, called)
+  local x = extraOf(move, effectId)
+  if x then
+    return self:_extraStatus(fighter, mon, target, defender, move, x, targetSlot, called)
+  end
   local choice = fighter.choice
   if Effects.FIELD_MOVES[effectId] then
     if effectId == Effects.PROTECT or effectId == Effects.ENDURE then
@@ -6611,8 +6793,9 @@ function Battle:_damagingMove(fighter, mon, target, defender, move, effectId, ct
   -- standing (Effects.multiHitCount / tripleKickCount).  `curDamage` is
   -- wCurDamage after the hit's `applydamage`: the HP it took -- 0 when a
   -- substitute took it (DoSubstituteDamage's ResetDamage) -- which RECOIL reads.
-  local multihit = Effects.isMultihit(effectId)
-  local hits = Effects.fixedHits(effectId)
+  local x = extraOf(move, effectId) or {}
+  local multihit = Effects.isMultihit(effectId) or x.multi == true or x.hits ~= nil
+  local hits = x.hits or Effects.fixedHits(effectId)
   local totalDealt, curDamage = 0, 0
   local index = 1
   while index <= hits do
@@ -6652,7 +6835,7 @@ function Battle:_damagingMove(fighter, mon, target, defender, move, effectId, ct
     totalDealt = totalDealt + curDamage
     if multihit then self:_buildRage(defender) end
     if index == 1 and defender.hp > 0 then
-      if effectId == 29 then
+      if effectId == 29 or x.multi then
         hits = Effects.multiHitCount(self.rng)
       elseif effectId == Effects.TRIPLE_KICK then
         hits = Effects.tripleKickCount(self.rng)
@@ -6731,6 +6914,7 @@ function Battle:_damagingMove(fighter, mon, target, defender, move, effectId, ct
   -- `checkfaint`: a target that went down with DESTINY BOND up takes its
   -- knocker down with it (`_settleBond`) -- after the drain, PAY DAY, THIEF
   -- and recoil above, as the scripts order them.
+  self:_extraDrain(fighter, mon, defender, x, totalDealt)
   self:_settleBond()
 
   if not multihit then self:_buildRage(defender) end
@@ -6746,6 +6930,7 @@ function Battle:_damagingMove(fighter, mon, target, defender, move, effectId, ct
   if defender.hp > 0 then
     self:_applySide(fighter, mon, target, defender, effectId, effectHit, move)
   end
+  self:_extraHit(fighter, mon, target, defender, move, x)
 
   -- A substitute absorbs HP (including the breaking hit), so totalDealt stays
   -- 0. Do not then apply a foe primary onto the mon behind it.
@@ -6808,7 +6993,7 @@ end
 --      (`_wentFirst`);
 --   4. that move had power, and was physical for COUNTER (`cp SPECIAL / ret
 --      nc`) or special for MIRROR COAT (`ret c`) -- the ruleset's
---      `specialTypes`, Struggle physical;
+--      `specialTypes` (or its own user's, `typeRules`), Struggle physical;
 --   5. wCurDamage (`curDamage`) is not 0 -- what the last hit took (the cart's
 --      one register; 0 at the turn's open, after a miss and after a hit a
 --      substitute took);
@@ -6825,7 +7010,9 @@ function Battle:_counter(fighter, mon, target, defender, move, effectId)
   if ok and not self:_wentFirst(target, fighter) then ok = false end
   if ok and int(last.power, 0) <= 0 then ok = false end
   if ok then
-    local special = last ~= STRUGGLE and Effects.isSpecialType(last.type, self.specialTypes)
+    local split = self.fieldSpecial
+    if target.typeRules then split = target.typeRules.specialTypes end
+    local special = last ~= STRUGGLE and Effects.isSpecialType(last.type, split)
     if special ~= (effectId == Effects.MIRROR_COAT) then ok = false end
   end
   if ok and self.curDamage <= 0 then ok = false end
@@ -7558,7 +7745,7 @@ function Battle:_conversion(mon)
   end
   mon.types = { pick }
   local id = self:_typeIdOf(pick)
-  local name = id and (M.CART_TYPE_NAMES[id] or id) or tostring(pick)
+  local name = id and M.typeNameOf(id) or tostring(pick)
   self:_say(nameOf(mon) .. "\ntransformed into\nthe " .. name .. "-type!")
 end
 
@@ -7704,7 +7891,7 @@ function Battle:_batonPass(fighter, mon)
     if pick and pick.hp > 0 and named ~= outIndex then dest = named end
     if not dest then
       local foe = self:_firstLivingFoe(fighter)
-      dest = self:_bestSeBench(fighter, foe and activeMon(foe))
+      dest = self:_onOwnTypes("_bestSeBench", fighter, foe and activeMon(foe))
         or firstLiving(fighter.mons, outIndex)
     end
   end

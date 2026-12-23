@@ -199,6 +199,7 @@ const Damage = require('./Damage.js');
 const Accuracy = require('./Accuracy.js');
 const Crit = require('./Crit.js');
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 const Effects = require('./Effects.js');
 const Rng = require('./Rng.js');
 const Events = require('./events.js');
@@ -263,7 +264,7 @@ const RUN_ROLL_MODES = { coop_wild: true };
 
 // How many TypeEffects rows a ruleset's `chartOrder` may name (pokered's
 // table has 82; a chart is at most 16 types wide, so 256 cells).
-const CHART_ORDER_MAX = 256;
+const CHART_ORDER_MAX = 256 + 20 * 20; // an upload, and TypeShare's cells
 
 // The modes a faint pays experience in -- the ones vanilla awards it in. 1v1
 // and coop_pvp never do; see `_awardExp` for why the gate is the mode rather
@@ -604,7 +605,7 @@ function copyMove(raw) {
     chance: Math.max(0, int(raw.chance, 0)),
     // Optional sheet flag. Absent is a protocol-era client; Slash then uses
     // ordinary odds. The hub has no move table to recover it from.
-    highCrit: raw.highCrit === true,
+    highCrit: raw.highCrit === true, extra: MoveExtra.copy(raw.extra),
     // K8: the PP Ups on the move, the top two bits of the cart's PP byte.
     // Read where the cart reads the raw byte -- AnyMoveToSelect's disabled
     // branch (`mustStruggle`) and DisableEffect's slot pick -- and nowhere
@@ -1006,6 +1007,25 @@ function chartRowsOf(raw) {
   return rows;
 }
 
+// The ruleset's Special type indices as a set, or null.
+function specialSetOf(raw) {
+  if (!Array.isArray(raw)) return null;
+  const set = Object.create(null);
+  for (const t of raw) set[Math.max(0, int(t, 0))] = true;
+  return set;
+}
+
+// A seat's own chart, order and Special split (lib/battle/TypeShare), in the
+// shape the ruleset's are kept in, or null.
+function typeRulesOf(raw) {
+  if (!isTable(raw) || !Array.isArray(raw.chart)) return null;
+  return {
+    chart: raw.chart,
+    chartRows: chartRowsOf(raw.chartOrder),
+    specialTypes: specialSetOf(raw.specialTypes),
+  };
+}
+
 function hasType(mon, typeId) {
   return mon.types.includes(typeId);
 }
@@ -1213,6 +1233,26 @@ function trapChoice(mon) {
 }
 
 // ------------------------------------------------------------------
+// a content mod's own effect (the row's `extra`, lib/moveExtra.js)
+// ------------------------------------------------------------------
+//
+// Played with the cart's own routines, so a Substitute, Mist, a type and the
+// cart's odds (its 1/256 miss included) answer it as they answer any effect:
+// the ids below are the side effects and primaries that carry each status.
+// Only a row with no cart effect of its own (effect 0) reads it.
+const EXTRA_SIDE = {
+  PSN: 2, TOX: 2, BRN: 4, FRZ: 5, PAR: 6, CNF: 76,
+};
+const EXTRA_PRIMARY = {
+  SLP: 32, PSN: 66, TOX: 66, PAR: 67, CNF: 49,
+};
+const EXTRA_FLINCH = 31;
+
+function extraOf(move, effectId) {
+  return (effectId === 0 && move.extra) || null;
+}
+
+// ------------------------------------------------------------------
 // the battle
 // ------------------------------------------------------------------
 
@@ -1225,7 +1265,6 @@ class Battle {
     this.aim = Rng.create(int(opts.seed, 0) + AIM_SEED_OFFSET);
     this.chart = isTable(opts.chart) ? opts.chart : null;
     this.chartRows = chartRowsOf(opts.chartOrder);
-    this.specialTypes = null;
     // The two types a side effect's routine asks about by name (attempt).
     this.poisonType = typeIndexOf(opts.typeIds, 'POISON');
     this.fireType = typeIndexOf(opts.typeIds, 'FIRE');
@@ -1259,11 +1298,7 @@ class Battle {
     // whenever an enemy faints with a player's monster still standing.
     // "The player" is side a, the side a fight against the computer pays.
     this.battleResult = 0;
-    if (Array.isArray(opts.specialTypes)) {
-      const set = Object.create(null);
-      for (const t of opts.specialTypes) set[Math.max(0, int(t, 0))] = true;
-      this.specialTypes = set;
-    }
+    this.specialTypes = specialSetOf(opts.specialTypes);
     this.metronomePool = null;
     if (Array.isArray(opts.metronomePool)) {
       const pool = [];
@@ -2255,7 +2290,9 @@ class Battle {
     return foe;
   }
 
-  _autoChoice(fighter) {
+  _autoChoice(fighter) { return this._onOwnTypes('_autoChoiceBody', fighter); }
+
+  _autoChoiceBody(fighter) {
     if (fighter.mustReplace) {
       const foe = this._autoTarget(fighter);
       const defender = foe && activeMon(foe);
@@ -4509,6 +4546,7 @@ class Battle {
       effectId,
       overwrite: x.overwrite === true,
       mimicSlot: x.mimicSlot,
+      toxic: x.toxic === true,
       rng: this.rng,
       userMon: mon,
       targetMon,
@@ -4568,6 +4606,7 @@ class Battle {
       moveType: move.type,
       poisonType: this.poisonType,
       fireType: this.fireType,
+      toxic: move.toxic === true,
       computerMover: isComputerSeat(this.mode, fighter),
       playerMover: isPlayerSeat(this.mode, fighter),
       rng: this.rng,
@@ -4935,12 +4974,143 @@ class Battle {
     this._markLastMove(mon, usedSlot);
   }
 
+  // An added effect's chance on one BattleRandom; none is drawn for a sure one.
+  _extraLands(chanceIn) {
+    const chance = int(chanceIn, 100);
+    return chance >= 100 || this.rng.byte() < Math.floor(chance * 255 / 100);
+  }
+
+  _extraStages(fighter, mon, set, mover, nonMover) {
+    const result = Effects.extraStages({
+      set, fighter, mon, mover, nonMover,
+    });
+    for (const text of result.messages) this._say(text);
+    for (const entry of result.events) this._emit(entry.kind, entry.fields);
+    return result.any;
+  }
+
+  // Whether StatModifierDownEffect's extra miss on the computer's turn, or a
+  // Substitute, stops a drop on the target.
+  _extraDropMissed(fighter, defender, set) {
+    if (MoveExtra.lowers(set) && isComputerSeat(this.mode, fighter)
+        && this.rng.byte() < Effects.COMPUTER_DROP_MISS) {
+      return true;
+    }
+    return Effects.hasSubstitute(defender);
+  }
+
+  _extraAilment(fighter, mon, target, defender, status, chance, move) {
+    if (status === 'SLP') {
+      if (Effects.hasSubstitute(defender) || Effects.hasMajorStatus(defender)
+          || !this._extraLands(chance)) {
+        return;
+      }
+      this._applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move.id);
+      return;
+    }
+    this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+      { chance: int(chance, 100), type: move.type, toxic: status === 'TOX' });
+  }
+
+  // After the last hit of a move that landed (a doll it broke ends it here, as
+  // `.nullifyEffect` does): the drain on the HP the hits took, or the recoil
+  // on wDamage (`hit`), which a doll's damage counts in as the cart's does; the
+  // user's own stages, then the target's stages, status and flinch.
+  _extraHit(fighter, mon, target, defender, move, x, dealt, hit) {
+    if (x.drain < 0) dealt = hit;
+    if (x.drain && dealt > 0 && mon.hp > 0) {
+      const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
+      if (x.drain > 0) {
+        this._heal(fighter, mon, amount);
+        this._say(`Sucked health from\n${named(target, defender)}!`);
+      } else {
+        this._say(`${named(fighter, mon)}'s\nhit with recoil!`);
+        this._damage(fighter, mon, amount, null, true);
+      }
+    }
+    if (x.self && mon.hp > 0 && this._extraLands(x.chance)) {
+      this._extraStages(fighter, mon, x.self, fighter, defender);
+    }
+    if (defender.hp <= 0) return;
+    if (x.foe && !this._extraDropMissed(fighter, defender, x.foe) && this._extraLands(x.chance)) {
+      this._extraStages(target, defender, x.foe, fighter, defender);
+    }
+    if (x.status) {
+      this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move);
+    }
+    if (x.flinch) {
+      this._applySide(fighter, mon, target, defender, EXTRA_FLINCH,
+        { chance: x.flinch, type: move.type });
+    }
+  }
+
+  // A power-0 move. One that only inflicts a status the cart has a routine for,
+  // and always does, is that routine, whole. Anything else aimed at the target takes one hit
+  // test (Mist and a Substitute first), then stages, status and healing.
+  _extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove) {
+    if (x.status && EXTRA_PRIMARY[x.status] && int(x.statusChance, 100) >= 100
+        && !(x.self || x.foe || x.heal)) {
+      this._statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
+        usedSlot, choice, recordMove);
+      return;
+    }
+    const failed = () => {
+      this._say('But, it failed!');
+      this._dropMoveAnim();
+      this._markLastMove(mon, usedSlot);
+    };
+    if (x.foe || x.status || (x.heal && x.healFoe)) {
+      if (x.foe && (this._extraDropMissed(fighter, defender, x.foe)
+          || (defender.mist === true && MoveExtra.lowers(x.foe)))) {
+        failed();
+        return;
+      }
+      if (Effects.hasSubstitute(defender)) {
+        failed();
+        return;
+      }
+      if (!this._hitTest(mon, defender, move, 0).hit) {
+        this._say('But, it failed!');
+        this._moveMissed(fighter, mon, target, defender, 0, usedSlot);
+        return;
+      }
+    }
+    let worked = false;
+    if (x.self && this._extraStages(fighter, mon, x.self, fighter, defender)) worked = true;
+    if (x.foe && this._extraStages(target, defender, x.foe, fighter, defender)) worked = true;
+    if (x.status) {
+      const { status } = defender;
+      const confusion = int(defender.confusion, 0);
+      this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move);
+      if (defender.status !== status || int(defender.confusion, 0) !== confusion) worked = true;
+    }
+    if (x.heal) {
+      const seat = x.healFoe ? target : fighter;
+      const who = x.healFoe ? defender : mon;
+      if (who.hp < who.maxHp) {
+        this._heal(seat, who, Math.max(1, Math.floor(who.maxHp * x.heal / 100)));
+        this._say(`${named(seat, who)}\nregained health!`);
+        worked = true;
+      }
+    }
+    if (!worked) {
+      failed();
+      return;
+    }
+    this._markLastMove(mon, usedSlot);
+  }
+
   // A power-0 move (`_useMove` sends it here once Mirror Move and Metronome
   // have had their say): the cart never runs MoveHitTest for one on the way in
   // (CalculateDamage's power-0 return, core.asm :3145), so each effect's own
   // routine meets the hit test where it does (Effects.statusPlan) -- and one
   // that never does is not stopped by FLY or DIG and draws no accuracy byte.
   _statusMove(fighter, mon, target, defender, move, effectId, usedSlot, choice, recordMove) {
+    const x = extraOf(move, effectId);
+    if (x) {
+      this._extraStatus(fighter, mon, target, defender, move, x, usedSlot, choice, recordMove);
+      return;
+    }
     // A power-0 move reaches HandleBuildingRage ahead of any hit test of its
     // own: CalculateDamage's `jp z` (core.asm :3145) goes round MoveHitTest,
     // so wMoveMissed is still clear when the no-op ApplyAttackToEnemyPokemon
@@ -4999,6 +5169,8 @@ class Battle {
         this._moveMissed(fighter, mon, target, defender, effectId, usedSlot);
         return;
       }
+      const mod = extraOf(move, move.effect);
+      if (mod && mod.status === 'TOX') extra = { toxic: true };
     } else if (plan === 'disable') {
       // DisableEffect (effects.asm :1286-1293): its MoveHitTest first, and a
       // miss is "But it failed!" (`.moveMissed`).
@@ -5236,7 +5408,23 @@ class Battle {
     return `Hit ${hits} times!`;
   }
 
+  // `method` run for a seat on its own type rules when it has some
+  // (`typeRules`: a mod's type fights as its owner's copy says).
+  _onOwnTypes(method, fighter, ...args) {
+    if (!fighter.typeRules) return this[method](fighter, ...args);
+    const { chart, chartRows, specialTypes } = this;
+    Object.assign(this, fighter.typeRules);
+    const result = this[method](fighter, ...args);
+    Object.assign(this, { chart, chartRows, specialTypes });
+    return result;
+  }
+
+  // One use of a move.
   _useMove(fighter, mon, opts = {}) {
+    this._onOwnTypes('_useMoveBody', fighter, mon, opts);
+  }
+
+  _useMoveBody(fighter, mon, opts = {}) {
     const choice = fighter.choice;
     // No animation of this move is out yet (`moveAnim`): a gate that stops it
     // has nothing to take back, and a called move's is its own.
@@ -5854,9 +6042,11 @@ class Battle {
     // prints MultiHitText / HitXTimesText with it (`_hitTimesText`); a
     // knockout returned at `ret z` before the line.
     const multihit = Effects.isMultihit(effectId);
+    const x = extraOf(move, effectId);
     let hits = 1;
     let counted = false;
     let totalDealt = 0;
+    let totalHit = 0;
     let effectLive = true;
     let h = 0;
     while (h < hits) {
@@ -5884,10 +6074,14 @@ class Battle {
       }
       if (effectLine) this._say(effectLine);
       totalDealt += hpBefore - defender.hp;
+      totalHit += Math.max(0, int(this.lastDamage, 0));
       if (subUp && !Effects.hasSubstitute(defender)) effectLive = false;
       if (effectLive) {
         if (h === 1 && multihit) {
           hits = Effects.hitCount(effectId, this.rng);
+          counted = true;
+        } else if (h === 1 && x && (x.multi || x.hits)) {
+          hits = x.multi ? Effects.hitCount(29, this.rng) : x.hits;
           counted = true;
         }
         this._alwaysHappen(fighter, mon, effectId, struggling, usedSlot, recordMove, defender, target);
@@ -5916,6 +6110,7 @@ class Battle {
     if (defender.hp > 0 && effectLive) {
       this._applySide(fighter, mon, target, defender, effectId, move);
     }
+    if (x && effectLive) this._extraHit(fighter, mon, target, defender, move, x, totalDealt, totalHit);
 
     // A substitute absorbs HP (including the breaking hit), so totalDealt
     // stays 0. Do not then apply a foe primary onto the mon behind it. Nor onto
@@ -7001,6 +7196,7 @@ function attempt(opts) {
         if (!aiClass) return refuse(`${playerId} brought an unreadable aiClass`);
       }
       const fighter = {
+        typeRules: typeRulesOf(entry.typeRules),
         playerId,
         name: str(entry.name) || playerId,
         side,

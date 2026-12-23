@@ -407,7 +407,7 @@ read as the neutral value named below, never an error).
 | `fateful` | `true` or absent | solo, wild seat | the wild monster's fateful-encounter bit (a `seteventmon` wild); never read by the referee. The client keeps it on the caught monster it rebuilds from the sheet (`Sheet3.monFromSheet`). Not on the wire |
 | `ivs`, `evs`, `personality`, `otId` | passthrough | opt | never read by a formula; copied onto the `caught` sheet so the catcher can rebuild the exact mon |
 | `traded` | `true` or absent | opt | contract K2: the OT id or OT name is not this player's (pret `IsOtherTrainer`, engine `Engine.isTradedMon`; the client decides it in `Sheet3.tradedOf`, the engine's exact-name rule rather than `Exp3`'s prefix compare). Obedience (§6) reads it on side a against the computer |
-| `unfateful` | `true` or absent | opt | contract K2' (it replaces K2's `fateful` of [`gen3-badge-rules.md`](gen3-badge-rules.md), PROTOCOL 30 being unreleased): the engine mon's `fatefulEncounter` is **explicitly** `false`, the one value the engine's Mew / Deoxys rule acts on (`engine.lua:1299`). Read only for Mew (151) and Deoxys (410): with it they obey nobody (§6). Absent means the rule does not apply, exactly as the engine's nil field: the mon obeys under the ordinary `traded` / badge-cap rule. A client sends it only when the field is `false`, never for a nil one |
+| `unfateful` | `true` or absent | opt | contract K2' (it replaces K2's `fateful` of [`gen3-badge-rules.md`](gen3-badge-rules.md), PROTOCOL 30 being unreleased): the engine mon's `modernFatefulEncounter` is **explicitly** `false`, the one value the engine's Mew / Deoxys rule acts on (`engine.lua:1299`). Read only for Mew (151) and Deoxys (410): with it they obey nobody (§6). Absent means the rule does not apply, exactly as the engine's nil field: the mon obeys under the ordinary `traded` / badge-cap rule. A client sends it only when the field is `false`, never for a nil one |
 | `moves` | 1..4 move rows (below) | yes | |
 
 **Move row** (same row shape in `moves`, the `moves` event and the pool):
@@ -426,6 +426,7 @@ read as the neutral value named below, never an error).
 | `target` | bitmask | `SELECTED 0, DEPENDS 1, USER_OR_SELECTED 2, RANDOM 4, BOTH 8, USER 16, FOES_AND_ALLY 32, OPPONENTS_FIELD 64` |
 | `priority` | -7..7 | signed |
 | `flags` | 0..63 | `CONTACT 1, PROTECT 2, MAGIC_COAT 4, SNATCH 8, MIRROR_MOVE 16, KINGS_ROCK 32` |
+| `extra` | table | opt, a move mod's own effect as data (§3.5) |
 | `arenaMind` | -1..1 (kept in -128..127) | opt, solo: the cart's Battle Arena Mind rating for the move (pret `sMindRatings`, read from the player's cart; Sheet3 stamps it). Read only by the Arena's judge (§1.4); a row without it takes the rule the table follows. Not on the wire |
 
 A party is up to six sheets; a **bag** is `{ { id = <item id>, count = 1..99, name = "POTION"? }, ... }`
@@ -519,11 +520,41 @@ player's own game at runtime.
 - **Effects the referee cannot play.** The referee implements EFFECT_* 0..213.
   A move whose effect is past that is mod code only that copy runs, so
   `Sheet3.refereeEffect` sends it as EFFECT_HIT when it has power and as
-  EFFECT_SPLASH ("But nothing happened!") when it has none. Mod attacks that
-  sit on effect 0 with extra behaviour in hooks (recoil, stat drops) fight as
-  the plain hit; their extras are not played.
+  EFFECT_SPLASH ("But nothing happened!") when it has none. What the move does
+  besides rides beside it as `extra` (§3.5).
 - **Cap.** `BATTLE_TYPE_TABLE3_MAX` is 200 triples (was 150) so a type mod's
   rows fit.
+- **Ranked fights (1v1, coop_pvp) have one chart, the ruleset's.** The hub drops
+  every row of it naming a type the cart's has none for (`Types.cartChart`) and
+  hands the seats none of their own, so a mod's types are neutral there and
+  nobody's copy rewrites the cart's matchups. WONDER GUARD does not hold for a
+  monster whose types are all unknown to the chart (`Types.unknownTo`).
+
+### 3.5 A move mod's own effect: `extra` (PROTOCOL 37, all generations)
+
+The referee runs no mod's code, so an effect it has no id for travels as data
+on the move row. `src/MoveExtra.lua` (twin `server/lib/moveExtra.js`) is the
+normative field list and its bounds: stages on the user or the target, a status
+and its odds, flinch, drain or recoil, healing, a strike count, and on Gen 3
+the crit / double / boosts / needs / cost rules. Both sanitisers refuse a row
+whose `extra` is outside the bounds and drop keys they do not know. `moves`
+events never carry it.
+
+- **Where it comes from.** `src/ModMoves.lua` asks each mod in
+  `Config.MOVE_MOD_IDS` through its exports: `moveExtra(num)` and
+  `moveRule(num)` on Gen 3 for a move past `GEN3_MOVE_LAST`; `moveById(id)` on
+  Gen 1/2 for a move whose engine effect no cart has. Another move mod is
+  supported by answering the same calls and adding its id there. A larger
+  number than the bounds allow is brought inside them.
+- **How it is played.** With each referee's own stat, status, healing and
+  accuracy routines, so Substitute, Mist, Safeguard, type immunities and
+  abilities answer it. Gen 1/2 read it only on effect 0. On a hit it comes
+  after the cart's own secondary; on a power-0 move it is the whole move, and
+  the move fails when nothing changed.
+- **Not described, so not played:** switching out, hazards, terrain, rooms and
+  other field effects, trapping, a boost for an ally, damage from an unusual stat, Z-Moves.
+- **Held together by** `tests/move_extra.lua` (`--update` writes the fixture)
+  and `server/move_extra.test.js`.
 
 ---------------------------------------------------------------------------------------------------
 
@@ -773,7 +804,7 @@ where `turn` counts completed turns (0 during the first turn, pret
     or 30 with badge 2, 50 with badge 4, 70 with badge 6. A Mew (151) or Deoxys (410)
     flagged `unfateful` (§2, K2') has cap 0 whoever owns it, badge 8 or not (the
     engine's rule on every cart, §9.1); one without the flag is any other mon to this
-    check, as the engine's nil `fatefulEncounter` is. **At or under the cap it obeys
+    check, as the engine's nil `modernFatefulEncounter` is. **At or under the cap it obeys
     and draws nothing.** Above it,
     with `L` the level, the engine's sequence, each draw only when reached:
     1. `roll(0,255)`: obeys when `floor((L + cap) · r / 256) < cap`. Otherwise Rage
@@ -1171,8 +1202,8 @@ What the sim still does differently from pret, and why:
 | called-move depth | unbounded, but no cart row set nests deeper than 3 | "But it failed!" past 3 (a disobedient random pick is not a call: it replaces the choice, so Metronome → Assist → Nature Power still reaches the terrain move after one) | robustness: crafted rows must not recurse |
 | whose badges a battler reads | the one player's badge flags, for the whole player side (and none in a link battle) | each battler's own trainer's `badges` (K1): each human's in co-op, the owner's on both seats of a shared team; none on side b or in `1v1` / `coop_pvp` | several humans stand on side a, each with their own save; with one trainer it is the cart's rule |
 | `traded` / `unfateful` | the party struct: `IsOtherTrainer` on the OT id and name, the fateful-encounter bit | the client's flags on the sheet (K2, K2'), each `true` or absent | the referee holds no save. A client can only make its own mons obey, and only against the computer (obedience never applies in PvP). The OT id compared is the 16-bit visible trainer id, as the engine reads it (`otSecretId` aside), where pret compares the full 32-bit id: a mon with the same TID and OT name but another secret id counts as not traded here |
-| a Mew / Deoxys without the fateful bit on FireRed / LeafGreen | pret's FRLG `IsMonDisobedient` may not have the check (unverified: no pret source is local) | cap 0 on every cart, as the engine has it (`engine.lua:1299`, not profile-gated), and on the engine's own trigger: the referee tests `unfateful == true` where the engine tests `fatefulEncounter == false` | the engine is the port this follows ([`gen3-badge-rules.md`](gen3-badge-rules.md) §8); a client sends `unfateful` only for an explicit `false`, never for a nil field (the engine ignores nil and never reads `modernFatefulEncounter`) |
-| a Mew / Deoxys whose engine mon has no `fatefulEncounter` field (nil) | pret reads the bit itself: a clear bit is cap 0 | no `unfateful`: it obeys under the ordinary `traded` / badge-cap rule | the engine's reading (nil is not `false`); absent meaning "no rule" keeps a dropped or never-sent flag from turning an obedient mon disobedient |
+| a Mew / Deoxys without the fateful bit on FireRed / LeafGreen | pret's FRLG `IsMonDisobedient` may not have the check (unverified: no pret source is local) | cap 0 on every cart, as the engine has it (`engine.lua:1299`, not profile-gated), and on the engine's own trigger: the referee tests `unfateful == true` where the engine tests `modernFatefulEncounter == false` | the engine is the port this follows ([`gen3-badge-rules.md`](gen3-badge-rules.md) §8); a client sends `unfateful` only for an explicit `false`, never for a nil field (the engine ignores nil) |
+| a Mew / Deoxys whose engine mon has no `modernFatefulEncounter` field (nil) | pret reads the bit itself: a clear bit is cap 0 | no `unfateful`: it obeys under the ordinary `traded` / badge-cap rule | the engine's reading (nil is not `false`); absent meaning "no rule" keeps a dropped or never-sent flag from turning an obedient mon disobedient |
 | the last move after a disobedient stop | pret's move-end bookkeeping for a disobedient action (unverified here) | cleared, as the engine's stop does (`engine.lua:1478-1484`) and as a canceller stop does here | follows the engine |
 | Emerald's boost exclusions | no damage boosts in e-reader / secret base / frontier / recorded battles, no badge-3 Speed in frontier / recorded ones | `rules.boosts` (§1.4): solo passes `boosts = false` for every Frontier hall and `{ damage = false }` for a Secret Base; no mediated fight passes it | the e-Reader and recorded battles stay on the cart |
 | item theft outside link and regular battles | the foe side may steal / Trick in e-reader, frontier (FRLG: battle tower), secret base and recorded-link fights; Trainer Hill (Emerald) / Trainer Tower (FRLG) bar every side | `rules.theft` (§1.4): `"foe"` for the Frontier and a Secret Base, `"none"` for Trainer Hill and Trainer Tower, solo only; without it, the foe side is barred in `wild` / `coop_wild` / `coop_npc` and free in `1v1` / `coop_pvp` (§6 item theft) | the e-Reader and recorded battles stay on the cart |

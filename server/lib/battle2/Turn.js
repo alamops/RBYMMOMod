@@ -181,6 +181,7 @@ const Damage = require('./Damage.js');
 const Accuracy = require('./Accuracy.js');
 const Crit = require('./Crit.js');
 const Status = require('./Status.js');
+const MoveExtra = require('../moveExtra.js');
 const Effects = require('./Effects.js');
 const Rng = require('./Rng.js');
 const Events = require('./events.js');
@@ -298,6 +299,15 @@ const CART_TYPES = {
   26: 'DRAGON', 27: 'DARK',
 };
 const CART_TYPE_NAMES = { PSYCHIC_TYPE: 'PSYCHIC', CURSE_TYPE: '???' };
+// A mod's type has only its registry id, as the wire spells it ("-2E" is the dot
+// of "mymod.FAIRY"), and is named by the part after the last dot.
+function typeNameOf(id) {
+  if (has(CART_TYPE_NAMES, id)) return CART_TYPE_NAMES[id];
+  const name = id.replace(/-([2-7][0-9A-Fa-f])/g, (whole, hex) => (
+    hex === '7F' ? whole : String.fromCharCode(parseInt(hex, 16))));
+  const last = /[^.]+$/.exec(name);
+  return last ? last[0] : name;
+}
 const UNUSED_TYPES = 10;
 const UNUSED_TYPES_END = 20;
 const TYPES_END = 28;
@@ -552,7 +562,7 @@ function copyMove(raw) {
     type: Math.max(0, int(raw.type, 0)),
     effect: Math.max(0, int(raw.effect, 0)),
     chance: Math.max(0, int(raw.chance, 0)),
-    highCrit: raw.highCrit === true,
+    highCrit: raw.highCrit === true, extra: MoveExtra.copy(raw.extra),
     // Contract K8: the sheet's raw GetMovePriority number and the slot's PP
     // Ups (the Lua twin explains). Absent stays absent.
     priority: optInt(raw.priority, 0, 255),
@@ -1100,8 +1110,50 @@ function inSet(only, fighter) {
 }
 
 // ------------------------------------------------------------------
+// a content mod's own effect (the row's `extra`, lib/moveExtra.js)
+// ------------------------------------------------------------------
+//
+// Played with the cart's own routines, so a Substitute, Mist, Safeguard, a type and
+// the cart's odds (its 1/256 miss included) answer it as they answer any effect:
+// the ids below are the side effects and primaries that carry each status.
+// Only a row with no cart effect of its own (effect 0) reads it.
+const EXTRA_SIDE = {
+  PSN: 2, TOX: 2, BRN: 4, FRZ: 5, PAR: 6, CNF: 76,
+};
+const EXTRA_PRIMARY = {
+  SLP: 32, PSN: 66, TOX: 105, PAR: 67, CNF: 49,
+};
+const EXTRA_FLINCH = 31;
+
+function extraOf(move, effectId) {
+  return (effectId === 0 && move.extra) || null;
+}
+
+function extraSub(mon) {
+  return int(mon.substitute, 0) > 0;
+}
+
+// ------------------------------------------------------------------
 // the battle
 // ------------------------------------------------------------------
+
+// The ruleset's Special type indices as a set, or null.
+function specialSetOf(raw) {
+  if (!Array.isArray(raw)) return null;
+  const set = Object.create(null);
+  for (const t of raw) set[Math.max(0, int(t, 0))] = true;
+  return set;
+}
+
+// A seat's own chart and Special split (lib/battle/TypeShare), in the
+// shape the ruleset's are kept in, or null.
+function typeRulesOf(raw) {
+  if (!isTable(raw) || !Array.isArray(raw.chart)) return null;
+  return {
+    chart: raw.chart,
+    specialTypes: specialSetOf(raw.specialTypes),
+  };
+}
 
 class Battle {
   constructor(opts) {
@@ -1111,7 +1163,6 @@ class Battle {
     this.rng = Rng.create(int(opts.seed, 0));
     this.aim = Rng.create(int(opts.seed, 0) + AIM_SEED_OFFSET);
     this.chart = isTable(opts.chart) ? opts.chart : null;
-    this.specialTypes = null;
     this.typeIds = copyTypeIds(opts.typeIds);
     this.poisonType = typeIndexOf(opts.typeIds, 'POISON');
     this.normalType = typeIndexOf(opts.typeIds, 'NORMAL');
@@ -1120,11 +1171,8 @@ class Battle {
     // BattleCommand_Curse's `cp GHOST` and SpikesDamage's `cp FLYING` (wave 4).
     this.ghostType = typeIndexOf(opts.typeIds, 'GHOST');
     this.flyingType = typeIndexOf(opts.typeIds, 'FLYING');
-    if (Array.isArray(opts.specialTypes)) {
-      const set = Object.create(null);
-      for (const t of opts.specialTypes) set[Math.max(0, int(t, 0))] = true;
-      this.specialTypes = set;
-    }
+    this.specialTypes = specialSetOf(opts.specialTypes);
+    this.fieldSpecial = this.specialTypes; // the ruleset's, whoever's move is out
     this.metronomePool = null;
     if (Array.isArray(opts.metronomePool)) {
       const pool = [];
@@ -2005,7 +2053,9 @@ class Battle {
     return null;
   }
 
-  _autoChoice(fighter) {
+  _autoChoice(fighter) { return this._onOwnTypes('_autoChoiceBody', fighter); }
+
+  _autoChoiceBody(fighter) {
     if (fighter.mustReplace) {
       const foe = this._autoTarget(fighter);
       const defender = foe && activeMon(foe);
@@ -4506,7 +4556,7 @@ class Battle {
   // exemption) and whether the move is the computer's -- BattleCommand_StatDown
   // draws its extra miss on the enemy's turn outside a link battle, the seat
   // isComputerSeat names.
-  _applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move) {
+  _applySide(fighter, mon, targetFighter, targetMon, effectId, hit, move, toxic) {
     const before = { status: targetMon.status, confusion: targetMon.confusion };
     const result = Effects.applySide({
       effectId,
@@ -4519,6 +4569,7 @@ class Battle {
       statusToWire: STATUS_TO_WIRE,
       moveType: move ? move.type : undefined,
       poisonType: this.poisonType,
+      toxic: toxic === true,
       normalType: this.normalType,
       computerMover: isComputerSeat(this.mode, fighter),
       // The bytes the effect draws itself (TRI ATTACK, DEFENSE_DOWN_HIT's
@@ -4542,6 +4593,7 @@ class Battle {
       targetMon.mustRecharge = false;
       targetMon.justFrozen = true;
     }
+    return result.proc === true;
   }
 
   // SafeCheckSafeguard / BattleCommand_CheckSafeguard: whether the side a seat
@@ -4908,12 +4960,23 @@ class Battle {
     return null;
   }
 
+  // `method` run for a seat on its own type rules when it has some
+  // (`typeRules`: a mod's type fights as its owner's copy says).
+  _onOwnTypes(method, fighter, ...args) {
+    if (!fighter.typeRules) return this[method](fighter, ...args);
+    const { chart, specialTypes } = this;
+    Object.assign(this, fighter.typeRules);
+    const result = this[method](fighter, ...args);
+    Object.assign(this, { chart, specialTypes });
+    return result;
+  }
+
   // One use of a move, its clip filed as the use's own (`useAnim`, K22): a
   // move it calls is a use of its own, and the caller's comes back after.
   _useMove(fighter, mon, opts = {}) {
     const outer = this.useAnim;
     this.useAnim = null;
-    this._useMoveBody(fighter, mon, opts);
+    this._onOwnTypes('_useMoveBody', fighter, mon, opts);
     this.useAnim = outer;
   }
 
@@ -5343,12 +5406,151 @@ class Battle {
     });
   }
 
+  // An added effect's chance on one BattleRandom; none is drawn for a sure one.
+  _extraLands(chanceIn) {
+    const chance = int(chanceIn, 100);
+    return chance >= 100 || this.rng.byte() < Math.floor(chance * 255 / 100);
+  }
+
+  _extraStages(fighter, mon, set) {
+    const result = Effects.extraStages({ set, fighter, mon });
+    this._sayLines(result);
+    for (const entry of result.events) this._emit(entry.kind, entry.fields);
+    return result.any;
+  }
+
+  // What stops a drop on the target: 'mist', or 'missed' for BattleCommand_
+  // StatDown's `.ComputerMiss` byte (none against a locked-on target).
+  _extraDropStop(fighter, defender, set) {
+    if (!MoveExtra.lowers(set)) return null;
+    if (defender.mist) return 'mist';
+    if (isComputerSeat(this.mode, fighter) && defender.lockOn !== true
+        && this.rng.byte() < Effects.COMPUTER_DROP_MISS) {
+      return 'missed';
+    }
+    return null;
+  }
+
+  // Whether it landed: a held berry may have cured it again by the return.
+  _extraAilment(fighter, mon, target, defender, status, chance, move) {
+    if (status === 'SLP') {
+      if (extraSub(defender) || Effects.hasMajorStatus(defender) || this._safeguarded(target)
+          || !this._extraLands(chance)) {
+        return false;
+      }
+      const result = this._applyPrimary(fighter, mon, target, defender, 0, EXTRA_PRIMARY.SLP, move);
+      return result.failed !== true;
+    }
+    return this._applySide(fighter, mon, target, defender, EXTRA_SIDE[status],
+      this._extraLands(chance), move, status === 'TOX');
+  }
+
+  // The drain or recoil, after the damage and before `checkfaint` as SapHealth
+  // and BattleCommand_Recoil are, on the HP the hits took.
+  _extraDrain(fighter, mon, defender, x, dealt) {
+    if (!x.drain || (x.drain > 0 && dealt <= 0) || mon.hp <= 0) return;
+    const amount = Math.max(1, Math.floor(dealt * Math.abs(x.drain) / 100));
+    if (x.drain > 0) {
+      this._heal(fighter, mon, amount);
+      this._say(`Sucked health from\n${nameOf(defender)}!`);
+    } else {
+      this._say(`${nameOf(mon)}'s\nhit with recoil!`);
+      this._damage(fighter, mon, amount, null, true, this.bondPending !== null);
+    }
+  }
+
+  // After `checkfaint`: the user's own stages, then the target's stages,
+  // status and flinch.
+  _extraHit(fighter, mon, target, defender, move, x) {
+    if (x.self && mon.hp > 0 && this._extraLands(x.chance)) {
+      this._extraStages(fighter, mon, x.self);
+    }
+    if (defender.hp <= 0 || mon.hp <= 0) return;
+    if (x.foe && !this._extraDropStop(fighter, defender, x.foe) && !extraSub(defender)
+        && this._extraLands(x.chance)) {
+      this._extraStages(target, defender, x.foe);
+    }
+    if (x.status) {
+      this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move);
+    }
+    if (x.flinch) {
+      this._applySide(fighter, mon, target, defender, EXTRA_FLINCH, this._extraLands(x.flinch), move);
+    }
+  }
+
+  // A power-0 move. One that only inflicts a status the cart has a routine for,
+  // and always does, is that routine, whole. Anything else aimed at the target takes one
+  // `checkhit` (PROTECT and a vanished target included), then Safeguard, Mist
+  // and a substitute, then stages, status and healing.
+  _extraStatus(fighter, mon, target, defender, move, x, targetSlot, called) {
+    if (x.status && EXTRA_PRIMARY[x.status] && int(x.statusChance, 100) >= 100
+        && !(x.self || x.foe || x.heal)) {
+      this._statusMove(fighter, mon, target, defender, move, EXTRA_PRIMARY[x.status],
+        targetSlot, called);
+      return;
+    }
+    const { choice } = fighter;
+    const failed = (line) => {
+      this.lastAttackMissed = true;
+      this._noAnim();
+      this._say(line);
+      this._markLastMove(mon, choice.move);
+    };
+    if (x.foe || x.status || (x.heal && x.healFoe)) {
+      if (this._checkHit(mon, defender, move, 0) !== 'hit') {
+        this.curDamage = 0;
+        failed(Effects.missLine(mon));
+        return;
+      }
+      if (x.status && !x.foe && this._safeguarded(target)) {
+        failed(`${nameOf(defender)}\nis protected by\nSAFEGUARD!`);
+        return;
+      }
+      const stop = x.foe ? this._extraDropStop(fighter, defender, x.foe) : null;
+      if (stop === 'mist') {
+        failed(Effects.mistLine(defender));
+        return;
+      }
+      if (stop || extraSub(defender)) {
+        failed('But it failed!');
+        return;
+      }
+    }
+    let worked = false;
+    if (x.self && this._extraStages(fighter, mon, x.self)) worked = true;
+    if (x.foe && this._extraStages(target, defender, x.foe)) worked = true;
+    if (x.status
+        && this._extraAilment(fighter, mon, target, defender, x.status, x.statusChance, move)) {
+      worked = true;
+    }
+    if (x.heal) {
+      const seat = x.healFoe ? target : fighter;
+      const who = x.healFoe ? defender : mon;
+      if (who.hp < who.maxHp) {
+        const sand = x.sandHeal && this._weatherKind() === 'sandstorm';
+        this._heal(seat, who, Math.max(1, Math.floor(who.maxHp * (sand ? x.sandHeal : x.heal) / 100)));
+        this._say(`${nameOf(who)}\nregained health!`);
+        worked = true;
+      }
+    }
+    if (!worked) {
+      failed('But it failed!');
+      return;
+    }
+    this._markLastMove(mon, choice.move);
+  }
+
   // A 0-power move after `usedmovetext` (the Lua twin explains): the field
   // moves Turn runs itself, or `checkhit` (none for Effects.NO_CHECKHIT), then
   // the script's own command -- on a miss too for the commands that read
   // wAttackMissed (Effects.READS_MISS, wave 4) and the `checkhit` scripts Turn
   // runs (Effects.TURN_COMMANDS).
   _statusMove(fighter, mon, target, defender, move, effectId, targetSlot, called) {
+    const x = extraOf(move, effectId);
+    if (x) {
+      this._extraStatus(fighter, mon, target, defender, move, x, targetSlot, called);
+      return;
+    }
     const choice = fighter.choice;
     if (Effects.FIELD_MOVES[effectId]) {
       if (effectId === Effects.PROTECT || effectId === Effects.ENDURE) {
@@ -5616,8 +5818,9 @@ class Battle {
     // the first, the target still standing. `curDamage` is wCurDamage after
     // the hit's `applydamage` -- 0 when a substitute took it -- which RECOIL
     // reads.
-    const multihit = Effects.isMultihit(effectId);
-    let hits = Effects.fixedHits(effectId);
+    const x = extraOf(move, effectId) || {};
+    const multihit = Effects.isMultihit(effectId) || x.multi === true || x.hits !== undefined;
+    let hits = x.hits || Effects.fixedHits(effectId);
     let totalDealt = 0;
     let curDamage = 0;
     let made = 0;
@@ -5653,7 +5856,7 @@ class Battle {
       totalDealt += curDamage;
       if (multihit) this._buildRage(defender);
       if (index === 1 && defender.hp > 0) {
-        if (effectId === 29) {
+        if (effectId === 29 || x.multi) {
           hits = Effects.multiHitCount(this.rng);
         } else if (effectId === Effects.TRIPLE_KICK) {
           hits = Effects.tripleKickCount(this.rng);
@@ -5719,6 +5922,7 @@ class Battle {
     }
 
     // `checkfaint`: DESTINY BOND, after the drain / PAY DAY / THIEF / recoil.
+    this._extraDrain(fighter, mon, defender, x, totalDealt);
     this._settleBond();
 
     if (!multihit) this._buildRage(defender);
@@ -5731,6 +5935,7 @@ class Battle {
     if (defender.hp > 0) {
       this._applySide(fighter, mon, target, defender, effectId, effectHit, move);
     }
+    this._extraHit(fighter, mon, target, defender, move, x);
 
     // A substitute absorbs HP (including the breaking hit), so totalDealt
     // stays 0. Do not then apply a foe primary onto the mon behind it.
@@ -5789,7 +5994,9 @@ class Battle {
     if (ok && !this._wentFirst(target, fighter)) ok = false;
     if (ok && int(last.power, 0) <= 0) ok = false;
     if (ok) {
-      const special = last !== STRUGGLE && Effects.isSpecialType(last.type, this.specialTypes);
+      // Its own user's split, where that seat has one (`typeRules`).
+      const split = target.typeRules ? target.typeRules.specialTypes : this.fieldSpecial;
+      const special = last !== STRUGGLE && Effects.isSpecialType(last.type, split);
       if (special !== (effectId === Effects.MIRROR_COAT)) ok = false;
     }
     if (ok && this.curDamage <= 0) ok = false;
@@ -6392,7 +6599,7 @@ class Battle {
     }
     mon.types = [pick];
     const id = this._typeIdOf(pick);
-    const name = id ? (CART_TYPE_NAMES[id] || id) : String(pick);
+    const name = id ? typeNameOf(id) : String(pick);
     this._say(`${nameOf(mon)}\ntransformed into\nthe ${name}-type!`);
   }
 
@@ -6500,7 +6707,7 @@ class Battle {
       if (pick && pick.hp > 0 && named !== outIndex) dest = named;
       if (dest === null) {
         const foe = this._firstLivingFoe(fighter);
-        dest = this._bestSeBench(fighter, foe ? activeMon(foe) : null);
+        dest = this._onOwnTypes('_bestSeBench', fighter, foe ? activeMon(foe) : null);
         if (dest === null || dest === undefined) dest = firstLiving(fighter.mons, outIndex);
       }
     }
@@ -7716,6 +7923,7 @@ function attempt(opts) {
       const computerSide = isComputerSeat(self.mode, { side });
 
       const fighter = {
+        typeRules: typeRulesOf(entry.typeRules),
         playerId,
         name: str(entry.name) || playerId,
         side,

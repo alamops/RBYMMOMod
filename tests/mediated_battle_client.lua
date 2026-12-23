@@ -447,6 +447,64 @@ do
   eq(red[1].highCrit, true, "Gen 1: the resend keeps the HIGH_CRIT fallback")
 end
 
+-- A move mod's own effect (PROTOCOL 37): its engine record names an effect no
+-- cart has, so the sheet asks the mod what the move does.
+do
+  stubMod.find = function(id)
+    if id ~= "national_dex_gen3" then return nil end
+    return { exports = { moveById = function(move)
+      if move ~= "SIP" and move ~= "SPARK" then return nil end
+      return { category = "damage", drain = 50, critRate = 1, target = "selected-pokemon" }
+    end } }
+  end
+  local function records(plain)
+    return { moves = {
+      SIP = { name = "SIP", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = "SOME_MOD_SIP" },
+      SPARK = { name = "SPARK", power = 60, accuracy = 100, type = "NORMAL", pp = 10, effect = plain },
+    } }
+  end
+  local known = { moves = { { id = "SIP", pp = 10 }, { id = "SPARK", pp = 10 } } }
+  for generation, plain in ipairs({ "NO_ADDITIONAL_EFFECT", "EFFECT_NORMAL_HIT" }) do
+    local G = "Gen " .. generation .. ": "
+    local rows = Mediated.sheetMoves({ generation = generation, data = records(plain) }, known)
+    eq(rows[1].extra and rows[1].extra.drain, 50, G .. "a mod move carries what its mod says it does")
+    eq(rows[1].effect, 0, G .. "on the plain-hit effect")
+    eq(rows[1].highCrit, true, G .. "and its critical rate")
+    eq(rows[2].extra, nil, G .. "a move with a cart effect is not asked about")
+  end
+  -- The Metronome pool is one line of the ruleset, and both hubs close a
+  -- connection over a line past 64 KiB: a big move mod's effects must fit it.
+  stubMod.find = function()
+    return { exports = { moveById = function()
+      return { category = "damage-lower", target = "all-opponents", statChance = 100, critRate = 1,
+        statChanges = { { stat = "attack", change = -1 }, { stat = "defense", change = -1 },
+          { stat = "special-attack", change = -1 }, { stat = "special-defense", change = -1 },
+          { stat = "speed", change = -1 }, { stat = "accuracy", change = -1 } },
+        flinchChance = 100, drain = -100, minHits = 2, maxHits = 5 }
+    end } }
+  end
+  for generation = 1, 2 do
+    for _, width in ipairs({ 12, 40 }) do
+      local G = ("Gen %d, %d-letter ids: "):format(generation, width)
+      local many = {}
+      for i = 1, 300 do
+        many[("M%03d"):format(i) .. ("X"):rep(width - 4)] = { name = ("N"):rep(16), power = 120,
+          accuracy = 100, type = "NORMAL", pp = 40, effect = "SOME_MOD_HIT" }
+      end
+      local rules = Mediated.snapshotRuleset({ generation = generation,
+        data = { moves = many, type_chart = DATA.type_chart } })
+      local line = require("src.link.Json").encode(rules)
+      eq(#rules.metronomePool, Config.BATTLE_METRONOME_POOL_MAX, G .. "the pool is whole")
+      check(#line < 62 * 1024, G .. "and fits one line", tostring(#line))
+      check(rules.metronomePool[1].extra ~= nil, G .. "with effects while there is room")
+      check(Wire.battleRuleset(rules, generation) ~= nil, G .. "and reads")
+    end
+  end
+  stubMod.find = nil
+  local rows = Mediated.sheetMoves({ data = records("NO_ADDITIONAL_EFFECT") }, known)
+  eq(rows[1].extra, nil, "no move mod: a plain hit, as before")
+end
+
 -- Gold-shaped move records: the fields an imported Gold record really carries
 -- (src/import/RomExtractorGen2.lua extractMoves -- `effectChance` the percent,
 -- `effectChanceRaw` the byte, `accuracyRaw`, `effectId`; no `chance`, no
@@ -654,9 +712,7 @@ if goldRules.typeIds then
 end
 
 -- A registry id is any non-empty string, and a content mod's type need not fit
--- the wire's id alphabet.  The client leaves the axis off rather than send one
--- a hub would drop -- naming the id and how to fix it -- and the ruleset, chart
--- and all, still goes up: the fight is lost a 1/8 boost, not refereeing.
+-- the wire's id alphabet.  The client respells it for the wire, whatever its length.
 do
   local modded = { type_chart = {
     types = { NORMAL = { name = "NORMAL", category = "physical" },
@@ -666,12 +722,41 @@ do
   local mark = #warns
   local rules = Mediated.snapshotRuleset(goldWith(modded))
   eq(#rules.chart, 2, "typeIds (modded): the chart still names both types")
-  eq(rules.typeIds, nil, "typeIds (modded): an id off the wire's alphabet leaves the axis off")
-  local named = false
-  for i = mark + 1, #warns do
-    if tostring(warns[i]):find("mymod.FAIRY", 1, true) then named = true end
-  end
-  check(named, "typeIds (modded): ...and the warning names the id")
+  eq(table.concat(rules.typeIds or {}, ","), "NORMAL,mymod-2EFAIRY",
+     "typeIds (modded): an id off the wire's alphabet is respelled")
+  eq(#warns, mark, "typeIds (modded): ...with nothing to warn about")
+  local chart = Mediated.typeChart(goldWith(modded))
+  eq(table.concat(chart.ids, ","), "NORMAL,mymod-2EFAIRY", "typeChart: the axis by name")
+  eq(table.concat(chart.rows, ","), "1,0,20", "typeChart: the mod type's matchups, in percent")
+  eq(table.concat(chart.special, ","), "1", "typeChart: and that it is Special")
+  local vanilla = Mediated.typeChart(goldWith(DATA))
+  check(vanilla and vanilla.rows == nil and vanilla.special == nil,
+        "typeChart: a game with no type mod states its axis alone")
+  local near = Mediated.wireTypeIds({ "mymod.FAIRY", "mymod_FAIRY", "mymod-FAIRY",
+    "mymod-2EFAIRY", "PSYCHIC_TYPE" }) or {}
+  eq(table.concat(near, ","),
+     "mymod-2EFAIRY,mymod_FAIRY,mymod-2DFAIRY,mymod-2D2EFAIRY,PSYCHIC_TYPE",
+     "typeIds (modded): no two ids share a spelling, and the cart's are as they were")
+  local long = ("mymod."):rep(7) .. "FAIRY"
+  modded.type_chart.types[long] = { name = "FAIRY", category = "special" }
+  modded.type_chart.types[long .. "2"] = { name = "FAIRY", category = "special" }
+  table.insert(modded.type_chart.matchups, { attacker = "mymod.FAIRY", defender = "NORMAL", multiplier = 5 })
+  local over = goldWith({ type_chart = modded.type_chart, moves = {} })
+  local axis = Mediated.snapshotRuleset(over).typeIds or {}
+  eq(#axis, 4, "typeIds (modded): an id too long for the wire is shortened, not dropped")
+  check(axis[3] ~= axis[4] and #tostring(axis[3]) == 40, "typeIds (modded): ...and two stay apart")
+  local whole = Mediated.typeChart(over) or {}
+  eq(table.concat(whole.ids or {}, ","), table.concat(axis, ","), "typeChart: ...and the party spells them alike")
+  eq(table.concat(whole.rows or {}, ","), "1,0,50", "typeChart: a matchup stated twice is one row, the last")
+  -- A type with no record of its own is split alike by the ruleset and the
+  -- party that share a fight: a Red mod's DARK is Special in both.
+  local bare = { moves = {}, type_chart = { types = { NORMAL = { category = "physical" } },
+    matchups = { { attacker = "DARK", defender = "NORMAL", multiplier = 20 } } } }
+  local red = { data = bare }
+  eq(table.concat(Mediated.snapshotRuleset(red).specialTypes or {}, ","), "1",
+     "specialTypes: DARK with no category is Special by name")
+  eq(table.concat((Mediated.typeChart(red) or {}).special or {}, ","), "1",
+     "typeChart: ...and the party says the same")
   local clean = Wire.battleRuleset(rules, 2)
   check(clean ~= nil and clean.chart ~= nil, "typeIds (modded): the ruleset survives its sanitiser")
   -- A hub handed one anyway (an older client, a hand-made upload) drops the

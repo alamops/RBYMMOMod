@@ -2664,8 +2664,8 @@ do
     monOf(4, 20),                                         -- ANN's own catch
     monOf(5, 20, { otId = 999 }),                         -- another trainer's id
     monOf(4, 20, { otName = "BOB" }),                     -- ANN's id, another name
-    monOf(151, 20, { fatefulEncounter = true }),          -- an event MEW
-    monOf(151, 20, { fatefulEncounter = false }),         -- a MEW without the bit
+    monOf(151, 20, { modernFatefulEncounter = true }),          -- an event MEW
+    monOf(151, 20, { modernFatefulEncounter = false }),         -- a MEW without the bit
     monOf(151, 20),                                       -- the field never set
   }
   local solo = newSolo()
@@ -4889,8 +4889,8 @@ do
     check(not Solo.gen3HeldRoll({ pike = true }, {}), "heldRoll: ...nor a Pike wild")
     check(not Solo.gen3HeldRoll({ regi = true }, {}), "heldRoll: ...nor Emerald's legend kinds")
     check(Solo.gen3HeldRoll({ legendary = false }, {}), "heldRoll: a plain wild rolls")
-    local fateful = Solo.gen3FoeMon({ species = 151, level = 30, fatefulEncounter = true }, { wild = true, heldRoll = false })
-    eq(fateful and fateful.fatefulEncounter, true, "fateful: the event monster keeps its bit")
+    local fateful = Solo.gen3FoeMon({ species = 151, level = 30, modernFatefulEncounter = true }, { wild = true, heldRoll = false })
+    eq(fateful and fateful.modernFatefulEncounter, true, "fateful: the event monster keeps its bit")
 
     -- safariFleeRate on a wild sheet, from the species row.
     meta.safariZoneFleeRate = 125
@@ -4902,12 +4902,12 @@ do
     eq(Sheet3.mon(SESSION, monOf(16, 5), 0, { wild = true }).safariFleeRate, nil,
        "sheet: ...nor a species row without one")
     -- fateful: on the wild sheet, back onto a monster rebuilt from it.
-    local mew = monOf(151, 30, { fatefulEncounter = true })
+    local mew = monOf(151, 30, { modernFatefulEncounter = true })
     local mewSheet = Sheet3.mon(SESSION, mew, 0, { wild = true })
     eq(mewSheet and mewSheet.fateful, true, "sheet: a fateful wild says so")
     eq(Sheet3.mon(SESSION, monOf(151, 30), 0, { wild = true }).fateful, nil, "sheet: ...an ordinary one does not")
     local rebuilt = Sheet3.monFromSheet(mewSheet, SESSION)
-    eq(rebuilt and rebuilt.fatefulEncounter, true, "sheet: a catch rebuilt from it keeps the bit")
+    eq(rebuilt and rebuilt.modernFatefulEncounter, true, "sheet: a catch rebuilt from it keeps the bit")
 
     -- arenaMind: the cart's mind ratings (synthetic here), move number + 1.
     local F2 = { arena = function() return { mindRatings = { [11] = 1, [46] = -1 } } end }

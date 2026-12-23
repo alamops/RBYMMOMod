@@ -739,7 +739,7 @@ end
 
 -- K2: the obedience check's facts on this player's own sheets, off the link.
 -- `unfateful` names the one Mew / Deoxys the engine's check punishes -- an
--- explicit `fatefulEncounter == false` (battle/engine.lua:1299) -- and the
+-- explicit `modernFatefulEncounter == false` (battle/engine.lua:1299) -- and the
 -- referee reads `unfateful == true`, so an absent flag is the ordinary rules.
 do
   newGame()
@@ -748,8 +748,8 @@ do
     monOf(16, 5),                                        -- ANN's own catch
     monOf(16, 5, { otId = 999 }),                        -- another trainer's id
     monOf(16, 5, { otName = "BOB" }),                    -- ANN's id, another name
-    monOf(151, 5, { fatefulEncounter = true }),          -- an event MEW
-    monOf(151, 5, { fatefulEncounter = false }),         -- a MEW without the bit
+    monOf(151, 5, { modernFatefulEncounter = true }),          -- an event MEW
+    monOf(151, 5, { modernFatefulEncounter = false }),         -- a MEW without the bit
     monOf(151, 5),                                       -- the field never set
   }
   local own = Mediated.snapshotParty(GAME, { link = false })
@@ -766,18 +766,18 @@ do
     if own[i].fateful ~= nil then retired = true end
   end
   eq(retired, false, "K2: the retired fateful is never sent")
-  SESSION.party = { monOf(16, 5, { fatefulEncounter = false }) }
+  SESSION.party = { monOf(16, 5, { modernFatefulEncounter = false }) }
   local other = Mediated.snapshotParty(GAME, { link = false })
   eq(other[1] and other[1].unfateful, nil, "unfateful: only MEW and DEOXYS carry it")
   SESSION.party = {
     monOf(16, 5, { otId = 999 }),
-    monOf(151, 5, { fatefulEncounter = false }),
+    monOf(151, 5, { modernFatefulEncounter = false }),
   }
   local linked = Mediated.snapshotParty(GAME, { link = true })
   eq(linked[1].traded, nil, "K2: a link battle's sheets carry no traded")
   eq(linked[2].unfateful, nil, "K2: ...and no unfateful")
   local foe = Mediated.snapshotMons(GAME, { monOf(16, 5, { otId = 999 }),
-                                            monOf(151, 5, { fatefulEncounter = false }) })
+                                            monOf(151, 5, { modernFatefulEncounter = false }) })
   eq(foe[1].traded, nil, "K2: a wild or trainer monster's sheet never carries traded")
   eq(foe[2].unfateful, nil, "K2: ...or unfateful")
 

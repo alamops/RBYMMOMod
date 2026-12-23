@@ -107,6 +107,7 @@ const Items = require('./Items.js');
 const Field = require('./Field.js');
 const Catch = require('./Catch.js');
 const Effects = require('./Effects.js');
+const MoveExtra = require('../moveExtra.js');
 const Move = require('./Move.js');
 const Residual = require('./Residual.js');
 const Events = require('./events.js');
@@ -276,6 +277,9 @@ function copyMove(raw) {
   // The cart's Battle Arena Mind rating for the move (Sheet3 stamps it;
   // Arena.mindRating); absent, absent.
   if (raw.arenaMind != null) out.arenaMind = clamp(int(raw.arenaMind, 0), -128, 127);
+  // A content mod's own effect (PROTOCOL 37, lib/moveExtra.js); absent, absent.
+  const extra = MoveExtra.copy(raw.extra);
+  if (extra !== null) out.extra = extra;
   return out;
 }
 M.copyMove = copyMove;
@@ -406,7 +410,7 @@ function copyMon(raw, fallback) {
     otId: int(raw.otId, null),
     // K2' (docs/plans/gen3-battle-sheet.md §2): obedience's two facts about the
     // mon, decided by its owner's client -- `traded` (pret IsOtherTrainer) and
-    // `unfateful` (the engine mon's `fatefulEncounter` is explicitly false, the
+    // `unfateful` (the engine mon's `modernFatefulEncounter` is explicitly false, the
     // only value engine.lua:1299 acts on; read for Mew and Deoxys only). true or
     // absent; absent never triggers the Mew / Deoxys rule.
     traded: raw.traded === true ? true : null,

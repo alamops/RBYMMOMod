@@ -1403,7 +1403,7 @@ do
   -- fateful bit on the referee's sheet and on the monster caught.
   local result = legendEnding("Mew TELEPORT (EM)", "rse", function()
     SESSION.party = { lead(30, { 45 }) }
-    return { foe = { species = 151, level = 30, legendary = true, moves = { 100 }, fatefulEncounter = true },
+    return { foe = { species = 151, level = 30, legendary = true, moves = { 100 }, modernFatefulEncounter = true },
              opts = { wild = true, legendary = true }, song = 412,
              choose = function(f) f:pickMove(1) end }
   end)
@@ -1418,12 +1418,12 @@ do
     SESSION.party = { lead(30, { 45 }) }
     FakeBag.add(SESSION.bag, 1, 1)
     local thrown = false
-    return { foe = { species = 151, level = 30, legendary = true, moves = { 45 }, fatefulEncounter = true },
+    return { foe = { species = 151, level = 30, legendary = true, moves = { 45 }, modernFatefulEncounter = true },
              opts = { wild = true, legendary = true }, song = 412,
              choose = function(f) if not thrown then thrown = true; throwBall(f) else f:pickMove(1) end end }
   end)
   eq(result, "caught", "Mew caught (EM): done('caught')")
-  eq(SESSION.party[2] and SESSION.party[2].fatefulEncounter, true, "Mew caught (EM): the fateful bit kept")
+  eq(SESSION.party[2] and SESSION.party[2].modernFatefulEncounter, true, "Mew caught (EM): the fateful bit kept")
   -- The same TELEPORT on FireRed is PLAYER_TELEPORTED (the cart's rule, not the side's).
   result = legendEnding("Mew TELEPORT (FRLG)", "frlg", function()
     SESSION.party = { lead(30, { 45 }) }

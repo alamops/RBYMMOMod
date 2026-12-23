@@ -467,7 +467,7 @@ test('Gen 3 battle caps match Config.lua and sanitize.js', () => {
   // The ruleset's two lists and the sheet's id caps. A one-sided cap is a
   // ruleset or a sheet one hosting path fights and the other refuses.
   const config = read('src/Config.lua');
-  for (const name of ['BATTLE_TYPE_TABLE3_MAX', 'BATTLE_MOVE_POOL3_MAX', 'GEN3_SPECIES_MAX',
+  for (const name of ['BATTLE_TYPE_TABLE3_MAX', 'BATTLE_TYPE_SHARE_MAX', 'BATTLE_MOVE_POOL3_MAX', 'GEN3_SPECIES_MAX',
     'GEN3_MOVE_MAX', 'GEN3_ITEM_MAX', 'GEN3_ABILITY_MAX', 'GEN3_NATURE_COUNT', 'GEN3_IV_MAX',
     'GEN3_EV_MAX']) {
     assert.strictEqual(luaNumber(config, name, 'Config.lua'), sanitize[name],
@@ -1294,12 +1294,13 @@ test('wave 5 bounds: chartOrder and the Gold pool number match Wire, sanitize an
     'Wire.CHART_ORDER_MAX and sanitize.CHART_ORDER_MAX must match');
   assert.strictEqual(luaNumber(wire, 'NUM_ATTACKS2', 'Wire.lua'), sanitize.NUM_ATTACKS2,
     'Wire.NUM_ATTACKS2 and sanitize.NUM_ATTACKS2 must match');
-  // Two integers a TypeEffects row: the wire takes exactly the rows the Red
-  // referee's chartRowsOf takes, on both twins.
-  const rows1 = luaNumber(read('src/BattleSim/Turn.lua'), 'CHART_ORDER_MAX', 'BattleSim/Turn.lua');
-  assert.strictEqual(sanitize.CHART_ORDER_MAX, 2 * rows1, 'twice BattleSim Turn.CHART_ORDER_MAX');
-  assert.strictEqual(sanitize.CHART_ORDER_MAX, 2 * require('./lib/battle/Turn.js').CHART_ORDER_MAX,
-    'twice lib/battle Turn CHART_ORDER_MAX');
+  // Two integers a TypeEffects row: the Red referee's chartRowsOf takes every
+  // row the wire does and each cell TypeShare can add, on both twins.
+  const rowMax = sanitize.CHART_ORDER_MAX / 2 + sanitize.BATTLE_TYPE_MAX ** 2;
+  assert.ok(/M\.CHART_ORDER_MAX = 256 \+ 20 \* 20\n/.test(read('src/BattleSim/Turn.lua')), 'BattleSim Turn');
+  assert.strictEqual(rowMax, 256 + 20 * 20, 'an upload and a 20-type chart');
+  assert.strictEqual(require('./lib/battle/Turn.js').CHART_ORDER_MAX, rowMax,
+    'lib/battle Turn CHART_ORDER_MAX');
   assert.ok(sanitize.CHART_ORDER_MAX >= 164, 'pokered TypeEffects (82 rows) fits');
   // pokecrystal / pokegold NUM_ATTACKS, which `.GetMove` compares its byte with.
   assert.strictEqual(sanitize.NUM_ATTACKS2, 251, 'Gold has 251 moves');
@@ -1338,9 +1339,9 @@ test('Red\'s chartOrder rides a Gen 1 ruleset only, refused whole when unreadabl
   assert.ok(/out\.chartOrder = chartOrderOf\(raw\.chartOrder\)\s+if out\.chartOrder == nil then return nil end/
     .test(wire), '...and refuses the ruleset on an unreadable one');
   // Both hubs hand it to the Red referee's create, and only there.
-  assert.ok(/if self\.generation == 1 then\s+createOpts\.chartOrder = rules\.chartOrder\s+end/
+  assert.ok(/if self\.generation == 1 then\s+createOpts\.chartOrder = typed\.chartOrder\s+end/
     .test(read('src/Hub.lua')), 'Hub.lua passes chartOrder into Turn.create on a Gen 1 hub');
-  assert.ok(/if \(this\.generation === 1\) \{\s+createOpts\.chartOrder = rules\.chartOrder;\s+\}/
+  assert.ok(/if \(this\.generation === 1\) \{\s+createOpts\.chartOrder = typed\.chartOrder;\s+\}/
     .test(read('server/lib/relay.js')), 'relay.js passes chartOrder into Turn.attempt on a Gen 1 hub');
   assert.ok(/chartRowsOf\(opts\.chartOrder\)/.test(read('src/BattleSim/Turn.lua')), 'BattleSim reads opts.chartOrder');
   assert.ok(/chartRowsOf\(opts\.chartOrder\)/.test(read('server/lib/battle/Turn.js')),

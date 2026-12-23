@@ -233,6 +233,7 @@ local Items     = need("BattleSim3/Items")
 local Field     = need("BattleSim3/Field")
 local Catch     = need("BattleSim3/Catch")
 local Effects   = need("BattleSim3/Effects")
+local MoveExtra = need("MoveExtra")
 local Move      = need("BattleSim3/Move")
 local Residual  = need("BattleSim3/Residual")
 local Events    = need("BattleSim3/events")
@@ -427,6 +428,8 @@ local function copyMove(raw)
     -- The cart's Battle Arena Mind rating for the move (Sheet3 stamps it;
     -- Arena.mindRating), -1..1 on every cart; absent, nil.
     arenaMind = (raw.arenaMind ~= nil) and clamp(int(raw.arenaMind, 0), -128, 127) or nil,
+    -- A content mod's own effect (PROTOCOL 37, src/MoveExtra.lua); absent, nil.
+    extra    = MoveExtra.copy(raw.extra),
   }
 end
 M.copyMove = copyMove
@@ -539,7 +542,7 @@ local function copyMon(raw, fallback)
     -- K2' (docs/plans/gen3-battle-sheet.md §2): obedience's two facts about the
     -- mon, decided by its owner's client.  `traded`: the OT id or OT name is not
     -- this player's (pret IsOtherTrainer, engine Engine.isTradedMon);
-    -- `unfateful`: the engine mon's `fatefulEncounter` is explicitly false (the
+    -- `unfateful`: the engine mon's `modernFatefulEncounter` is explicitly false (the
     -- only value engine.lua:1299 acts on), read for Mew and Deoxys only.  true or
     -- absent; absent never triggers the Mew / Deoxys rule.
     traded = (raw.traded == true) or nil,

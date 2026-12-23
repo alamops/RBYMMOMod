@@ -2641,7 +2641,7 @@ end
 -- (CB2_InitBattleInternal runs it after setwildbattle's CreateScriptedWildMon:
 -- pokeemerald battle_main.c:700, pokefirered battle_main.c:708), keeping it
 -- only when the draw wrote nothing (M.gen3WildItem).  A row's
--- `fatefulEncounter` (seteventmon / CreateEnemyEventMon, the engine's
+-- fateful bit (Gen3.fateful; seteventmon / CreateEnemyEventMon, the engine's
 -- natives_events.lua: Mew, Deoxys and the island legendaries) is carried on
 -- the monster, so the one caught keeps the bit its obedience and a trade
 -- read.  nil when the engine cannot describe the species.
@@ -2748,7 +2748,7 @@ function M.gen3FoeMon(row, opts)
   if hp == nil or hp > int3(mon.maxHp, 1) then hp = mon.maxHp end
   mon.hp = hp
   if type(row.status) == "string" and row.status ~= "" then mon.status = row.status end
-  if row.fatefulEncounter ~= nil then mon.fatefulEncounter = row.fatefulEncounter and true or false end
+  Gen3.setFateful(mon, Gen3.fateful(row))
   local Experience = Gen3.engine("src.core.game3.battle.experience")
   if Experience then pcall(Experience.syncExpToLevel, mon) end
   return mon

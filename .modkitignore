@@ -82,6 +82,7 @@ tests/drivers/run-classic-battle-e2e.sh
 # Gen 1 drivers and suites.
 tests/battle_sim_effects.lua
 tests/mod_remap_fs.lua
+tests/type_share.lua
 tests/drivers/battlefield_shot.lua
 tests/drivers/coop_status_shot.lua
 tests/drivers/hub_protocol_parity.lua
@@ -143,6 +144,10 @@ tests/gen3_ui.lua
 tests/trade3.lua
 tests/battle_sim3_turn.lua
 tests/battle_sim3_vectors.lua
+# A move mod's own effects (PROTOCOL 37): the suite and the readings, sheets
+# and fights server/move_extra.test.js replays.
+tests/move_extra.lua
+tests/fixtures/move_extra_vectors.json
 tests/fixtures/battle3_turn_parity.json
 tests/fixtures/battle_sim3_vectors.json
 tests/drivers/mmo_host_gen3.lua

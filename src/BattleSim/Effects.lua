@@ -21,6 +21,7 @@ local need = ...
 -- The two condition penalties are Status' formulas (and its vectors'); the
 -- stat machinery below is where they are written into a battle stat.
 local Status = need("BattleSim/Status")
+local MoveExtra = need("MoveExtra")
 -- The lines below name battlers the way the cart's <USER> / <TARGET> do:
 -- through Events.named (contract K17), with the cart's breaks (K18); an
 -- event's own `text` is the same line read plain (Events.plain).
@@ -948,7 +949,7 @@ local function copyMoveRow(m)
     pp = max(0, int(m.pp, 0)), maxPp = m.maxPp,
     power = max(0, int(m.power, 0)), accuracy = max(0, int(m.accuracy, 255)),
     type = max(0, int(m.type, 0)), effect = max(0, int(m.effect, 0)),
-    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true,
+    chance = max(0, int(m.chance, 0)), highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
     ppUps = m.ppUps, basePp = m.basePp,
   }
 end
@@ -1212,7 +1213,8 @@ function M.applyPrimary(ctx)
       out.nothing = true
       return out
     end
-    local toxic = M.moveKey(ctx.moveId) == "TOXIC"
+    -- A mod move's TOX (`ctx.toxic`) is the same condition.
+    local toxic = ctx.toxic == true or M.moveKey(ctx.moveId) == "TOXIC"
     out.animates = true
     targetMon.status = toxic and "toxic" or "poison"
     targetMon.toxicLinger = nil
@@ -1473,7 +1475,7 @@ function M.applyPrimary(ctx)
       type = max(0, int(source.type, 0)),
       effect = max(0, int(source.effect, 0)),
       chance = max(0, int(source.chance, 0)),
-      highCrit = source.highCrit == true,
+      highCrit = source.highCrit == true, extra = MoveExtra.copy(source.extra),
     }
     out.animates = true
     -- MimicLearnedMoveText, "<USER>\nlearned\n<MOVE>!".
@@ -1550,7 +1552,7 @@ function M.applyPrimary(ctx)
         type = max(0, int(m.type, 0)),
         effect = max(0, int(m.effect, 0)),
         chance = max(0, int(m.chance, 0)),
-        highCrit = m.highCrit == true,
+        highCrit = m.highCrit == true, extra = MoveExtra.copy(m.extra),
       }
     end
     userMon.moves = copied
@@ -1654,6 +1656,7 @@ local INFLICTED = {
   poison = { token = "PSN", says = "\nwas poisoned!" },
   burn = { token = "BRN", says = "\nwas burned!" },
   freeze = { token = "FRZ", says = "\nwas frozen solid!" },
+  toxic = { token = "TOX", says = "'s\nbadly poisoned!" },
   paralysis = { token = "PAR", says = "'s\nparalyzed! It may\nnot attack!" },
 }
 
@@ -1682,6 +1685,30 @@ local function inflict(out, fighter, mon, status, wire)
   fields.status = wire[status] or entry.token
   fields.text = Events.plain(text)
   out.events[#out.events + 1] = { kind = "status", fields = fields }
+end
+
+-- A content mod's stage changes (the row's `extra`, src/MoveExtra.lua) on one
+-- monster, each narrated and glitched as any other (`applyStatChange`); a
+-- stage already at its end is passed over in silence.  ctx: set, fighter, mon,
+-- mover, nonMover.  Returns { any, messages, events }.
+function M.extraStages(ctx)
+  local out = { any = false, messages = {}, events = {} }
+  for _, stat in ipairs(MoveExtra.STATS) do
+    if ctx.set[stat] and ctx.mon.stages[stat] ~= nil then
+      local before = ctx.mon.stages[stat]
+      if applyStatChange(out, ctx.fighter, ctx.mon, stat, ctx.set[stat],
+           ctx.mover, ctx.nonMover, true) then
+        out.any = true
+      elseif ctx.mon.stages[stat] ~= before then
+        -- a stat at 999 or 1 keeps all but one of the stages ("stuck")
+        local fields = fighterFields(ctx.fighter)
+        fields.stage = ctx.mon.stages[stat]
+        if fields.stage >= 0 then fields.amount = fields.stage end
+        out.events[#out.events + 1] = { kind = "stat", fields = fields }
+      end
+    end
+  end
+  return out
 end
 
 -- One move's side effect, the way its pokered routine runs it.  Turn calls
@@ -1743,7 +1770,11 @@ function M.applySide(ctx)
     end
     if not drawBelow(rng, threshold) then return out end
     out.proc = true
-    inflict(out, targetFighter, targetMon, "poison", wire)
+    if ctx.toxic then -- a mod move's TOX; no cart side effect badly poisons
+      targetMon.toxicLinger = nil
+      targetMon.toxicCounter = 1
+    end
+    inflict(out, targetFighter, targetMon, ctx.toxic and "toxic" or "poison", wire)
     out.shake = ctx.playerMover and "ENEMY_HUD_SHAKE_ANIM" or "SHAKE_SCREEN_ANIM"
     return out
   end

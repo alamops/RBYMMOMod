@@ -44,10 +44,12 @@ const {
   cleanPartyEvent, PARTY_MAX,
   cleanBattleRuleset, cleanBattleParty, cleanBattleChoice, cleanBattleReconnect,
   cleanBattleMoveset,
-  BATTLE_MOVE_MAX,
+  BATTLE_MOVE_MAX, BATTLE_TYPE_MAX,
   cleanGeneration, cleanVersion, GENERATION_MAX,
   effectsFor, cleanItemId3,
 } = require('./sanitize');
+const TypeShare = require('./battle/TypeShare');
+const { cartChart } = require('./battle3/Types');
 const {
   Board, keyOf, RANK_START, RANK_TOP, RANK_REPORT_GRACE_MS,
   RANK_QUERY_GATE_MS,
@@ -220,7 +222,11 @@ function defaultSpriteFor(generation) {
 // 36: a Gen 3 sheet's heldItem and ability read 0..65535, not 0..376 / 0..77,
 // so item and ability mods ride whole; and Red / Gold clients count the carts'
 // own types before a mod's. Fuller note in src/Config.lua.
-const PROTOCOL = 36;
+// 37: a move row may carry `extra`, a content mod's own effect as data
+// (lib/moveExtra.js), and a Red / Gold mmo.battle_party its player's own type
+// axis and a mod's matchups (typeChart, lib/battle/TypeShare); a protocol-36
+// hub drops both.
+const PROTOCOL = 37;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long
@@ -1665,6 +1671,7 @@ function moveRow3(prev, nm) {
       target: pick(prev.target, nm.target),
       priority: pick(prev.priority, nm.priority),
       flags: pick(prev.flags, nm.flags),
+      extra: prev.extra,
     };
   }
   return {
@@ -1681,6 +1688,7 @@ function moveRow3(prev, nm) {
     target: nm.target,
     priority: nm.priority,
     flags: nm.flags,
+    extra: nm.extra,
   };
 }
 
@@ -1734,6 +1742,7 @@ function nextMoves12(old, incoming) {
         // next 63-PP wrap (stepPp's borrow) kept the old maximum instead of
         // re-reading GetMaxPP over the moved PP Up bits.
         basePp: prev.basePp,
+        extra: prev.extra,
       });
     } else {
       next.push({
@@ -1749,6 +1758,7 @@ function nextMoves12(old, incoming) {
         highCrit: nm.highCrit === true,
         ppUps: nm.ppUps,
         priority: nm.priority,
+        extra: nm.extra,
       });
     }
   }
@@ -3396,7 +3406,10 @@ class Relay {
     const mon = fighter.mons[payload.mon];
     if (!mon) return false;
     let applied = this.generation === 3
-      ? applyBattleMoveset3(fighter, payload) : learnTo(this.generation, mon, payload.moves);
+      ? applyBattleMoveset3(fighter, payload)
+      // The rows name types on the sender's own axis (tryStartSim's typeMaps).
+      : learnTo(this.generation, mon, TypeShare.moves(payload.moves,
+        record.typeMaps && record.typeMaps.get(client.id), BATTLE_TYPE_MAX));
     const evolved = this.generation === 3 && (
       payload.speciesNum != null || payload.species != null || payload.speciesId != null
       || payload.types != null || payload.ability != null || payload.abilityName != null
@@ -3786,6 +3799,25 @@ class Relay {
       if (!record.parties.has(seat)) return false;
     }
 
+    const rules = record.ruleset;
+    // PROTOCOL 37: on Red and Gold, one type axis for every player's copy, and
+    // each player's own matchups for the types a mod added. An NPC seat's sheet
+    // is the host's, on the host's axis, and states no chart of its own.
+    let shared = null;
+    if (this.generation !== 3) {
+      const seats = [];
+      for (const seat of [...(record.sides.a || []), ...(record.sides.b || [])]) {
+        const party = record.parties.get(seat);
+        if (party) {
+          seats.push({ id: seat,
+            typeChart: this.isNpcSeat(record, seat) ? undefined : party.typeChart });
+        }
+      }
+      shared = TypeShare.merge(this.generation, rules, seats, BATTLE_TYPE_MAX,
+        TypeShare.RANKED.has(record.mode));
+      record.typeMaps = shared ? shared.maps : null;
+    }
+
     const fighterOf = (seat) => {
       const party = record.parties.get(seat);
       if (!party) return null;
@@ -3809,11 +3841,13 @@ class Relay {
         playerId: seat,
         name: (client && client.name)
           || (npc ? (party.name || 'TRAINER') : seat),
-        mons: party.mons,
+        mons: TypeShare.mons(party.mons, shared && shared.maps.get(seat), BATTLE_TYPE_MAX),
         badges: party.badges,
         bag: bagCopy || undefined,
       };
       if (npc && party.aiMods) entry.aiMods = party.aiMods;
+      const typeRules = shared ? shared.own.get(seat) : null;
+      if (typeRules) entry.typeRules = typeRules;
       // The computer's item / switch facts (K16): Red's TrainerAI record and
       // Gold's TrainerClassAttributes bytes, on the NPC seat alone, as
       // cleanBattleParty read them. A number by `!== undefined`, never by
@@ -3828,7 +3862,10 @@ class Relay {
       if (npc && party.countSpeciesTypes) entry.countSpeciesTypes = party.countSpeciesTypes;
       // PROTOCOL 35: a Gen 3 human seat's own type chart, as cleanBattleParty
       // read it; its moves fight on it (lib/battle3 Types.mergeCharts).
-      if (this.generation === 3 && !npc && party.typeTable) entry.typeTable = party.typeTable;
+      // A ranked fight has one chart for everybody, the ruleset's (below).
+      if (this.generation === 3 && !npc && party.typeTable && !TypeShare.RANKED.has(record.mode)) {
+        entry.typeTable = party.typeTable;
+      }
       // Gen 2 and Gen 3 only, and only a human seat's: an NPC seat has no
       // connection and so no cart, and the referees read side a's anyway.
       // Every human is still connected here -- a seat that drops while the
@@ -3866,19 +3903,19 @@ class Relay {
     const seed = typeof this.forceBattleSeed === 'number'
       ? this.forceBattleSeed
       : (1 + Math.floor(Math.random() * BATTLE_SEED_MAX));
-    const rules = record.ruleset;
+    const typed = shared ? shared.rules : rules;
     const createOpts = {
       id: record.id,
       mode: record.mode,
       seed,
-      chart: rules.chart,
-      specialTypes: rules.specialTypes,
+      chart: typed.chart,
+      specialTypes: typed.specialTypes,
       // Gen 1 / Gen 2: the chart's axis by name, which the referee names a
       // move's type through -- Gold's badge type boost and side-effect type
       // checks (lib/battle2 `_typeIdOf`), Red's POISON immunity and FIRE thaw
       // (lib/battle `typeIndexOf`); never on Gen 3.
-      typeIds: rules.typeIds,
-      metronomePool: rules.metronomePool,
+      typeIds: typed.typeIds,
+      metronomePool: TypeShare.moves(rules.metronomePool, shared && shared.host, BATTLE_TYPE_MAX),
       choiceTimeout: BATTLE_CHOICE_TIMEOUT,
       reconnectGrace: BATTLE_RECONNECT_GRACE,
       resolveTimeout: BATTLE_RESOLVE_TIMEOUT,
@@ -3891,7 +3928,10 @@ class Relay {
     // Gen 3's ruleset is the ordered type table and the packed move pool, plus
     // the field a wild fight opens on (docs/plans/gen3-battle-sheet.md §3).
     if (this.generation === 3) {
-      createOpts.typeTable = rules.typeTable;
+      // Ranked, no mod's type has a matchup, and the cart's are the host's for
+      // everybody, as TypeShare.merge has it on Red and Gold.
+      createOpts.typeTable = TypeShare.RANKED.has(record.mode)
+        ? cartChart(rules.typeTable) : rules.typeTable;
       createOpts.movePool = rules.movePool;
       createOpts.terrain = rules.terrain;
       createOpts.weather = rules.weather;
@@ -3915,7 +3955,7 @@ class Relay {
     // applied (lib/battle Turn.create's `opts.chartOrder`; absent is its
     // product reading).
     if (this.generation === 1) {
-      createOpts.chartOrder = rules.chartOrder;
+      createOpts.chartOrder = typed.chartOrder;
     }
     const created = this.Turn.attempt(createOpts);
     if (!created.battle) {

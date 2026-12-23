@@ -13181,7 +13181,9 @@ end)()
   hpBefore = snapping:slot(3).battler.mon.hp
   events = snapping:resolveTurn({ { slot = 1, move = 1, target = 3 } })
   texts = msgTexts(events, 1)
-  check(anyFind(texts, "snapped out"), "the counter reaching zero ends it")
+  -- The engine prints the cart's own line; releases before that had their own.
+  check(anyFind(texts, "confused no more") or anyFind(texts, "snapped out"),
+        "the counter reaching zero ends it")
   eq(snapping:slot(1).battler.confusedTurns, nil,
      "and the volatile is really gone")
   check(anyFind(texts, "FIX TACKLE"), "the turn it snaps out on is a normal move")

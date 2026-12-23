@@ -127,6 +127,34 @@ function mergeCharts(own, other) {
   return own.slice(0, cut - 1).concat(extra, own.slice(cut - 1));
 }
 
+// A type the cart's chart has no row for: a mod's, or MYSTERY.
+const offCart = (t) => t > MAX || t === ID.MYSTERY;
+
+// A chart without its mod types: every row naming a type the cart's has none for
+// is dropped, so those types are neutral. The hubs cut a ranked fight's chart
+// with it (lib/battle/TypeShare RANKED), or a mod could add a type nothing
+// damages. Returns `chart` itself when there is nothing to cut.
+function cartChart(chart) {
+  if (!Array.isArray(chart)) return chart;
+  const out = [];
+  for (let i = 0; i + 2 < chart.length; i += 3) {
+    if (!offCart(chart[i]) && !offCart(chart[i + 1])) out.push(chart[i], chart[i + 1], chart[i + 2]);
+  }
+  return out.length === chart.length ? chart : out;
+}
+
+// Whether a defender's types are all a mod's and `chart` says nothing of any: no
+// move can be super effective, so WONDER GUARD would stop them all.
+function unknownTo(chart, rawType1, rawType2) {
+  const type1 = int(rawType1, 0);
+  const type2 = int(rawType2, type1);
+  if (!offCart(type1) || !offCart(type2)) return false;
+  for (let i = 1; Array.isArray(chart) && i < chart.length; i += 3) {
+    if (chart[i] === type1 || chart[i] === type2) return false;
+  }
+  return true;
+}
+
 // pokefirered/src/battle_script_commands.c:1274
 //
 // Returns [dmg (null in, null out), flags { super, notVery, immune }, product]
@@ -183,5 +211,5 @@ function effectivenessOf(table, atkType, def1, def2, foresight) {
 }
 
 module.exports = {
-  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, mergeCharts, typeCalc, effectivenessOf,
+  ID, MAX, FORESIGHT_SENTINEL, isPhysical, isSpecial, copyTable, mergeCharts, cartChart, unknownTo, typeCalc, effectivenessOf,
 };
