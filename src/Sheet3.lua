@@ -1207,27 +1207,16 @@ end
 local tokenIndex = setmetatable({}, { __mode = "k" })
 
 -- The same, for a move mod's moves: they are past the cart's table and so in no
--- pool, and a battle event names them by token all the same.  Their numbers
--- are the mod's to choose, so they are looked for once, up to a long run of
--- nothing.
-local MOD_SCAN_LAST, MOD_SCAN_GAP = 4096, 256
+-- pool, and a battle event names them by token all the same.
 local modTokens = setmetatable({}, { __mode = "k" })
 local function modTokenIndex(pool)
   local index = modTokens[pool]
   if index then return index end
   index = {}
-  local id = (Config.GEN3_MOVE_LAST or 354) + 1
-  local missed = 0
-  while id <= MOD_SCAN_LAST and missed < MOD_SCAN_GAP do
+  for _, id in ipairs(Gen3.moveIdsPast(Config.GEN3_MOVE_LAST or 354)) do
     local info = Gen3.moveInfo(id)
-    if info then
-      missed = 0
-      local token = tokenFor(info, id)
-      if index[token] == nil then index[token] = id end
-    else
-      missed = missed + 1
-    end
-    id = id + 1
+    local token = info and tokenFor(info, id)
+    if token and index[token] == nil then index[token] = id end
   end
   modTokens[pool] = index
   return index

@@ -1558,6 +1558,8 @@ function M.forMove3(moveId, row, typeName)
     local inflicted = status and E3_INFLICT[effect] or nil
     if status and E3_SELF_HEAL[effect] then
       out.style, out.palette, out.delivery = "heal", "HEAL", "self"
+    elseif status and type(row.extra) == "table" and row.extra.heal then
+      shapeFromExtra(out, row.extra)
     elseif status and (E3_SELF_BOOST[effect] or target == TARGET_USER) then
       out.style, out.palette, out.delivery = "buff", "BUFF", "self"
     elseif status and E3_STAT_DROP[effect] then

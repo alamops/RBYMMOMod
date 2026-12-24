@@ -5721,7 +5721,10 @@ end
 local function drawVfx(layout, e)
   local gfx = g()
   if not gfx then return end
-  if M.MoveArt.has(e.motif) and M.MoveArt.draw(gfx, M.motifSpec(layout, e)) then return end
+  if M.MoveArt.has(e.motif) then
+    local ok, drawn = pcall(function() return M.MoveArt.draw(gfx, M.motifSpec(layout, e)) end)
+    if ok and drawn then return end
+  end
   local def, styleName = Vfx.style(e.style)
   local pal = Vfx.palette(e.palette)
   local t = fxT(e.t)

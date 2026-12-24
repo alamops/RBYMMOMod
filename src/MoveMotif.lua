@@ -279,7 +279,7 @@ function M.resolve(id, facts)
       or ((facts.style == "heal" or facts.style == "cure") and "heal")
       or (facts.style == "shine" and "shield") or "aura"
   elseif power <= 0 then
-    motif = lookup(list, FIELD)
+    motif = (extra.heal and "heal") or lookup(list, FIELD)
       or (facts.delivery == "field" and "terrain")
       or lookup(list, GESTURE, GESTURE_TAIL)
       or (facts.style == "debuff" and "weaken")

@@ -751,6 +751,21 @@ end
 -- pp, effect (EFFECT_* 0..213), secondaryChance, target (MOVE_TARGET_*
 -- bits), priority (signed), flags (contact / protect / magic coat / snatch /
 -- mirror move / king's rock bits), plus category and display name.
+-- Every numbered move past `last` in the engine's table, lowest first: a move
+-- mod's own, wherever it put them.
+function M.moveIdsPast(last)
+  local out = {}
+  if not M.active() then return out end
+  local Mv, T = movesModule()
+  local rows = Mv and (try(Mv.romRows) or Mv._rom) or (T and T._rom)
+  if type(rows) ~= "table" then return out end
+  for id in pairs(rows) do
+    if type(id) == "number" and id > last then out[#out + 1] = id end
+  end
+  table.sort(out)
+  return out
+end
+
 function M.moveInfo(moveId)
   local id = tonumber(moveId)
   if not (M.active() and id and id > 0) then return nil end

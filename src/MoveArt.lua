@@ -1969,12 +1969,20 @@ end
 
 -- Every call leaves the graphics state as it found it, a throw included.
 local function guarded(fn)
-  local lw = gfx.getLineWidth and gfx.getLineWidth() or 1
+  -- What the driver cannot report goes back to LOVE's own default.
+  local function was(name, ...)
+    local get = gfx["get" .. name]
+    local got = type(get) == "function" and { pcall(get) } or {}
+    if got[1] and got[2] ~= nil then return { unpack(got, 2) } end
+    return { ... }
+  end
+  local line, join = was("LineWidth", 1), was("LineJoin", "miter")
+  local blend, col = was("BlendMode", "alpha"), was("Color", 1, 1, 1, 1)
   local ok, err = pcall(fn)
-  pcall(normal)
-  if gfx.setLineWidth then pcall(gfx.setLineWidth, tonumber(lw) or 1) end
-  if gfx.setLineJoin then pcall(gfx.setLineJoin, "miter") end
-  pcall(gfx.setColor, 1, 1, 1, 1)
+  local function back(name, with)
+    if gfx["set" .. name] then pcall(gfx["set" .. name], unpack(with)) end
+  end
+  back("LineWidth", line); back("LineJoin", join); back("BlendMode", blend); back("Color", col)
   return ok, err
 end
 
@@ -1984,8 +1992,9 @@ function M.has(motif) return type(motif) == "string" and MOTIF[motif] ~= nil end
 -- over it reads, then whatever the motif puts on the ground.
 function M.backdrop(g, spec)
   if not M.has(spec.motif) then return false end
-  begin(g, spec)
+  gfx = g
   return guarded(function()
+    begin(g, spec)
     local deep = 0.16 + A.power * 0.42
     local a = deep * span(A.t, 0, 0.18) * (1 - span(A.t, 0.72, 1))
     normal()
@@ -2009,8 +2018,11 @@ end
 
 function M.draw(g, spec)
   if not M.has(spec.motif) then return false end
-  begin(g, spec)
-  return guarded(MOTIF[spec.motif])
+  gfx = g
+  return guarded(function()
+    begin(g, spec)
+    MOTIF[spec.motif]()
+  end)
 end
 
 M.MOTIFS = {}

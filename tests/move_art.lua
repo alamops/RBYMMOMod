@@ -42,10 +42,13 @@ local function finite(name, ...)
 end
 local gfx = setmetatable({
   setColor = function(...) finite("setColor", ...) state.color = { ... } end,
-  setBlendMode = function(mode) state.blend = mode end,
+  setBlendMode = function(mode, alpha) state.blend, state.alpha = mode, alpha or "alphamultiply" end,
   setLineWidth = function(w) finite("setLineWidth", w) check(w > 0, "line width") state.width = w end,
   getLineWidth = function() return state.width end,
   setLineJoin = function(j) state.join = j end,
+  getLineJoin = function() return state.join end,
+  getBlendMode = function() return state.blend, state.alpha end,
+  getColor = function() return unpack(state.color) end,
   push = function() state.depth = state.depth + 1 end,
   pop = function() state.depth = state.depth - 1 end,
 }, { __index = function(t, key)
@@ -65,12 +68,13 @@ local function spec(motif, palette, t, weight, left, strikes, variant)
     variant = variant, seed = 9, ox = a[1], oy = a[2], x = b[1], y = b[2], scale = 1,
     left = 0, top = 0, width = 640, bottom = 360, facing = left and -1 or 1, delivery = "projectile" }
 end
-local function reset() calls = 0; state = { depth = 0, width = 3, blend = "alpha" } end
+local function reset() calls = 0; state = { depth = 0, width = 3, blend = "screen", alpha = "premultiplied", join = "bevel", color = { 0.2, 0.4, 0.6, 0.8 } } end
 local function settled(label)
   eq(state.depth, 0, label .. " leaves the stack level")
-  eq(state.blend, "alpha", label .. " leaves the blend mode")
+  eq(state.blend .. state.alpha, "screenpremultiplied", label .. " leaves the blend mode")
+  eq(state.join, "bevel", label .. " leaves the line join")
   eq(state.width, 3, label .. " leaves the line width")
-  check(state.color and state.color[1] == 1 and state.color[4] == 1, label .. " leaves the color")
+  check(state.color[1] == 0.2 and state.color[4] == 0.8, label .. " leaves the color")
 end
 
 -- ------- every motif, end to end
@@ -109,6 +113,9 @@ reset(); breakAt = 5
 check(Art.draw(gfx, spec("nova", "FIRE", 0.5, 5)) ~= true, "a throw is reported")
 breakAt = nil
 settled("a throw")
+reset()
+check(not Art.draw(gfx, { motif = "nova" }), "a spec with no seats is refused, not thrown")
+settled("a refused spec")
 
 -- ------- what a move is read as
 local function motif(id, power, more)
@@ -163,6 +170,13 @@ for cut, whole in pairs({ FIGHT = "FIGHTING", ELECTR = "ELECTRIC", PSYCHC = "PSY
 end
 local lift = Vfx.forMove("PLAID", { type = "NORMAL", power = 0 }, nil, { heal = 50 })
 eq(lift.motif, "heal", "a move mod's heal")
+local given = Vfx.forMove("PLAID", { type = "NORMAL", power = 0 }, nil, { heal = 50, healFoe = true })
+eq(given.motif, "heal", "a move mod's heal for somebody else")
+check(given.delivery ~= "self", "on whoever it heals")
+eq(Vfx.forMove3("PLAID", { power = 0, target = 16, effect = 0, category = "status", extra = { heal = 50 } }, "NORMAL").motif,
+  "heal", "a Gen 3 move mod's heal on its user")
+eq(Vfx.forMove3("PLAID", { power = 0, target = 16, effect = 0, category = "status" }, "NORMAL").motif,
+  "aura", "any other on its user")
 check(Vfx.shakeFor({ weight = 5 }).amp > Vfx.shakeFor({ weight = 1 }).amp, "a heavy blow shakes more")
 eq(Vfx.shakeFor({ weight = 0 }), nil, "a status move does not")
 
