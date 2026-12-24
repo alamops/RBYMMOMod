@@ -42,42 +42,46 @@ local function words(motif, list, into)
   for word in list:gmatch("%S+") do into[word] = motif end
 end
 
--- Whole words of a damaging move's id.
+-- **Descriptive English only.**  A word is here because it says what is seen
+-- (a punch, a beam, a wave), never because a game has a move by that name: a
+-- move whose whole name is its own is read from its effect, type and power
+-- below.  Keep it that way -- no names table, here or in the tests.
+--
+-- Words of a damaging move's id.
 local HIT = {}
-words("punch", "PUNCH FIST FISTS UPPERCUT JAB PALM KNUCKLE COMBAT ARM POUND SLAP CHOP SMACK HAND HANDS", HIT)
-words("kick", "KICK KICKS STOMP AXEL HEEL LEG FOOT", HIT)
-words("claw", "CLAW CLAWS SCRATCH SWIPE SWIPES REND TALON", HIT)
-words("slash", "SLASH CUT CUTTER BLADE BLADES SWORD SWORDS SCISSOR EDGE AXE CLEAVE RAZOR CROSS", HIT)
-words("bite", "BITE FANG FANGS CRUNCH JAW JAWS CLAMP CHOMP", HIT)
-words("drill", "DRILL HORN PECK LANCE SPEAR STING STINGER LUNGE BEAK HORNS CORKSCREW SPIN THRUST", HIT)
-words("whip", "WHIP LASH TAIL VINE LARIAT TONGUE LICK WRAP BIND CONSTRICT SHACKLE KNOT", HIT)
-words("wing", "WING WINGS BIRD ACROBATICS PLUCK AERIAL GLIDE AIRSTREAM FEATHER", HIT)
-words("slam", "SLAM STAMP PRESS HAMMER SMASH CRUSH IMPACT BODY BASH HEADBUTT CLUB TOSS THROW ROLLER ANCHOR TANTRUM", HIT)
-words("rush", "TACKLE RUSH CHARGE DASH SPEED DOWN CRASH BLITZ TURN WHEEL JET ASSAULT STRUGGLE PURSUIT FEINT TORQUE DIVE STEP SNEAK", HIT)
-words("beam", "BEAM LASER CANNON RAY OVERDRIVE", HIT)
-words("orb", "BALL SPHERE ORB BOMB ZAP SHOT EGG ENERGY", HIT)
-words("pulse", "PULSE VOICE SOUND BOOM ROAR SONG NOISE BUZZ SONIC SNARL SHOCK ARIA CHATTER UPROAR SCALES DRUM ROUND", HIT)
-words("stream", "BREATH GUN PUMP SPRAY FLAMETHROWER SCALD EMBER STEAM BUBBLE SPIT SLUDGE ACID SMOG GAS FLAME INCINERATE WIND", HIT)
-words("bolt", "THUNDER BOLT LIGHTNING THUNDERBOLT JUDGMENT VOLT VOLTAGE THUNDEROUS", HIT)
-words("storm", "STORM HURRICANE TORNADO TWISTER BLIZZARD WHIRLPOOL CYCLONE VORTEX GUST GALE MAELSTROM SWIRL TEMPEST WHIRLWIND", HIT)
-words("fall", "METEOR COMET SLIDE AVALANCHE TOMB STAR STARS ROCKFALL WRECKER DOWNPOUR HAIL STONES ROCK SWIFT RAIN HAILSTORM", HIT)
-words("pillar", "ERUPTION SPOUT GEYSER PLEDGE PILLAR INFERNO PLUME WRATH ASCENT TORCH RISE FIRE", HIT)
-words("darts", "NEEDLE SPIKE SPIKES CANNONADE MISSILE BARRAGE SHARD ARROW ARROWS DART DARTS SHURIKEN SEED ICICLE BULLET BARB VOLLEY", HIT)
-words("quake", "QUAKE EARTHQUAKE MAGNITUDE FISSURE EARTH TREMOR BULLDOZE LAND LANDS TECTONIC PRECIPICE", HIT)
-words("tide", "SURF WAVE WAVES TIDE TSUNAMI DELUGE WATERFALL WATER", HIT)
-words("bloom", "PETAL FLOWER BLOSSOM BLOOM LEAF OVERGROWTH PLANT FLEUR SPORE HONEY", HIT)
-words("nova", "EXPLOSION BLAST BURST DESTRUCT SUPERNOVA BURN BURNS OVERHEAT FLARE DETONATE BLOWN FLAMES", HIT)
-words("drain", "DRAIN ABSORB LEECH DRAINING LIFE KISS EATER", HIT)
-words("hex", "HEX CURSE SHADOW NIGHT NIGHTMARE SPIRIT PHANTOM SHADE GRUDGE WICKED RUIN MALICE DARKNESS HOLE", HIT)
-words("mind", "PSYCHIC CONFUSION MIND PSYCH DREAM EXTRASENSORY SIGHT MIRACLE PSYCHO MADNESS FORCE", HIT)
-words("light", "MOON GLEAM LIGHT FLASH LUSTER SPARKLE TWINKLE LUNAR AURORA GEM GLOW SUN PRISMATIC PHOTON", HIT)
+words("punch", "PUNCH FIST ARM HAND SLAP CHOP SMACK", HIT)
+words("kick", "KICK HEEL LEG FOOT", HIT)
+words("claw", "CLAW TALON", HIT)
+words("slash", "SLASH CUT CUTTER BLADE SWORD EDGE AXE RAZOR CROSS", HIT)
+words("bite", "BITE FANG JAW TOOTH", HIT)
+words("drill", "DRILL HORN BEAK SPEAR SPIN", HIT)
+words("whip", "WHIP LASH TAIL TONGUE ROPE", HIT)
+words("wing", "WING FEATHER", HIT)
+words("slam", "SLAM PRESS HAMMER SMASH CRUSH IMPACT BODY BASH THROW", HIT)
+words("rush", "RUSH DASH CHARGE CRASH SPEED WHEEL JET DIVE", HIT)
+words("beam", "BEAM LASER CANNON RAY", HIT)
+words("orb", "BALL SPHERE ORB BOMB SHOT ENERGY", HIT)
+words("pulse", "PULSE VOICE SOUND BOOM SONG NOISE BUZZ SONIC SHOCK DRUM", HIT)
+words("stream", "BREATH GUN PUMP SPRAY STEAM BUBBLE SPIT SLUDGE ACID GAS FLAME WIND", HIT)
+words("bolt", "THUNDER BOLT LIGHTNING VOLT", HIT)
+words("storm", "STORM TORNADO CYCLONE VORTEX TEMPEST", HIT)
+words("fall", "METEOR COMET STAR STONE ROCK RAIN SLIDE", HIT)
+words("pillar", "PILLAR GEYSER TORCH FIRE", HIT)
+words("darts", "NEEDLE SPIKE MISSILE SHARD ARROW DART SEED ICICLE BULLET", HIT)
+words("quake", "QUAKE EARTH GROUND LAND TREMOR", HIT)
+words("tide", "WAVE TIDE WATER FLOOD", HIT)
+words("bloom", "PETAL FLOWER BLOSSOM BLOOM LEAF PLANT", HIT)
+words("nova", "BLAST BURST BURN FLARE", HIT)
+words("drain", "DRAIN LEECH LIFE", HIT)
+words("hex", "SHADOW NIGHT SPIRIT PHANTOM GHOST DARK", HIT)
+words("mind", "PSYCHIC MIND DREAM FORCE", HIT)
+words("light", "MOON LIGHT FLASH GLOW SUN GLEAM GEM", HIT)
 
 -- Says only that something lands: used when no other word says how.
 local WEAK = {}
 words("rush", "ATTACK STRIKE", WEAK)
 
--- The same nouns when an id runs two words together (FLAMETHROWER,
--- DOUBLESLAP, PINMISSILE): the end of a compound is what the thing is.
+-- The same nouns when an id runs two words together: the end of a compound is what the thing is.
 -- Tried in this order.
 local HIT_TAIL = {
   { "HAMMER", "slam" }, { "THROWER", "stream" }, { "BREATH", "stream" },
@@ -103,14 +107,14 @@ local HIT_HEAD = { { "MOON", "light" }, { "STAR", "fall" } }
 -- Gold's effect names by the words in them, Gen 3's by pret's EFFECT_* number
 -- (public constants, as src/Vfx.lua's shape tables are).
 local EFFECT_WORDS = {
-  { "OHKO", "ohko" }, { "EXPLODE", "nova" }, { "SELFDESTRUCT", "nova" },
-  { "DRAIN", "drain" }, { "LEECH_HIT", "drain" }, { "DREAM_EATER", "drain" },
-  { "TWO_TO_FIVE", "multi" }, { "MULTI_HIT", "multi" }, { "TRIPLE_KICK", "triple" },
-  { "TWICE", "twice" }, { "DOUBLE_HIT", "twice" }, { "TWINEEDLE", "twice" },
+  { "OHKO", "ohko" }, { "EXPLODE", "nova" }, { "DESTRUCT", "nova" },
+  { "DRAIN", "drain" }, { "LEECH_HIT", "drain" }, { "EATER", "drain" },
+  { "TWO_TO_FIVE", "multi" }, { "MULTI_HIT", "multi" }, { "TRIPLE", "triple" },
+  { "TRAP", "trap" }, { "TWICE", "twice" }, { "DOUBLE_HIT", "twice" }, { "TWIN", "twice" },
 }
 local EFFECT_NUMBERS = {
   [38] = "ohko", [7] = "nova", [3] = "drain", [8] = "drain",
-  [29] = "multi", [104] = "triple", [44] = "twice", [77] = "twice",
+  [42] = "trap", [29] = "multi", [104] = "triple", [44] = "twice", [77] = "twice",
 }
 local STRIKES = { multi = 3, triple = 3, twice = 2 }
 
@@ -125,19 +129,23 @@ end
 
 -- What a move that deals no damage does, when it is aimed at somebody.
 local GESTURE = {}
-words("sound", "SING SONG GROWL ROAR SCREECH SOUND WHISTLE VOICE NOBLE SUPERSONIC CHANT YAWN HOWL LULLABY WAIL CONFIDE", GESTURE)
-words("gaze", "GLARE LEER LOOK EYE EYES FACE HYPNOSIS READER SIGHT FORESIGHT KINESIS STARE FLASH RAY", GESTURE)
-words("powder", "POWDER SPORE SMOKESCREEN GAS SAND SMOG COTTON SCENT DUST SMOKE", GESTURE)
-words("charm", "KISS CHARM ATTRACT CAPTIVATE TEARS TICKLE FLATTER DANCE SWEET", GESTURE)
-words("snare", "WEB STRING THREAD BLOCK SPIKES SEED TRAP LOCK TORMENT TAUNT DISABLE ENCORE EMBARGO WHIRLWIND ROCK", GESTURE)
+words("sound", "SONG SOUND VOICE NOISE WHISTLE", GESTURE)
+words("gaze", "EYE EYES LOOK FACE STARE SIGHT", GESTURE)
+words("powder", "POWDER SPORE SMOKE GAS SAND DUST COTTON", GESTURE)
+words("charm", "KISS SWEET DANCE HEART", GESTURE)
+words("snare", "WEB STRING THREAD TRAP LOCK SEED ROCK", GESTURE)
+
+-- ...or, for a name that says nothing, the condition it leaves
+-- (Vfx.STATUS_STYLE, from the move's effect).
+local GESTURE_STYLE = { note = "sound", bubble = "powder", leaf = "powder" }
 
 -- ...and when it is the user's own.
 local OWN = {}
-words("shield", "SHIELD GUARD PROTECT WALL SCREEN BARRIER DEFENSE REFLECT ARMOR DETECT ENDURE SAFEGUARD COAT HARDEN WITHDRAW BUNKER SHELTER CURL VEIL SUBSTITUTE OBSTRUCT DEFEND", OWN)
-words("heal", "HEAL RECOVER REST ROOST WISH MOONLIGHT SYNTHESIS DRINK HEALING AROMATHERAPY REFRESH BLESSING SUN SWALLOW", OWN)
+words("shield", "SHIELD GUARD WALL SCREEN ARMOR DEFENSE COAT SHELL", OWN)
+words("heal", "HEAL HEALING LIFE SUN", OWN)
 
 local FIELD = {}
-words("terrain", "TERRAIN ROOM GRAVITY SPORT DAY RAIN HAIL SANDSTORM TAILWIND HAZE MIST", FIELD)
+words("terrain", "TERRAIN ROOM FIELD DAY RAIN SNOW", FIELD)
 
 -- A damaging move whose name says nothing: its type and whether that type is
 -- fired or swung.  Several each, so two of a type need not match; the move's
@@ -153,28 +161,36 @@ local TYPE_HIT = {
   ICE      = { "darts", "storm" },        DRAGON   = { "pulse", "stream", "nova" },
   DARK     = { "hex", "slash" },          FAIRY    = { "light", "bloom" },
 }
+-- ...and a strong one that is fired, or that strikes everybody, takes the whole
+-- field the way its type would: a wall of water, a storm, the ground opening.
+M.BIG_POWER = 90
+local TYPE_BIG = {
+  WATER = "tide", FLYING = "storm", ICE = "storm", ELECTRIC = "bolt",
+  GROUND = "quake", FIRE = "nova", ROCK = "fall", DRAGON = "fall",
+  GRASS = "bloom", PSYCHIC = "mind", FAIRY = "light",
+}
 -- Struck rather than fired, when the caller knows the move is physical.
 local PHYSICAL = { "rush", "slam", "slash" }
 
 -- An element named in the id, for a move whose type nobody here can read: a
 -- partner's mod move reaches a copy without the mod as its id alone.
 local ELEMENT = {}
-words("FIRE", "FIRE FLAME FLARE BURN BURNING BLAZE INFERNO MAGMA LAVA HEAT PYRO EMBER SCORCHING", ELEMENT)
-words("WATER", "WATER AQUA HYDRO SURF BUBBLE BRINE RAIN TIDE WAVE", ELEMENT)
-words("GRASS", "GRASS LEAF PETAL VINE SEED FLOWER WOOD BLOOM BRANCH", ELEMENT)
-words("ELECTRIC", "THUNDER VOLT ELECTRO ELECTRIC BOLT ZAP LIGHTNING PLASMA", ELEMENT)
-words("ICE", "ICE ICY FROST ICICLE FREEZE FREEZING SNOW GLACIAL BLIZZARD", ELEMENT)
+words("FIRE", "FIRE FLAME FLARE BURN BURNING BLAZE LAVA HEAT", ELEMENT)
+words("WATER", "WATER AQUA HYDRO RAIN TIDE WAVE BUBBLE", ELEMENT)
+words("GRASS", "GRASS LEAF PETAL VINE SEED FLOWER WOOD", ELEMENT)
+words("ELECTRIC", "THUNDER VOLT ELECTRO ELECTRIC BOLT LIGHTNING", ELEMENT)
+words("ICE", "ICE ICY FROST ICICLE FREEZE SNOW", ELEMENT)
 words("ROCK", "ROCK STONE METEOR", ELEMENT)
-words("GROUND", "MUD EARTH SAND SANDS GROUND", ELEMENT)
-words("GHOST", "SHADOW GHOST PHANTOM SPIRIT HEX SPECTRAL ASTRAL", ELEMENT)
-words("DARK", "DARK NIGHT WICKED FOUL SINISTER", ELEMENT)
-words("PSYCHIC", "PSYCHIC PSYCHO MIND ZEN PSYCHE ESPER", ELEMENT)
-words("DRAGON", "DRAGON DRAKE WYRM", ELEMENT)
+words("GROUND", "MUD EARTH SAND GROUND", ELEMENT)
+words("GHOST", "SHADOW GHOST PHANTOM SPIRIT", ELEMENT)
+words("DARK", "DARK NIGHT", ELEMENT)
+words("PSYCHIC", "PSYCHIC MIND DREAM", ELEMENT)
+words("DRAGON", "DRAGON DRAKE", ELEMENT)
 words("STEEL", "IRON STEEL METAL GEAR", ELEMENT)
-words("FAIRY", "FAIRY MOON GLEAM MISTY SPARKLY", ELEMENT)
-words("POISON", "POISON TOXIC SLUDGE VENOM ACID GUNK", ELEMENT)
-words("BUG", "BUG SILK POLLEN", ELEMENT)
-words("FLYING", "WING AIR SKY WIND HURRICANE", ELEMENT)
+words("FAIRY", "FAIRY MOON GLEAM", ELEMENT)
+words("POISON", "POISON VENOM SLUDGE ACID", ELEMENT)
+words("BUG", "BUG SILK WEB", ELEMENT)
+words("FLYING", "WING AIR SKY WIND FEATHER", ELEMENT)
 words("FIGHTING", "PUNCH KICK FIST", ELEMENT)
 
 local function split(id)
@@ -185,7 +201,7 @@ local function split(id)
   return out
 end
 
--- The last word is the noun ("WATER_PULSE" is a pulse), so read backwards.
+-- The last word is the noun (a "something wave" is a wave), so read backwards.
 local function lookup(list, map, tails, heads)
   for i = #list, 1, -1 do
     local word = list[i]
@@ -267,12 +283,20 @@ function M.resolve(id, facts)
       or (facts.delivery == "field" and "terrain")
       or lookup(list, GESTURE, GESTURE_TAIL)
       or (facts.style == "debuff" and "weaken")
-      or (facts.style == "note" and "sound")
+      or GESTURE_STYLE[facts.style]
       or ((extra.foe or facts.style == "impact") and "weaken") or "charm"
   else
-    motif = lookup(list, HIT, HIT_TAIL, HIT_HEAD) or lookup(list, WEAK)
-    if motif == nil and (hint == "drain" or hint == "nova") then motif = hint end
+    if hint == "drain" or hint == "nova" then motif = hint end
+    motif = motif or lookup(list, HIT, HIT_TAIL, HIT_HEAD) or lookup(list, WEAK)
+    -- Held for some turns: by a spinning element, or by something wrapped round.
+    if motif == nil and hint == "trap" then
+      motif = (facts.type == "WATER" or facts.type == "FIRE" or facts.type == "GROUND") and "storm" or "whip"
+    end
     if motif == nil and (tonumber(extra.drain) or 0) > 0 then motif = "drain" end
+    if motif == nil and power >= M.BIG_POWER
+        and (not facts.physical or facts.type == "GROUND" or facts.type == "ROCK") then
+      motif = TYPE_BIG[facts.type]
+    end
     if motif == nil and facts.delivery == "field" then
       motif = facts.type == "GROUND" and "quake" or "nova"
     end

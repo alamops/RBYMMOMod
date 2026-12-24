@@ -19,7 +19,8 @@ here must match `manifest.version`.
 - **Modded moves get them too.** The game works out a move's effect as it is used,
   from its name, type, power and what it does. A move only your partner's mod adds
   still gets an effect that fits its name. Nothing here is copied from the games:
-  the effects are original drawings, and the mod keeps no list of moves for them.
+  the effects are original drawings, picked from ordinary words such as "punch" or
+  "wave" and from the move's own type, power and effect.
 
 ### Changed
 
