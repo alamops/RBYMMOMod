@@ -4,6 +4,35 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.13] - 2026-12-24
+
+### Added
+
+- **Every move has a real battle effect.** In the arena, moves used to share a
+  handful of particle bursts. Now fists fly, claws rake, jaws snap shut, beams
+  charge and fire, storms spin, waves roll in, meteors fall and the ground splits
+  open. There are 33 kinds of effect, in 18 types' colors and materials. Stronger
+  moves are bigger, last longer and shake the field harder, moves that strike
+  several times show several blows, and two moves of the same kind differ in
+  color, angle and spin. This works one-on-one, in co-op and in wild and trainer
+  battles in the arena, on all three generations.
+- **Modded moves get them too.** The game works out a move's effect as it is used,
+  from its name, type, power and what it does. A move only your partner's mod adds
+  still gets an effect that fits its name. Nothing here is copied from the games:
+  the effects are original drawings, and the mod keeps no list of moves for them.
+
+### Changed
+
+- **A move's hit lands with its effect.** The HP bar waits for the blow, so a
+  turn takes a little longer, up to about 0.8 seconds for the strongest moves.
+
+### Fixed
+
+- **Modded moves on FireRed, LeafGreen and Emerald** no longer all play as a
+  plain white hit.
+- **Fighting, Electric and Psychic moves on those games** play in their own
+  colors.
+
 ## [1.5.12] - 2026-12-22
 
 ### Fixed

@@ -8122,7 +8122,8 @@ function M:splitHitBeat(row)
   -- round a second time cannot flash twice for one blow.
   row.beat = true
   self:emitFx("flash", row.slot)
-  self:emitFx("shake", row.slot)
+  self:emitFx("shake", row.slot, nil,
+    Vfx.shakeFor(not row.residual and self.moveVfx or nil))
   -- The punctuation on the blow, in the attacking move's colours, on the seat
   -- whose bar is about to fall -- which is the one seat in a 2-on-2 that is
   -- known exactly. `row.residual` marks a burn or a poison ticking: there is no
@@ -8186,6 +8187,7 @@ end
 local VFX_KEYS = {
   "style", "palette", "delivery", "scale", "intensity", "seed", "fromSlot",
   "fromTrainer", "wait",
+  "motif", "variant", "weight", "strikes", "hit", "amp",
 }
 
 -- Most wobbles one SHAKE row is allowed to spend. Gen 1 counts three; the
@@ -8271,7 +8273,13 @@ function M:emitVfx(spec, targetSlot, fromSlot, fromTrainer)
     delivery = spec.delivery,
     scale = spec.scale,
     intensity = spec.intensity,
-    duration = spec.duration,
+    -- A signature effect (Vfx `sign`) keeps its own clock.
+    duration = spec.motif and spec.span or spec.duration,
+    motif = spec.motif,
+    variant = spec.variant,
+    weight = spec.weight,
+    strikes = spec.strikes,
+    hit = spec.hit,
     seed = self.vfxSeed,
     fromSlot = fromSlot,
     fromTrainer = (fromTrainer == "ally" or fromTrainer == "foe") and fromTrainer or nil,
@@ -8601,6 +8609,8 @@ function M:startLookVfx(row, seat)
   local look = {}
   for key, value in pairs(spec) do look[key] = value end
   look.delivery = "self"
+  -- The plain look: a tick is a footnote, not the move again.
+  look.motif = nil
   return self:emitVfx(look, seat, seat)
 end
 
@@ -8618,7 +8628,8 @@ function M:startMoveVfx(row, lunger)
     local row3 = Sheet3.rowByToken(animId)
     spec = Vfx.forMove3(animId, row3, row3 and Gen3.typeName(row3.type) or nil)
   else
-    spec = Vfx.forMove(animId, self:moveDefFor(animId))
+    spec = Vfx.forMove(animId, self:moveDefFor(animId), nil,
+      (need("ModMoves").forId(animId, Gen.generation(self.game))))
   end
   self.moveVfx = spec
 
@@ -8632,7 +8643,10 @@ function M:startMoveVfx(row, lunger)
     target = (row.to ~= nil and row.to) or self:seatOnSide(not self:foeSide(from))
   end
   if target == nil then return nil end
-  return self:emitVfx(spec, target, from)
+  local fx = self:emitVfx(spec, target, from)
+  -- The queue waits for the blow to land: the defender's flash is the next beat.
+  if fx then self.animHold = spec.hold end
+  return fx
 end
 
 -- ------- the ball flow
@@ -9046,7 +9060,7 @@ function M:battlefieldFxCtx(allySeats, foeSeats)
     if type(fx) == "table" then
       if Battlefield.isFieldShake(fx.kind) then
         -- The jolt and Red's follow-on slides: field-wide, no seat to match.
-        out[#out + 1] = { kind = fx.kind, side = fx.side, t = fx.t }
+        out[#out + 1] = { kind = fx.kind, side = fx.side, t = fx.t, amp = fx.amp }
       else
         local seatIndex = fx.slot ~= nil and seatIndexOf[fx.slot] or nil
         -- Same exception, and for the same reason: a `vfx` can be aimed at a
@@ -9072,6 +9086,8 @@ function M:battlefieldFxCtx(allySeats, foeSeats)
             row.scale = fx.scale
             row.intensity = fx.intensity
             row.seed = fx.seed
+            row.motif, row.variant, row.weight = fx.motif, fx.variant, fx.weight
+            row.strikes, row.hit = fx.strikes, fx.hit
             -- A throw from a trainer's figure, not a seat (Battlefield
             -- `vfxOrigin`): the Safari's, launched from our edge.
             row.fromTrainer = fx.fromTrainer

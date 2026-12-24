@@ -2947,6 +2947,7 @@ end
 local VFX_KEYS = {
   "style", "palette", "delivery", "scale", "intensity", "seed",
   "fromSide", "fromSeat", "fromTrainer", "wait",
+  "motif", "variant", "weight", "strikes", "hit", "amp",
 }
 
 -- A Gen 3 ability visibly acting: a short shine on the seat that owns it, the
@@ -12271,7 +12272,13 @@ function M:emitVfx(spec, targetIndex, fromIndex, fromTrainer)
     delivery = spec.delivery,
     scale = spec.scale,
     intensity = spec.intensity,
-    duration = spec.duration,
+    -- A signature effect (Vfx `sign`) keeps its own clock.
+    duration = spec.motif and spec.span or spec.duration,
+    motif = spec.motif,
+    variant = spec.variant,
+    weight = spec.weight,
+    strikes = spec.strikes,
+    hit = spec.hit,
     seed = self.vfxSeed,
   }
   if fromIndex ~= nil then
@@ -12325,9 +12332,12 @@ function M:startMoveVfx(row)
   -- no data.moves at all), so its type and power come from the move row.
   local spec
   if Gen3.active() then
-    spec = Vfx.forMove3(animId, Sheet3.rowByToken(animId))
+    local row3 = Sheet3.rowByToken(animId)
+    -- The name is what a type mod's type (past the cart's 17) is known by.
+    spec = Vfx.forMove3(animId, row3, row3 and Gen3.typeName(row3.type) or nil)
   else
-    spec = Vfx.forMove(animId, self:moveDefFor(animId))
+    spec = Vfx.forMove(animId, self:moveDefFor(animId), nil,
+      (ModMoves.forId(animId, Gen.generation(self.game))))
   end
   self.moveVfx = spec
 
@@ -12337,7 +12347,10 @@ function M:startMoveVfx(row)
   -- A move that acts on its user plays on the user's own seat; everything else
   -- is aimed at the seat opposite, which in a 1v1 is exactly one seat.
   local target = (spec.delivery == "self") and from or self:opposingSlot(from)
-  return self:emitVfx(spec, target, from)
+  local fx = self:emitVfx(spec, target, from)
+  -- The queue waits for the blow to land: the defender's flash is the next beat.
+  if fx then self.animHold = spec.hold end
+  return fx
 end
 
 -- A quiet animation on the arena (contract K22): a move id the referee plays
@@ -12389,6 +12402,8 @@ function M:startLookVfx(row)
   local look = {}
   for key, value in pairs(spec) do look[key] = value end
   look.delivery = "self"
+  -- The plain look: a tick is a footnote, not the move again.
+  look.motif = nil
   return self:emitVfx(look, at, at)
 end
 
@@ -13383,7 +13398,8 @@ function M:startDrain(row)
     row.hit = true
     table.insert(self.lines, 1, row)
     self:emitFx("flash", row.drain)
-    self:emitFx("shake", row.drain)
+    self:emitFx("shake", row.drain, nil, nil,
+      Vfx.shakeFor(not row.residual and self.moveVfx or nil))
     -- The punctuation on the blow, in the attacking move's own colours: a
     -- compact impact burst on the seat that took it. Small and short on
     -- purpose -- the move's own effect is very likely still running over this
