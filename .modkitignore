@@ -84,6 +84,7 @@ tests/battle_sim_effects.lua
 tests/mod_remap_fs.lua
 tests/type_share.lua
 tests/move_art.lua
+tests/move_stage.lua
 tests/drivers/battlefield_shot.lua
 tests/drivers/coop_status_shot.lua
 tests/drivers/hub_protocol_parity.lua

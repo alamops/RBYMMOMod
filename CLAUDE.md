@@ -43,7 +43,9 @@ src/Trade2.lua src/Trade3.lua  Gold / Gen 3 trade codecs over SessionNet
 src/Battlefield.lua  the arena: seat layout, HUD plates, and every battle effect drawn
 src/Vfx.lua          the particle catalogue: which look a move / item / status wears
 src/MoveMotif.lua    reads a move (name words, effect, type, power, `extra`) into one of 33 signature effects; no move table
-src/MoveArt.lua      draws those effects, all vector; `Battlefield` calls it for a vfx entry with a `motif`
+src/MoveStage.lua    the 3D stage they play on: camera over the painted arena, lit models, GPU particles, glow, warp
+src/MoveScene.lua    how each of the 33 plays on it, and what each type throws about
+src/MoveArt.lua      the same effects drawn flat, where the machine has no shaders / half-float canvases
 src/MonArt.lua       monster pics from sprite mods (battle.mon_pic / frontArt) + stand-in for unknown species
 src/MoveExtra.lua    a move row's `extra`: a mod move's effect as bounded data (twin server/lib/moveExtra.js)
 src/ModMoves.lua     asks a move mod's exports what its moves do -> `extra`

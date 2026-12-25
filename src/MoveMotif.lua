@@ -240,13 +240,16 @@ end
 -- and the falling bar.  Seconds.  A finisher is allowed to take its time; chip
 -- damage is not.
 M.CLOCK = {
-  { max = 39,  span = 0.90, hold = 0.38 },
-  { max = 64,  span = 1.00, hold = 0.42 },
-  { max = 89,  span = 1.15, hold = 0.50 },
-  { max = 119, span = 1.35, hold = 0.62 },
-  { max = nil, span = 1.60, hold = 0.78 },
+  { max = 39,  span = 1.10, hold = 0.38 },
+  { max = 64,  span = 1.25, hold = 0.42 },
+  { max = 89,  span = 1.45, hold = 0.50 },
+  { max = 119, span = 1.75, hold = 0.62 },
+  { max = nil, span = 2.10, hold = 0.78 },
 }
-M.CLOCK_STATUS = { span = 1.10, hold = 0.45 }
+M.CLOCK_STATUS = { span = 1.40, hold = 0.45 }
+
+-- How long an effect of this weight plays, in seconds.
+function M.spanOf(weight) return (M.CLOCK[tonumber(weight) or 0] or M.CLOCK_STATUS).span end
 
 local function clockFor(power)
   if power <= 0 then return M.CLOCK_STATUS, 0 end

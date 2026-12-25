@@ -16,10 +16,16 @@ here must match `manifest.version`.
   several times show several blows, and two moves of the same kind differ in
   color, angle and spin. This works one-on-one, in co-op and in wild and trainer
   battles in the arena, on all three generations.
+- **The effects are 3D.** They have real depth, so a rock or a beam passes behind
+  one monster and in front of the other. Fire, smoke, spray and sparks are made of
+  hundreds of particles, solid things are lit and shaded, and every effect throws
+  its light and shadows across the ground and the monsters. Strong hits bend the
+  air and glow. If a device runs slowly the effects get lighter by themselves, and
+  one that can't draw them shows simpler flat ones.
 - **Modded moves get them too.** The game works out a move's effect as it is used,
   from its name, type, power and what it does. A move only your partner's mod adds
   still gets an effect that fits its name. Nothing here is copied from the games:
-  the effects are original drawings, picked from ordinary words such as "punch" or
+  the effects are original shapes, picked from ordinary words such as "punch" or
   "wave" and from the move's own type, power and effect.
 
 ### Changed
