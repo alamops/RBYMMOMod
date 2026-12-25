@@ -85,6 +85,7 @@ tests/mod_remap_fs.lua
 tests/type_share.lua
 tests/move_art.lua
 tests/move_stage.lua
+tests/terrain.lua
 tests/drivers/battlefield_shot.lua
 tests/drivers/coop_status_shot.lua
 tests/drivers/hub_protocol_parity.lua
@@ -314,6 +315,7 @@ docs/rfcs/0001-double-battles.md
 # hands out. modkit lint does not catch them -- MK302 compares a mod's PNGs
 # against individual cache images, and a whole composited frame matches none
 # of them -- so keeping them out is this file's job, not the linter's.
+docs/screenshots/terrains.jpg
 docs/screenshots/character-creation.png
 docs/screenshots/character-picker.png
 docs/screenshots/room-size.png

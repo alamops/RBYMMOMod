@@ -4,6 +4,26 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.14] - 2026-12-25
+
+### Added
+
+- **Battles stand in 3D places.** The arena used to be two flat platforms. Now a
+  fight takes place in a meadow, tall grass, a forest, a cave, an ice cave, a
+  beach, the open sea, a pond, under water, on a mountain, in a desert, in snow,
+  by lava, in a town, a graveyard, a house, a gym, a champion's hall or a machine
+  room. Trees, rocks and buildings are lit and cast shadows, grass moves in the
+  wind, water ripples and shines, clouds drift and lava glows. On Gold the time of
+  day sets the light: dusk is warm, and at night there are stars and lamps.
+- **The place fits the map.** The game works it out from the map you are on, on
+  all three generations, so maps added by mods get one too. Gyms and halls wear a
+  color taken from the game's own picture of the room. Nothing here is copied from
+  the games: every shape is original.
+- **A `3D TERRAIN` option**, on by default. Off brings back the arena made from the
+  game's own tiles or battle background. Your own pictures in
+  `assets/battle/custom/` still win. If a device runs slowly the place stops moving
+  by itself, and one that can't draw it keeps the older arena.
+
 ## [1.5.13] - 2026-12-24
 
 ### Added
