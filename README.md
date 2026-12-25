@@ -13,7 +13,7 @@ LeafGreen and Emerald ([the Gen 3 part](#-firered-leafgreen-emerald--the-same-mo
 ![LÖVE 11.x](https://img.shields.io/badge/L%C3%96VE-11.x-e64998?style=for-the-badge)
 ![Players 2–64](https://img.shields.io/badge/players-2--64-3aa757?style=for-the-badge)
 ![No server needed](https://img.shields.io/badge/dedicated%20server-optional-4c8fd6?style=for-the-badge)
-![v1.5.13](https://img.shields.io/badge/version-1.5.13-3aa757?style=for-the-badge)
+![v1.5.14](https://img.shields.io/badge/version-1.5.14-3aa757?style=for-the-badge)
 ![MIT](https://img.shields.io/badge/licence-MIT-666?style=for-the-badge)
 
 **No server to rent. No accounts. No signup.** One of you hosts from inside
@@ -312,8 +312,22 @@ simulations left to disagree.
   <img src="docs/screenshots/link-battle.png" width="760" alt="A 1-on-1 on the mod's arena: RED and BLUE on opposite edges each with a roster chip, PIKACHU against BULBASAUR, HP plates in the far corners and FIGHT / PKMN / ITEM / RUN across the bottom">
 </p>
 
-The field is the room you are standing in. A live fight stamps that map's
-tileset into the two platforms — ROM pixels at runtime, never shipped.
+The field is the kind of place you are standing in, in 3D: a meadow, tall
+grass, a forest, a cave, an ice cave, a beach, the open sea, a pond, under
+water, a mountain, a desert, snow, a volcano, a town, a graveyard, a house, a
+gym, a champion's hall or a machine room. Grass and leaves move in the wind,
+water ripples, clouds cast shadows, lava glows, and on Gold the hour of the
+day sets the light. The game works the place out from the map as the fight
+starts, so a map a mod adds gets one too, and every shape in it is original.
+
+<p align="center">
+  <img src="docs/screenshots/terrains.jpg" width="760" alt="Nine of the 3D places battles stand in: meadow, forest, beach, cave, volcano, snow, gym, town at night and open sea">
+</p>
+<p align="center"><em>Some of the places a battle can stand in</em></p>
+
+Turn `3D TERRAIN` off (or play on a machine that cannot draw it) and a fight
+stamps that map's own tileset into the two platforms instead — ROM pixels at
+runtime, never shipped. That is what these three show:
 
 <p align="center">
   <img src="docs/screenshots/arena-route.png" width="760" alt="Route fight: OVERWORLD grass underfoot and a tree-wall surround">
@@ -333,7 +347,7 @@ tileset into the two platforms — ROM pixels at runtime, never shipped.
 Want your own look? Drop 640×360 PNGs in `assets/battle/custom/` named
 `wild.png`, `indoor.png`, and `gym.png`. Those replace the ROM stamp for
 that kind of fight (caves and routes use wild; houses use indoor; gyms
-use gym). An optional `wild_field.png` (same for indoor/gym) draws on
+use gym), and the 3D terrain too. An optional `wild_field.png` (same for indoor/gym) draws on
 top — keep the room and swap only the platforms, or ship both. Your art,
 not a ROM dump. A missing file keeps the default. The next battle reloads.
 
@@ -1207,6 +1221,7 @@ the `PLAYERS` list to start one from.
 | `JOIN CODE` | *(empty)* | the passcode used for a hub you haven't typed one for |
 | `MY SPRITE` | RED | who you look like, to everyone including you — the `CHARACTER` row is the in-game way to the same thing, on your own or mid-game, and its choice sticks to your save |
 | `B TO RUN` | on | hold B on foot to move at bike speed |
+| `3D TERRAIN` | on | battles in the arena stand in a 3D place that fits the map; off keeps the arena made from the game's own tiles |
 | `SOLO BATTLES` | off | fight wild encounters and every trainer on this mod's battle system, on your own and offline — see above |
 
 These are just the *defaults* — HOST GAME asks the room size every time and
@@ -1951,7 +1966,7 @@ fight.
 
 ## 🚧 Known jank — read this bit
 
-It's `1.5.13` (`experimental: false` - on by default when installed). The full
+It's `1.5.14` (`experimental: false` - on by default when installed). The full
 list lives in `mod.card` under `differences.known`. The ones that'll actually
 bite you:
 

@@ -47,6 +47,7 @@ M.MoveArt = need("MoveArt")
 M.MoveMotif = need("MoveMotif")
 M.Stage = need("MoveStage")
 M.MoveScene = need("MoveScene")
+M.Terrain = need("Terrain")
 
 M.WIDTH = tonumber(Config.BATTLEFIELD_WIDTH) or 640
 M.HEIGHT = tonumber(Config.BATTLEFIELD_HEIGHT) or 360
@@ -390,6 +391,8 @@ function M.reloadArena()
   -- Keyed by image, so it would otherwise pin the images just dropped above.
   quadCache = {}
   G3.platform = nil
+  M.arenaDropIn, M.arenaField = false, nil
+  M.Terrain.reset()
   MonArt.reset()
 end
 
@@ -628,6 +631,7 @@ function M.load(modFacade, game)
     end
   end
 
+  M.arenaDropIn, M.arenaField = layers.bg ~= nil, layers.field
   local function withField(base)
     if base == nil then return nil end
     if layers.field == nil then return base end
@@ -4069,6 +4073,7 @@ function M.loadGen3(modFacade)
   local layers = { bg = nil, field = nil }
   local okL, got = pcall(M.customArenaLayers, modFacade, kind)
   if okL and type(got) == "table" then layers = got end
+  M.arenaDropIn, M.arenaField = layers.bg ~= nil, layers.field
   local function withField(base)
     if base == nil or layers.field == nil then return base end
     local ok, mixed = pcall(M.compositeArena, base, layers.field)
@@ -4108,7 +4113,7 @@ end
 -- The cart's platform under one seated monster, at the seat (a lunge or a
 -- faint moves the monster, not the ground). False when this arena has none.
 function G3.drawPlatform(gfx, mon)
-  local plat = G3.platform
+  local plat = not M.terrainUp and G3.platform
   if not (plat and plat.image and mon and mon.side) then return false end
   local feet = math.floor(num(mon.y, 0) + M.MON_DRAW3_FEET)
   return pcall(function()
@@ -4374,6 +4379,15 @@ local function drawMonShadow(gfx, x, y, w, alpha)
   pcall(function()
     local rw = math.max(14, w * 0.42)
     local rh = math.max(5, w * 0.14)
+    if M.terrainUp then
+      -- Soft at the edge, as every other shadow on that ground is.
+      for i = 0, 5 do
+        gfx.setColor(0.02, 0.03, 0.08, 0.10 * alpha)
+        gfx.ellipse("fill", x, y + 2, rw * (1.22 - i * 0.12), rh * (1.35 - i * 0.14))
+      end
+      gfx.setColor(1, 1, 1, 1)
+      return
+    end
     gfx.setColor(0, 0, 0, 0.35 * alpha)
     gfx.ellipse("fill", x, y + 2, rw, rh)
     gfx.setColor(1, 1, 1, 1)
@@ -4401,6 +4415,9 @@ local function drawMonIcon(mon, frame, fx, g3)
   local x = mon.x + num(fx.dx, 0)
   local y = mon.y + bob + num(fx.dy, 0)
   local box = mon.drawW or M.MON_DRAW
+  -- Where the shadow lies: a little under the feet, and on the 3D ground (which
+  -- the feet are seen to touch) right at them.
+  local under = M.terrainUp and 0.17 or 0.28
 
   -- Prefer battle FRONT art; bag icons are a last resort (and must be cropped).
   local img = resolveDrawable(mon.front)
@@ -4413,7 +4430,7 @@ local function drawMonIcon(mon, frame, fx, g3)
   if doll then
     img = M.gen3SubstituteDoll(false)
     if not img then
-      if not platformed then drawMonShadow(gfx, x, y + box * 0.28, box, alpha) end
+      if not platformed then drawMonShadow(gfx, x, y + box * under, box, alpha) end
       M.drawDollStandIn(gfx, x, mon.y + M.MON_DRAW3_FEET, 40, alpha, mon.facing == "right")
       return
     end
@@ -4430,7 +4447,7 @@ local function drawMonIcon(mon, frame, fx, g3)
   -- The platform is the ground contact on a cart arena; a shadow on top of it
   -- would be a second one.
   if not platformed then
-    drawMonShadow(gfx, x, y + box * 0.28, box, alpha)
+    drawMonShadow(gfx, x, y + box * under, box, alpha)
   end
 
   local drawn = false
@@ -5894,6 +5911,63 @@ local function drawFieldFx(layout)
   end
 end
 
+-- ------- the 3D place under it all (src/Terrain.lua)
+
+-- Where the fight stands, for Terrain.place.  nil until the map is known, so a
+-- fight entered a moment before its field loads is not put in a meadow.
+function M.terrainContext(game)
+  if onGen3() then
+    local ctx = M.gen3MapContext()
+    if ctx.mapId == nil and ctx.def == nil then return nil end
+    local sheet, def = M.gen3TerrainKey(ctx), type(ctx.def) == "table" and ctx.def or {}
+    local mt = tonumber(def.mapType)     -- pret MAP_TYPE_*: 1 town, 2 city, 4 underground
+    return {
+      map = type(ctx.mapId) == "string" and ctx.mapId or def.id, sheet = sheet, kind = M.arenaKindGen3(sheet, ctx),
+      town = mt == 1 or mt == 2 or def.kind == "town" or def.kind == "city", cave = mt == 4 or def.kind == "cave",
+    }
+  end
+  local ow = overworldFrom(game or peekGame())
+  local map = ow and ow.map
+  if type(map) ~= "table" then return nil end
+  local def = type(map.def) == "table" and map.def or {}
+  local id = type(map.tileset) == "table" and map.tileset.id or def.tileset
+  local player = ow.player or map.player
+  return {
+    map = map.id or def.id, tileset = id, kind = M.arenaKind(id, def),
+    town = def.environment == "TOWN", cave = def.environment == "CAVE",
+    surfing = type(player) == "table" and player.surfing and true or false,
+    hour = type(ow.daytime) == "string" and ow.daytime or ow.tod,
+  }
+end
+
+-- Make the place ready before the frame's first drawing (building it uses
+-- canvases of its own).  A player's own picture for this kind of place, or the
+-- option turned off, leaves the arena as `M.load` makes it.
+function M.raiseTerrain(gfx, game)
+  M.terrainUp = false
+  if not (gfx and gfx.newShader and gfx.transformPoint) then return end
+  local picture = M.load(mod, game)
+  if M.arenaDropIn then return end
+  local x0 = gfx.transformPoint(0, 0)
+  local x1 = gfx.transformPoint(1, 0)
+  local d = gfx.getCanvas() == nil and gfx.getDPIScale and gfx.getDPIScale() or 1
+  M.terrainUp = M.Terrain.prepare(gfx, math.abs(x1 - x0) * d, function() return M.terrainContext(game) end,
+    function() return picture end)
+end
+
+function M.drawTerrain(gfx, x, y, w, h)
+  M.Terrain.Stage.feel(love.timer.getDelta())
+  if not M.Terrain.draw(love.timer.getTime()) then M.terrainUp = false; return false end
+  local over = M.arenaField
+  if over then
+    pcall(function()
+      gfx.setColor(1, 1, 1, 1)
+      gfx.draw(over, x, y, 0, w / math.max(1, over:getWidth()), h / math.max(1, over:getHeight()))
+    end)
+  end
+  return true
+end
+
 -- The ground is drawn K px beyond every canvas edge so a shake translate never
 -- uncovers it. Unconditional, every frame: outsetting only while shaking would
 -- rescale the arena image at the first and last frame of every jolt, which
@@ -5906,6 +5980,7 @@ local function drawArena(game)
   local ox, oy = -K, -K
   local ow, oh = M.WIDTH + K * 2, M.HEIGHT + K * 2
   local zx, zy = ow / M.WIDTH, oh / M.HEIGHT
+  if M.terrainUp and M.drawTerrain(gfx, ox, oy, ow, oh) then return end
   local img = M.load(mod, game) or arenaImage
   if img then
     pcall(function()
@@ -6440,6 +6515,8 @@ function M.draw(battle, ctx, eng)
       pushed = pcall(gfx.push)
       if pushed then pcall(gfx.translate, shakeX, shakeY) end
     end
+
+    pcall(M.raiseTerrain, gfx, drawGame)
 
     -- One pcall around the field layer so the pop below always runs: a leaked
     -- translate would drag the menu band the battle screen draws next.

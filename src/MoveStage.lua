@@ -114,6 +114,8 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
 }
 ]] }
 
+M.NOISE = SRC.noise.pixel   -- src/TerrainStage.lua's ground is grained with it too
+
 -- Sixteen frames of a ball of smoke coming apart: r how thick, gb which way
 -- its surface faces, a how deep the light gets.
 SRC.puff = { pixel = HEAD .. [[
@@ -1102,6 +1104,7 @@ local function supported(gfx)
   if not (ok and type(f) == "table" and f.rgba16f and f.rg16f) then return false, "no half-float canvases" end
   return true
 end
+M.supported = supported
 
 -- True once the stage can be used; builds it on the first call, which a battle
 -- makes before its first effect so that nothing hitches in one.
