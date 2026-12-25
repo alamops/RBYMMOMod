@@ -41,6 +41,12 @@ local MonArt = need("MonArt")
 local ClassicBattle = need("ClassicBattle")
 
 local M = {}
+-- The signature effects.  A field and not a local: this chunk is close to
+-- Lua's 200-local ceiling.
+M.MoveArt = need("MoveArt")
+M.MoveMotif = need("MoveMotif")
+M.Stage = need("MoveStage")
+M.MoveScene = need("MoveScene")
 
 M.WIDTH = tonumber(Config.BATTLEFIELD_WIDTH) or 640
 M.HEIGHT = tonumber(Config.BATTLEFIELD_HEIGHT) or 360
@@ -1259,8 +1265,10 @@ function M.fxFieldShake(fx)
   for _, e in ipairs(listOf(fx)) do
     if type(e) == "table" and e.kind == "shake" then
       local t = fxT(e.t)
-      dx = dx + M.FX_SHAKE * M.fxShake(t)
-      dy = dy + M.FX_SHAKE * 0.6 * math.cos(t * math.pi * 5) * (1 - t)
+      -- `amp`: a share of the full jolt, by the weight of the move behind it.
+      local amp = M.FX_SHAKE * clamp(num(e.amp, 1), 0, 1)
+      dx = dx + amp * M.fxShake(t)
+      dy = dy + amp * 0.6 * math.cos(t * math.pi * 5) * (1 - t)
     elseif type(e) == "table" and (e.kind == "slowshake" or e.kind == "slowshake2") then
       dx = dx + M.FX_FOLLOW_SHAKE[e.kind] * M.fxSlowShake(e.t)
     elseif type(e) == "table" and e.kind == "lightshake" then
@@ -4381,7 +4389,9 @@ local function drawMonIcon(mon, frame, fx, g3)
   if not gfx then return end
   -- The cart's platform belongs to the seat, so it is there whether or not
   -- the monster is: under a ball rocking on it, under a faint's fade.
-  local platformed = g3 and G3.drawPlatform(gfx, mon) or false
+  -- (`M.outlining`: drawn again for its outline alone, so neither that nor a
+  -- shadow.)
+  local platformed = M.outlining or (g3 and G3.drawPlatform(gfx, mon)) or false
   fx = type(fx) == "table" and fx or NO_FX
   -- Inside a ball: not even the shadow, or the seat reads as still occupied.
   if fx.hidden then return end
@@ -5681,9 +5691,92 @@ M.vfxOrigin = vfxOrigin
 -- `fromSide`, or a thrower whose seat has left the field) degrades to a burst
 -- at the target rather than firing from the canvas corner: half an effect in
 -- the right place beats a whole one in the wrong one.
+--
+-- An entry that names a `motif` is a move's signature effect.  src/MoveScene.lua
+-- plays it in 3D on src/MoveStage.lua's stage, and where the machine has no such
+-- stage src/MoveArt.lua draws it flat; everything below is the plain look -- a
+-- condition, an item, a quiet beat, and any motif this build does not have.
+
+-- A signature effect's seats, resolved.  A thrower whose seat has left the
+-- field is stood in for by the side opposite the target.
+function M.motifSpec(layout, e)
+  local x, y = vfxAnchor(layout, e.side, e.seatIndex)
+  local ox, oy = vfxOrigin(layout, e)
+  if not ox then ox, oy = vfxAnchor(layout, e.side == "foe" and "ally" or "foe", 1) end
+  if e.delivery == "self" then x, y = ox, oy end
+  return {
+    motif = e.motif, t = fxT(e.t), hit = e.hit, x = x, y = y, ox = ox, oy = oy,
+    palette = e.palette, scale = e.scale, weight = e.weight, strikes = e.strikes,
+    variant = e.variant, seed = e.seed, delivery = e.delivery,
+    span = M.MoveMotif.spanOf(e.weight), facing = ox < M.MIDLINE and 1 or -1,
+    left = 0, top = M.FIELD_TOP, width = M.WIDTH, bottom = M.FIELD_BOTTOM,
+  }
+end
+
+-- ...and what each puts under the monsters.
+function M.drawMoveBackdrops(layout)
+  local gfx = g()
+  if not gfx then return end
+  for _, e in ipairs(listOf(layout.fx)) do
+    if type(e) == "table" and e.kind == "vfx" and (e.side == "foe" or e.side == "ally")
+        and M.MoveArt.has(e.motif) then
+      pcall(function() M.MoveArt.backdrop(gfx, M.motifSpec(layout, e)) end)
+    end
+  end
+end
+
+-- A move's effect the 3D stage can play.
+function M.staged(e)
+  return type(e) == "table" and e.kind == "vfx" and (e.side == "foe" or e.side == "ally")
+    and M.MoveScene.has(e.motif)
+end
+
+-- Open the stage for this frame when a move is playing and the machine has one.
+-- `ready` is asked on every battle frame, so that building it (once) is not a
+-- hitch in the first move.
+function M.openStage(gfx, layout, shakeX, shakeY)
+  if not (gfx and M.Stage.ready(gfx)) then return false end
+  for _, e in ipairs(layout.fx) do
+    if M.staged(e) then
+      pcall(function() M.Stage.feel(love.timer.getDelta()) end)
+      return M.Stage.open(gfx, shakeX, shakeY)
+    end
+  end
+  return false
+end
+
+-- ...and play the frame's moves on it, over the field just drawn.  Answers the
+-- effects it could not show, for the flat drawings.
+function M.playStage(layout, drawMons)
+  local seats = {}
+  for _, mon in ipairs(layout.mons) do seats[#seats + 1] = { mon.x, mon.y + 28 } end
+  M.outlining = true
+  pcall(M.Stage.mons, seats, drawMons)
+  M.outlining = false
+  local all, missed = {}, {}
+  for _, e in ipairs(layout.fx) do
+    if M.staged(e) then
+      all[#all + 1] = e
+      local items, warps = M.Stage.mark()
+      local ok, why = pcall(function() M.MoveScene.play(M.motifSpec(layout, e)) end)
+      if not ok then
+        M.Stage.fault = tostring(why)
+        M.Stage.rewind(items, warps)
+        missed[#missed + 1] = e
+      end
+    end
+  end
+  return M.Stage.close() and missed or all
+end
+
 local function drawVfx(layout, e)
   local gfx = g()
   if not gfx then return end
+  if layout.staged and M.staged(e) then return end
+  if M.MoveArt.has(e.motif) then
+    local ok, drawn = pcall(function() return M.MoveArt.draw(gfx, M.motifSpec(layout, e)) end)
+    if ok and drawn then return end
+  end
   local def, styleName = Vfx.style(e.style)
   local pal = Vfx.palette(e.palette)
   local t = fxT(e.t)
@@ -6351,7 +6444,11 @@ function M.draw(battle, ctx, eng)
     -- One pcall around the field layer so the pop below always runs: a leaked
     -- translate would drag the menu band the battle screen draws next.
     pcall(function()
+      -- With a move playing, everything down to the next `playStage` lands in
+      -- the 3D stage's picture of the field instead of on the screen.
+      layout.staged = M.openStage(gfx, layout, shakeX, shakeY)
       drawArena(drawGame)
+      if hasFx and not layout.staged then pcall(M.drawMoveBackdrops, layout) end
 
       for _, h in ipairs(layout.humans) do
         if drawGen3 then
@@ -6360,11 +6457,14 @@ function M.draw(battle, ctx, eng)
           pcall(drawHuman, h, layout.frame, eng, drawGame, drawGen2)
         end
       end
-      for _, mon in ipairs(layout.mons) do
-        pcall(drawMonIcon, mon, layout.frame,
-          hasFx and M.fxSeat(layout.fx, mon.side, mon.seatIndex) or nil,
-          drawGen3)
+      local function drawMons()
+        for _, mon in ipairs(layout.mons) do
+          pcall(drawMonIcon, mon, layout.frame,
+            hasFx and M.fxSeat(layout.fx, mon.side, mon.seatIndex) or nil,
+            drawGen3)
+        end
       end
+      drawMons()
       if layout.evolveCenter then
         local evo = layout.evolveCenter
         pcall(drawMonIcon, {
@@ -6381,6 +6481,11 @@ function M.draw(battle, ctx, eng)
       -- Balls / poofs sit above the mons (a ball occludes the seat it lands
       -- on) but under the HUD, which never yields the field.
       if hasFx then pcall(drawFieldFx, layout) end
+      if layout.staged then
+        local missed = M.playStage(layout, drawMons)
+        layout.staged = false
+        for _, e in ipairs(missed) do pcall(drawVfx, layout, e) end
+      end
       -- The weather, over the field and under the HUD, the order the cart
       -- layers its own rain and sandstorm in: Gen 3's `weather` events, and
       -- Gold's RAIN DANCE / SUNNY DAY / SANDSTORM, read off the referee's

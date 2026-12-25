@@ -675,10 +675,16 @@ do
   -- reads the move's type and power back from the pool.
   local token = growl and growl.id
   local row = token and Sheet3.rowByToken(token)
+  ROM[9000] = { effect = 0, power = 75, type = 10, accuracy = 100, pp = 15,
+                secondaryChance = 0, target = 0, priority = 0, flags = 3 }
+  P3._moveNames[9000] = "PLAID PUNCH"
   eq(row and row.num, 45, "rowByToken: a pool token reads back its move row")
   eq(Sheet3.rowByToken("MOVE_45") and Sheet3.rowByToken("MOVE_45").num, 45,
      "rowByToken: the numeric fallback token reads back too")
+  eq(Sheet3.rowByToken("PLAID_PUNCH") and Sheet3.rowByToken("PLAID_PUNCH").num, 9000,
+     "rowByToken: a move mod's move, however far past the cart's")
   eq(Sheet3.rowByToken("NOT_A_MOVE"), nil, "rowByToken: an unknown token is nil")
+  ROM[9000], P3._moveNames[9000] = nil, nil
   local spec = Vfx.forMove3(token, row)
   check(type(spec) == "table" and spec.style ~= nil,
         "a Gen 3 anim token resolves a VFX look through its row")

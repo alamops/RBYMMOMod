@@ -1206,6 +1206,22 @@ end
 -- emit resolves; the `MOVE_<n>` fallback token reads its number back.
 local tokenIndex = setmetatable({}, { __mode = "k" })
 
+-- The same, for a move mod's moves: they are past the cart's table and so in no
+-- pool, and a battle event names them by token all the same.
+local modTokens = setmetatable({}, { __mode = "k" })
+local function modTokenIndex(pool)
+  local index = modTokens[pool]
+  if index then return index end
+  index = {}
+  for _, id in ipairs(Gen3.moveIdsPast(Config.GEN3_MOVE_LAST or 354)) do
+    local info = Gen3.moveInfo(id)
+    local token = info and tokenFor(info, id)
+    if token and index[token] == nil then index[token] = id end
+  end
+  modTokens[pool] = index
+  return index
+end
+
 function M.rowByToken(token)
   if type(token) ~= "string" or token == "" then return nil end
   local pool = M.movePool()
@@ -1219,6 +1235,7 @@ function M.rowByToken(token)
     tokenIndex[pool] = index
   end
   local id = index[token] or tonumber(token:match("^MOVE_(%d+)$") or "")
+    or modTokenIndex(pool)[token]
   return id and M.moveRow(id) or nil
 end
 

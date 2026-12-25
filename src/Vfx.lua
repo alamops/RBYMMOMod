@@ -30,7 +30,8 @@
 --
 -- No love, no engine modules, no mod facade.
 
-local need = ...            -- entry-chunk shape; this module resolves nothing
+local need = ...
+local MoveMotif = need("MoveMotif")
 
 local M = {}
 
@@ -593,6 +594,8 @@ M.TYPE_STYLE = {
 M.TYPE_ALIAS = {
   PSYCHIC_TYPE = "PSYCHIC",
   BIRD = "FLYING",
+  -- The Gen 3 carts' own type names are cut to six letters (Gen3.typeName).
+  FIGHT = "FIGHTING", ELECTR = "ELECTRIC", PSYCHC = "PSYCHIC",
 }
 
 -- The canonical type key for a registry id: the alias if there is one, the id
@@ -600,6 +603,9 @@ M.TYPE_ALIAS = {
 function M.typeKey(typeId)
   if type(typeId) ~= "string" or typeId == "" then return nil end
   local up = typeId:upper()
+  -- A mod may register a type under its own prefix ("mymod.FAIRY").
+  local tail = up:match("%.([^%.]+)$")
+  if tail and M.PALETTES[tail] then up = tail end
   return M.TYPE_ALIAS[up] or up
 end
 
@@ -905,6 +911,46 @@ local function upperId(value)
   return value:upper()
 end
 
+-- What a move mod says a move with no damage does (`extra`,
+-- src/MoveExtra.lua), for a move no table here names: a boost or a heal plays
+-- on its user, a drop is falling arrows, a condition wears that condition.
+local function shapeFromExtra(out, extra)
+  if type(extra) ~= "table" then return end
+  if extra.heal then
+    out.style, out.palette = "heal", "HEAL"
+    if not extra.healFoe then out.delivery = "self" end
+  elseif extra.foe then
+    out.style, out.palette, out.delivery = "debuff", "DEBUFF", "projectile"
+  elseif extra.status then
+    local look = M.STATUS_STYLE[extra.status]
+    if look then out.style, out.palette = look.style, look.palette end
+    out.delivery = "projectile"
+  elseif extra.self then
+    out.style, out.palette, out.delivery = "buff", "BUFF", "self"
+  end
+end
+
+-- The signature effect over the look: which one, how heavy, how long, and
+-- where in it the blow lands (src/MoveMotif.lua).  `motif` is what
+-- src/MoveArt.lua draws; a caller that wants the plain look leaves it off.
+local function sign(out, id, typeId, power, effect, physical, extra)
+  local m = MoveMotif.resolve(id, {
+    type = typeId, power = power, effect = effect, delivery = out.delivery,
+    style = out.style, physical = physical, extra = extra,
+  })
+  out.motif, out.variant, out.weight, out.strikes = m.motif, m.variant, m.weight, m.strikes
+  out.span, out.hold, out.hit = m.span, m.hold, m.hold / m.span
+  return out
+end
+
+-- How the field jolts as a blow lands, from the move behind it (nil: the
+-- plain nudge).  A share of Battlefield.FX_SHAKE, and a life in seconds.
+function M.shakeFor(spec)
+  local w = type(spec) == "table" and tonumber(spec.weight) or nil
+  if not w or w <= 0 then return nil end
+  return { amp = 0.4 + w * 0.12, duration = 0.22 + w * 0.07 }
+end
+
 -- The look one move wears. **Never nil**: an unknown id, a missing definition
 -- and a type this file has never heard of all land on NORMAL's impact rather
 -- than on a frame with nothing drawn on it.
@@ -914,13 +960,18 @@ end
 -- holding the type by some other route -- the wire carries type as a chart
 -- *index*, which cannot be turned back into a name without the chart, so a
 -- caller that has the name passes it rather than making this file guess.
-function M.forMove(moveId, def, typeName)
+--
+-- `extra` is what a move mod says the move does (ModMoves.forId), if anything.
+function M.forMove(moveId, def, typeName, extra)
   local id = upperId(moveId)
   -- Through `typeKey`, so a registry id that does not spell its own type
   -- (`PSYCHIC_TYPE`, `BIRD`) still lands on that type's look rather than
   -- falling through to NORMAL's impact -- see M.TYPE_ALIAS.
   local typeId = M.typeKey(typeName)
   if typeId == nil and type(def) == "table" then typeId = M.typeKey(def.type) end
+  -- Nothing here knows the move (a partner's mod adds it): its name may still
+  -- say what it is made of.
+  if typeId == nil then typeId = MoveMotif.elementOf(id) end
 
   local out = typeSpec(typeId)
 
@@ -958,11 +1009,16 @@ function M.forMove(moveId, def, typeName)
     if over.scale then out.scale = over.scale end
     if over.intensity then out.intensity = over.intensity end
     if over.duration then out.duration = over.duration end
+  elseif status then
+    shapeFromExtra(out, extra)
   end
   if not M.DELIVERIES[out.delivery] then out.delivery = "burst" end
   if not M.STYLES[out.style] then out.style = M.DEFAULT_STYLE end
   if not M.PALETTES[out.palette] then out.palette = M.DEFAULT_PALETTE end
-  return out
+  local known = type(def) == "table"
+  -- An unknown move is drawn as a blow: most are.
+  return sign(out, id, typeId, known and num(def.power, 0) or 60, known and def.effect or nil,
+    known and def.category == "physical", extra)
 end
 
 -- ------------------------------------------------------------------
@@ -1476,9 +1532,12 @@ function M.forMove3(moveId, row, typeName)
   local id = M.moveKey3(moveId)
   row = type(row) == "table" and row or {}
   local typeId = M.gen3TypeKey(typeName) or M.gen3TypeKey(row.type)
+  -- No row at all: a partner's mod move this copy does not have.
+  local known = next(row) ~= nil
+  if not known then typeId = typeId or MoveMotif.elementOf(id) end
 
   local out = typeSpec(typeId)
-  local power = num(row.power, 0)
+  local power = known and num(row.power, 0) or 60
   local status = row.category == "status" or (row.category == nil and power <= 0)
   if status then
     out.intensity = 0.75
@@ -1499,6 +1558,8 @@ function M.forMove3(moveId, row, typeName)
     local inflicted = status and E3_INFLICT[effect] or nil
     if status and E3_SELF_HEAL[effect] then
       out.style, out.palette, out.delivery = "heal", "HEAL", "self"
+    elseif status and type(row.extra) == "table" and row.extra.heal then
+      shapeFromExtra(out, row.extra)
     elseif status and (E3_SELF_BOOST[effect] or target == TARGET_USER) then
       out.style, out.palette, out.delivery = "buff", "BUFF", "self"
     elseif status and E3_STAT_DROP[effect] then
@@ -1509,6 +1570,8 @@ function M.forMove3(moveId, row, typeName)
         out.style, out.palette = look.style, look.palette
       end
       out.delivery = "projectile"
+    elseif status and type(row.extra) == "table" then
+      shapeFromExtra(out, row.extra)
     elseif not status and target == TARGET_FOES_AND_ALLY then
       out.delivery = "field"
       out.scale = math.max(out.scale or 1, 1.30)
@@ -1524,7 +1587,8 @@ function M.forMove3(moveId, row, typeName)
   if not M.DELIVERIES[out.delivery] then out.delivery = "burst" end
   if not M.STYLES[out.style] then out.style = M.DEFAULT_STYLE end
   if not M.PALETTES[out.palette] then out.palette = M.DEFAULT_PALETTE end
-  return out
+  return sign(out, id, typeId, power, tonumber(row.effect), row.category == "physical"
+    or (row.category == nil and (tonumber(row.type) or 99) < 9), row.extra)
 end
 
 -- The charge-turn look for a Gen 3 two-turn move (Dig, Fly, Dive, Bounce,
