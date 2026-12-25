@@ -14,12 +14,17 @@
 -- on this ground where they are.  Past the arena the world falls away like the
 -- top of a hill, which is what brings a horizon into a camera that looks down.
 --
+-- Moves mark this ground (src/TerrainMarks.lua): the every-frame pass shows what
+-- they have done to it, over the bare earth the grass was drawn on, and a blow
+-- sends a wave through the grass and the water round it.
+--
 -- Every shape here is made of numbers; nothing is loaded from disk.  A machine
 -- without the graphics for it says no from `ready`, and the arena is what it
 -- was before.
 
 local need, mod = ...
 local Stage = need("MoveStage")
+local Marks = need("TerrainMarks")
 
 local M = {}
 
@@ -413,6 +418,8 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   vec4 me = Texel(uData, uv);
   vec2 px = sc * uView.xy + uView.zw;
   float occ = 0.0;
+  // How high this pixel's thing stands, kept beside the color for the marks.
+  float w0 = 1.0 + me.x * 1000.0 / uCam.z, high = me.x < 3.0 ? (uCam.y - px.y) * w0 * uCos - me.x * 1000.0 * uCam.w : 90.0;
   if (me.x < 3.0) {
     float w = 1.0 + me.x * 1000.0 / uCam.z;
     vec3 p = vec3((px.x - uCam.x) * w, (uCam.y - px.y) * w, me.x * 1000.0);
@@ -440,7 +447,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   vec2 v = (px - vec2(320.0, 170.0)) / vec2(420.0, 270.0);
   col *= 1.0 - uGrade.w * smoothstep(0.45, 1.25, dot(v, v));
   col = sqrt(col) + (Texel(uNoise, sc * 0.013).g - 0.5) * 0.008;
-  return vec4(clamp(col, 0.0, 1.0), 1.0);
+  return vec4(clamp(col, 0.0, 1.0), clamp((high + 8.0) / 64.0, 0.0, 1.0));
 }
 ]] }
 
@@ -467,6 +474,8 @@ uniform vec4 uAir;       // wind, clouds, their shadows, light on the sea bed
 uniform vec4 uBeams;     // rgb, how strong
 uniform vec3 uCloud, uGlint;
 uniform float uBeat;
+uniform vec4 uHits[4];   // blows: where, how far the wave has run, how strong
+]] .. Marks.LAND .. [[
 vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   vec2 px = uv / uTexel + uView.zw;
   vec4 is = Texel(uIs, uv);
@@ -482,17 +491,38 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
     off += (vec2(r1.r + r2.g, r1.g + r2.r) - 1.0) * vec2(9.0, 5.0) * min(is.g * 2.0, 1.0);
   }
   if (uAir.w > 0.0) off += vec2(sin(px.y * 0.045 + uNow * 1.1), cos(px.x * 0.031 + uNow * 0.9)) * 0.7;
+  // A wave runs out from a blow: the grass bows before it, the water rises.
+  float swell = 0.0;
+  for (int i = 0; i < 4; i++) {
+    if (uHits[i].w > 0.0) {
+      vec2 v = g - uHits[i].xy; float d = length(v) + 0.01, k = (d - uHits[i].z) / 26.0;
+      float wave = exp(-k * k) * uHits[i].w;
+      off.x -= v.x / d * is.r * wave * 9.0; off.y += v.y / d * is.r * wave * 4.0;
+      float ring = sin((d - uHits[i].z) * 0.30) * exp(-k * k * 0.35) * uHits[i].w * smoothstep(0.02, 0.2, is.g);
+      off += vec2(-v.x, v.y * 0.6) / d * ring * 4.0; swell += ring;
+    }
+  }
+  float z = Texel(t, uv).a * 64.0 - 8.0;
+  vec2 ground = root(px, is.g > 0.01 ? 0.0 : z);
+  float here = is.b > 0.5 ? 0.0 : marked(ground, z), frozen = 0.0;
+  if (here > 0.0) {
+    frozen = smoothstep(0.35, 0.6, Texel(uMarkA, (ground - uMarkBox.xy) / uMarkBox.zw).g) * here;
+    off *= 1.0 - max(frozen, marksAt(ground).g * step(is.g, 0.01));
+  }
   vec2 at = uv + off * uTexel;
   // What leans or runs must not drag in what stands still beside it.
   if (is.g > 0.01 && Texel(uIs, at).g < 0.01) at = uv;
   vec3 col = Texel(t, at).rgb;
-  if (is.g > 0.01) {
+  if (is.g > 0.01 && frozen < 0.99) {
+    vec3 still = col;
     float s = pow(clamp(r1.g * r2.r * 2.3 - 0.16, 0.0, 1.0), 9.0) * 2.0;
     float line = smoothstep(0.86, 1.0, sin(is.g * 38.0 + uNow * 1.3 + r1.r * 6.0)) * (1.0 - smoothstep(0.16, 0.42, is.g));
     s *= smoothstep(0.52, 0.66, Texel(uNoise, g * vec2(0.021, 0.055) + vec2(uNow * 0.03, uNow * 0.02)).g);
     s *= 0.25 + 0.75 * smoothstep(420.0, 60.0, gy);
     col += uGlint * (min(s, 0.8) + line * 0.30 * r2.g);
     col *= 0.94 + 0.12 * r1.r;
+    col += uGlint * max(swell, 0.0) * 0.22; col *= 1.0 + min(swell, 0.0) * 0.18;
+    col = mix(col, still, frozen);
   }
   if (is.b > 0.01 && uAir.y > 0.0) {
     vec2 s = vec2((px.x - 320.0) / (1.0 + (90.0 - px.y) * 0.004), px.y * 2.6) * 0.0022;
@@ -501,6 +531,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
     float under = Texel(uNoise, s + vec2(uNow * 0.0021, 0.028)).r;
     col = mix(col, uCloud * (0.84 + 0.30 * clamp((n - under) * 3.0 + 0.5, 0.0, 1.0)), k * is.b * 0.85 * smoothstep(74.0, 30.0, px.y));
   }
+  if (here > 0.0) col = land(col, ground, at, here, smoothstep(0.0, 0.05, is.g), uNow);
   float on = 1.0 - is.b;
   if (uAir.z > 0.0) col *= 1.0 - uAir.z * on * smoothstep(0.50, 0.66, Texel(uNoise, g * vec2(0.00055, 0.0007) + vec2(uNow * 0.006, uNow * 0.002)).r);
   if (uAir.w > 0.0) {
@@ -517,6 +548,22 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   float f = is.a * (0.05 * sin(uNow * 2.3 + px.x * 0.05) + 0.04 * sin(uNow * 5.9 + px.y * 0.09 + px.x * 0.02));
   col *= 1.0 + f * uBeat;
   return vec4(col, 1.0);
+}
+]] }
+
+-- The same without any of it moving, for a machine that is short of time.
+SRC.still = { pixel = HEAD .. [[
+uniform Image uIs, uNoise;
+uniform vec4 uView;
+uniform vec2 uTexel;
+]] .. Marks.LAND .. [[
+vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
+  vec4 col = Texel(t, uv), is = Texel(uIs, uv);
+  float z = col.a * 64.0 - 8.0;
+  vec2 g = root(uv / uTexel + uView.zw, is.g > 0.01 ? 0.0 : z);
+  float here = is.b > 0.5 ? 0.0 : marked(g, z);
+  if (here > 0.0) col.rgb = land(col.rgb, g, uv, here, smoothstep(0.0, 0.05, is.g), 0.0);
+  return vec4(col.rgb, 1.0);
 }
 ]] }
 
@@ -757,6 +804,7 @@ local function build(gfx)
   bake("noise", noise, 256):setWrap("repeat", "repeat")
   bake("leaf", shaders.leaf, 128)
   mesh.grass = patch(gfx)
+  Marks.build(gfx, tex.noise)
   local motes = {}
   for i = 1, 90 do
     for _, q in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } }) do
@@ -871,6 +919,7 @@ local function paint(s, k)
     send(name, "uLampAt", unpack(at)); send(name, "uLampIs", unpack(is))
   end
 
+  local bald = false          -- leave the grass out
   local function solid(pass)
     for _, name in ipairs({ "ground", "prop", "grass" }) do send(name, "uPass", pass) end
     local n = "ground"
@@ -893,7 +942,7 @@ local function paint(s, k)
       end
     end
     local b = s.grass
-    if b and pass < 2.5 then
+    if b and pass < 2.5 and not bald then
       n = "grass"
       G.setShader(shaders[n])
       send(n, "uBlade", { b.tall, b.wide or 1.1, b.sparse or -2, b.pads or 0.3 }); send(n, "uFloor", b.floor or -1e4); send(n, "uRise", s.rise or 0)
@@ -941,38 +990,47 @@ local function paint(s, k)
     G.setCanvas({ dark, depth = true }); G.clear(0, 0, 0, 0, true, 1); G.origin(); G.setDepthMode("lequal", true)
     solid(3)
     for _, name in ipairs({ "ground", "prop", "grass" }) do send(name, "uDark", dark) end
-    -- How deep, and facing where.
-    local data = temp(wide, tall, "rgba16f")
-    data:setFilter("nearest", "nearest")
-    G.setCanvas({ data, depth = true }); G.clear(4, 0, 0, 1, true, 1); lens()
-    sky(2); lens(); solid(2); water(2)
-    -- What it is.
-    local is = page(wide, tall, "rgba8", { msaa = 4 })
-    G.setCanvas({ is, depth = true }); G.clear(0, 0, 0, 0, true, 1); lens()
-    sky(1); lens(); solid(1); water(1)
-    -- Its color.
-    local scene = temp(wide, tall, "rgba16f", { msaa = 4 })
-    G.setCanvas({ scene, depth = true }); G.clear(s.fog[1] ^ 2, s.fog[2] ^ 2, s.fog[3] ^ 2, 1, true, 1); lens()
-    sky(0); lens(); solid(0)
-    G.setBlendMode("alpha", "alphamultiply"); G.setDepthMode("lequal", false); water(0)
-    G.setDepthMode(); G.setBlendMode("replace", "premultiplied"); G.origin()
-    -- The glow.
-    local hw, hh = floor(wide / 4), floor(tall / 4)
-    local one, two = temp(hw, hh, "rgba16f"), temp(hw, hh, "rgba16f")
-    G.setShader(shaders.soft)
-    G.setCanvas(one); send("soft", "uStep", { 1.3 / hw, 0 }); send("soft", "uOver", s.glowOver or 0.9)
-    G.draw(scene, 0, 0, 0, hw / wide, hh / tall)
-    G.setCanvas(two); send("soft", "uStep", { 0, 1.3 / hh }); send("soft", "uOver", 0)
-    G.draw(one)
-    -- The picture.
-    local out = page(wide, tall, "rgba8")
-    local n = "develop"
-    G.setCanvas(out); G.setShader(shaders[n])
-    send(n, "uData", data); send(n, "uHalo", two); send(n, "uTexel", { 1 / wide, 1 / tall })
-    local g = s.grade or {}
-    send(n, "uGrade", { g.light or 1, g.glow or 0.5, g.rich or 1.1, g.corners or 0.35 }); send(n, "uShade", g.shade or { 0.10, 0.12, 0.22 })
-    G.draw(scene)
-    s.picture, s.is = out, is
+    local function picture()
+      G.setBlendMode("replace", "premultiplied"); G.setDepthMode("lequal", true)
+      -- How deep, and facing where.
+      local data = temp(wide, tall, "rgba16f")
+      data:setFilter("nearest", "nearest")
+      G.setCanvas({ data, depth = true }); G.clear(4, 0, 0, 1, true, 1); lens()
+      sky(2); lens(); solid(2); water(2)
+      -- What it is.
+      local is
+      if not bald then
+        is = page(wide, tall, "rgba8", { msaa = 4 })
+        G.setCanvas({ is, depth = true }); G.clear(0, 0, 0, 0, true, 1); lens()
+        sky(1); lens(); solid(1); water(1)
+      end
+      -- Its color.
+      local scene = temp(wide, tall, "rgba16f", { msaa = 4 })
+      G.setCanvas({ scene, depth = true }); G.clear(s.fog[1] ^ 2, s.fog[2] ^ 2, s.fog[3] ^ 2, 1, true, 1); lens()
+      sky(0); lens(); solid(0)
+      G.setBlendMode("alpha", "alphamultiply"); G.setDepthMode("lequal", false); water(0)
+      G.setDepthMode(); G.setBlendMode("replace", "premultiplied"); G.origin()
+      -- The glow.
+      local hw, hh = floor(wide / 4), floor(tall / 4)
+      local one, two = temp(hw, hh, "rgba16f"), temp(hw, hh, "rgba16f")
+      G.setShader(shaders.soft)
+      G.setCanvas(one); send("soft", "uStep", { 1.3 / hw, 0 }); send("soft", "uOver", s.glowOver or 0.9)
+      G.draw(scene, 0, 0, 0, hw / wide, hh / tall)
+      G.setCanvas(two); send("soft", "uStep", { 0, 1.3 / hh }); send("soft", "uOver", 0)
+      G.draw(one)
+      -- The picture.
+      local out = page(wide, tall, "rgba8")
+      local n = "develop"
+      G.setCanvas(out); G.setShader(shaders[n])
+      send(n, "uData", data); send(n, "uHalo", two); send(n, "uTexel", { 1 / wide, 1 / tall })
+      local g = s.grade or {}
+      send(n, "uGrade", { g.light or 1, g.glow or 0.5, g.rich or 1.1, g.corners or 0.35 }); send(n, "uShade", g.shade or { 0.10, 0.12, 0.22 })
+      G.draw(scene)
+      return out, is
+    end
+    s.picture, s.is = picture()
+    -- The same place with the grass gone, for where a move takes it off.
+    if s.grass then bald = true; s.bare = picture() end
   end)
   G.setCanvas()
   for _, c in ipairs(trash) do pcall(c.release, c) end
@@ -1003,7 +1061,8 @@ function M.paint(s, k)
 end
 
 function M.release(s)
-  for _, key in ipairs({ "picture", "is" }) do
+  Marks.clear(s)
+  for _, key in ipairs({ "picture", "is", "bare" }) do
     if s and s[key] then pcall(s[key].release, s[key]); s[key] = nil end
   end
 end
@@ -1020,18 +1079,35 @@ end
 
 local MOTE = { light = 0, leaf = 1, flake = 2, bubble = 3 }
 
+-- A move lands on the place: mark it.  Nothing of the battle hangs on this, so a
+-- mark that cannot be made is only left out, and a machine that cannot make them
+-- keeps the place as it was: `unmarked` says why.
+M.unmarked = nil
+local function spare(s, why)
+  M.unmarked = tostring(why)
+  Marks.clear(s)
+  if mod.log then
+    mod.log:warn("moves cannot mark the battle terrain here (%s); the terrain itself is unchanged, and updating the graphics driver may bring the marks back", M.unmarked)
+  end
+end
+function M.land(s, spec, now)
+  if M.unmarked then return false end
+  local ok, why = pcall(Marks.land, s, spec, now)
+  if not ok then spare(s, why) end
+  return ok
+end
+
+function M.clear(s) Marks.clear(s) end
+
 -- Over the arena, wherever the caller's transform puts it.
 function M.show(s, now)
   if not (s and s.picture) then return false end
+  local kept, lost = pcall(Marks.update, s, now)
+  if not kept then spare(s, lost) end
   G.push("all")
   local ok, why = pcall(function()
     G.setColor(1, 1, 1, 1)
-    if M.level < 2 then
-      G.setBlendMode("replace", "premultiplied")
-      G.draw(s.picture, -M.PAD, -M.PAD, 0, 1 / s.k, 1 / s.k)
-      return
-    end
-    local n, e = "live", s.live or {}
+    local n, e = M.level < 2 and "still" or "live", s.live or {}
     G.setShader(shaders[n]); G.setBlendMode("replace", "premultiplied")
     send(n, "uCam", { Stage.CX, Stage.CY, Stage.DIST, Stage.SIN }); send(n, "uCos", Stage.COS)
     send(n, "uIs", s.is); send(n, "uNoise", tex.noise); send(n, "uNow", now % 3600)
@@ -1039,8 +1115,10 @@ function M.show(s, now)
     send(n, "uAir", { e.wind or 0, e.clouds or 0, e.shadows or 0, e.caustics or 0 })
     send(n, "uBeams", full(e.beams or { 0, 0, 0, 0 })); send(n, "uCloud", e.cloud or { 1, 1, 1 }); send(n, "uGlint", e.glint or { 1, 1, 1 })
     send(n, "uBeat", e.beat or 1)
+    Marks.tell(s, function(what, ...) send(n, what, ...) end, now)
     G.draw(s.picture, -M.PAD, -M.PAD, 0, 1 / s.k, 1 / s.k)
-    local m = e.motes
+    Marks.over(s, now, M.level < 2)
+    local m = M.level >= 2 and e.motes
     if m then
       n = "motes"
       G.setShader(shaders[n]); G.setBlendMode("alpha", "premultiplied")

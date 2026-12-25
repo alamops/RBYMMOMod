@@ -4,6 +4,25 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.15] - 2026-12-27
+
+### Added
+
+- **Moves change the ground they land on.** Fire sets grass alight and leaves it
+  charred, and melts snow down to the earth. Ice freezes the ground, and water
+  too, and stands up in spikes. Water leaves puddles that slowly dry. Heavy blows
+  and quakes crack the ground open and throw out stones, claws leave furrows, wind
+  strips the grass back, lightning scorches, poison stains and bubbles, and grass
+  and fairy moves make shoots and flowers grow. A blow also sends a wave through
+  the grass and the water around it.
+- **The marks stay for the whole fight, and work on each other.** Water puts out a
+  fire, fire melts ice, and by the end the field shows what happened on it. Fire
+  dies down, ice thaws and puddles dry with time. Every fight starts on clean ground.
+- **The place matters.** The same quake opens black cracks in a meadow and glowing
+  ones by lava, a gym floor dents less than earth does, and nothing burns under
+  water. What a move does is worked out from its kind, type and strength, so moves
+  added by mods mark the ground too. It is all for show: no battle rule changes.
+
 ## [1.5.14] - 2026-12-25
 
 ### Added

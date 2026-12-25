@@ -152,7 +152,11 @@ local asked                 -- what the fight now on asked for: a table, or fals
 
 -- A new fight: ask again where it is.  What is drawn is kept, for the next
 -- fight is often in the same place.
-function M.reset() asked = nil end
+function M.reset()
+  asked = nil
+  M.landed = {}
+  if at then Stage.clear(at) end       -- it is a new fight's ground
+end
 
 -- The 3D place failed on this machine: the older arena stands in from here on,
 -- and the log says so once.
@@ -196,6 +200,16 @@ function M.prepare(gfx, k, where, picture)
   if not Stage.paint(s, k) then return without() end
   s.key, at = asked.key, s
   return true
+end
+
+-- Moves mark the ground when they land.  `key` names one playing of one move, so
+-- it is marked once however many frames show it; `spec` is what plays.
+M.landed = {}
+function M.land(key, spec, now)
+  local last = M.landed[key]
+  M.landed[key] = now
+  if at == nil or (last and now - last < 4) then return false end
+  return Stage.land(at, spec, now)
 end
 
 function M.draw(now) return at ~= nil and Stage.show(at, now) end
