@@ -175,7 +175,7 @@ local function card()
     return function() end
   end }
   return setmetatable({
-    getCanvasFormats = function() return { rgba16f = true, rg16f = true } end,
+    getCanvasFormats = function() return { rgba16f = true } end, -- the one it draws on
     getSupported = function() return { glsl3 = true, instancing = true } end,
     newShader = function() return sent end,
     newMesh = function() return setmetatable({}, { __index = function() return function() end end }) end,

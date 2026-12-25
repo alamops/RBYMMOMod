@@ -769,7 +769,7 @@ end
 function M.ready(gfx)
   if made and G == gfx then return true end
   if broken then return false end
-  local ok, why = pcall(Stage.supported, gfx)
+  local ok, why = pcall(Stage.supported, gfx, { "rgba16f" })
   if ok and why == true then
     ok, why = pcall(gfx.push, "all")
     if ok then

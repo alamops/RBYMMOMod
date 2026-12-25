@@ -1096,12 +1096,16 @@ local function build(gfx)
   bake("puff", 1024, "rgba8")
 end
 
-local function supported(gfx)
+-- Can this machine draw on canvases of these `formats` (the stage's own, unless
+-- told others)?
+local function supported(gfx, formats)
   if not (gfx and gfx.newShader and gfx.newCanvas and gfx.newMesh and gfx.getCanvasFormats and gfx.getSupported) then
     return false, "no graphics"
   end
   local ok, f = pcall(gfx.getCanvasFormats)
-  if not (ok and type(f) == "table" and f.rgba16f and f.rg16f) then return false, "no half-float canvases" end
+  for _, name in ipairs(formats or { "rgba16f", "rg16f" }) do
+    if not (ok and type(f) == "table" and f[name]) then return false, "no half-float canvases" end
+  end
   return true
 end
 M.supported = supported

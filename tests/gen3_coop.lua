@@ -978,7 +978,12 @@ do
     linkAsked[#linkAsked + 1] = opts and opts.link or false
     return realMons(game, party, opts)
   end
+  local Field = need("Battlefield")
+  local reload, reloads = Field.reloadArena, 0
+  Field.reloadArena = function(...) reloads = reloads + 1; return reload(...) end
   host:enter()
+  Field.reloadArena = reload
+  eq(reloads, 1, "a co-op fight lets go of the last one's arena: it may be somewhere else")
   guest:enter()
   Sheet3.mons = realMons
   check(#linkAsked >= 2, "the players' and the trainer's sheets are built")
