@@ -1172,10 +1172,7 @@ local function canvases(w, h)
   end
 end
 
--- Take the field's drawing for a texture the size of what it was going to.
--- The transform stays as the caller set it.
-function M.open(gfx)
-  G.push("all")
+local function begin(shakeX, shakeY)
   local target = G.getCanvas()
   local w, h
   if type(target) == "userdata" then w, h = target:getPixelDimensions() else target = nil; w, h = G.getPixelDimensions() end
@@ -1185,12 +1182,27 @@ function M.open(gfx)
   local x1, y1 = G.transformPoint(1, 1)
   local d = target and 1 or (G.getDPIScale and G.getDPIScale() or 1)
   F.sx, F.sy, F.ox, F.oy = (x1 - x0) * d, (y1 - y0) * d, x0 * d, y0 * d
-  if not (F.sx > 0 and F.sy > 0) then G.pop(); F = nil; return false end
+  if not (F.sx > 0 and F.sy > 0) then return false end
+  -- Where the arena sits with no shake: what is shown is cut to that, while the
+  -- field moves behind it.
+  F.left, F.top = F.ox - (shakeX or 0) * F.sx, F.oy - (shakeY or 0) * F.sy
   canvases(w, h)
   G.setScissor(); G.setCanvas(size.scene); G.clear(0, 0, 0, 0)
   G.origin(); G.translate(F.ox, F.oy); G.scale(F.sx, F.sy)
-  F.depth = 1
   return true
+end
+
+-- Take the field's drawing for a texture the size of what it was going to.
+-- The transform stays as the caller set it; (shakeX, shakeY) is how much of it
+-- is the field shaking.  False, and the graphics as they were, if it cannot.
+function M.open(gfx, shakeX, shakeY)
+  G.push("all")
+  local ok, open = pcall(begin, shakeX, shakeY)
+  if ok and open then return true end
+  G.pop()
+  F = nil
+  if not ok then M.off(open) end
+  return false
 end
 
 local function lens(kx, ky)
@@ -1232,6 +1244,14 @@ end
 
 -- pass 1 is solid, 2 lies on the ground, 3 is everything in the air.
 local function queue(pass, fn) F.items[#F.items + 1] = { pass = pass, draw = fn } end
+
+-- How much is queued, and dropping what came after: for a scene that failed
+-- half way.
+function M.mark() return #F.items, #F.warps end
+function M.rewind(items, warps)
+  while #F.items > items do table.remove(F.items) end
+  while #F.warps > warps do table.remove(F.warps) end
+end
 
 local KIND = { glow = 0, streak = 1, puff = 2, drop = 3, leaf = 4, sliver = 5, heart = 6, glint = 7, plus = 8, arrow = 9, note = 10 }
 
@@ -1470,7 +1490,7 @@ local function shut()
   end
 end
 
-local function show(shiftX, shiftY)
+local function show()
   local s = "finish"
   G.setShader(shaders[s]); G.setBlendMode("alpha", "premultiplied"); G.setColor(1, 1, 1, 1)
   send(s, "uScene", size.scene); send(s, "uMons", size.mons); send(s, "uGlow", size.glow1); send(s, "uWarp", size.warp)
@@ -1486,18 +1506,18 @@ local function show(shiftX, shiftY)
   send(s, "uSeats", unpack(seats)); send(s, "uShadow", M.level >= 2 and 0.8 or 0)
   G.origin()
   local d = F.target and 1 or (G.getDPIScale and G.getDPIScale() or 1)
-  G.setScissor(max(0, F.ox / d), max(0, F.oy / d), M.WIDE * F.sx / d, M.TALL * F.sy / d)
-  G.draw(size.fx, shiftX * F.sx / d, shiftY * F.sy / d, 0, F.w / size.fw / d, F.h / size.fh / d)
+  G.setScissor(max(0, F.left / d), max(0, F.top / d), M.WIDE * F.sx / d, M.TALL * F.sy / d)
+  G.draw(size.fx, 0, 0, 0, F.w / size.fw / d, F.h / size.fh / d)
 end
 
 -- Put the frame where the field was going.  Whatever fails, the field itself
 -- is drawn; false says the scene was not.
-function M.close(shiftX, shiftY)
+function M.close()
   if not F then return false end
   local ok, why = pcall(shut)
   G.reset()
   G.setCanvas(F.target)
-  if ok then ok, why = pcall(show, shiftX or 0, shiftY or 0) end
+  if ok then ok, why = pcall(show) end
   if not ok then
     G.reset(); G.setCanvas(F.target); G.setBlendMode("alpha", "premultiplied")
     local d = F.target and 1 or (G.getDPIScale and G.getDPIScale() or 1)

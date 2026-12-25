@@ -62,6 +62,30 @@ stub = setmetatable({
 check(broken.ready(stub) == false and broken.ready(stub) == false, "a shader it cannot build")
 check(depth == 0, "leaves the graphics state as it was")
 check(broken.close() == false, "closing what never opened")
+
+-- A canvas that cannot be made once the stage is built.
+local short = loader()("MoveStage")
+local sent = newproxy and newproxy() or io.stdout
+local shy = false
+depth = 0
+stub = setmetatable({
+  getCanvasFormats = function() return { rgba16f = true, rg16f = true } end,
+  newShader = function() return sent end,
+  newMesh = function() return {} end,
+  newCanvas = function()
+    if shy then error("out of memory", 0) end
+    return { setFilter = function() end, setWrap = function() end }
+  end,
+  getPixelDimensions = function() return 640, 360 end, getCanvas = function() end,
+  transformPoint = function(x, y) return x, y end,
+  push = function() depth = depth + 1 end, pop = function() depth = depth - 1 end,
+}, { __index = function() return function() end end })
+check(short.ready(stub) == true, "a stage that builds", short.fault)
+shy = true
+check(short.open(stub, 3, 0) == false, "cannot open without its canvases")
+check(depth == 0, "and leaves the graphics state as it was")
+check(short.ready(stub) == false and short.close() == false, "and is off from then on")
+
 local tired = loader()("MoveStage")
 for _ = 1, 40 do tired.feel(1 / 60) end
 check(tired.level == 3, "a smooth game keeps the full stage")
@@ -124,7 +148,8 @@ for motif in pairs(Motif.KINDS) do
       if i % 10 == 3 and ok then
         local first = log
         log = {}
-        pcall(Scene.play, spec)
+        local again, trouble = pcall(Scene.play, spec)
+        check(again, motif .. " plays again", trouble)
         local same = #first == #log
         for k = 1, #first do same = same and first[k] == log[k] end
         check(same, motif .. " is the same frame twice")

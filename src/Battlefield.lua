@@ -5734,33 +5734,39 @@ end
 -- Open the stage for this frame when a move is playing and the machine has one.
 -- `ready` is asked on every battle frame, so that building it (once) is not a
 -- hitch in the first move.
-function M.openStage(gfx, layout)
+function M.openStage(gfx, layout, shakeX, shakeY)
   if not (gfx and M.Stage.ready(gfx)) then return false end
   for _, e in ipairs(layout.fx) do
     if M.staged(e) then
       pcall(function() M.Stage.feel(love.timer.getDelta()) end)
-      local ok, open = pcall(M.Stage.open, gfx)
-      if not ok then M.Stage.off(open) end
-      return ok and open == true
+      return M.Stage.open(gfx, shakeX, shakeY)
     end
   end
   return false
 end
 
--- ...and play the frame's moves on it, over the field just drawn.
+-- ...and play the frame's moves on it, over the field just drawn.  Answers the
+-- effects it could not show, for the flat drawings.
 function M.playStage(layout, drawMons)
   local seats = {}
   for _, mon in ipairs(layout.mons) do seats[#seats + 1] = { mon.x, mon.y + 28 } end
   M.outlining = true
   pcall(M.Stage.mons, seats, drawMons)
   M.outlining = false
+  local all, missed = {}, {}
   for _, e in ipairs(layout.fx) do
     if M.staged(e) then
+      all[#all + 1] = e
+      local items, warps = M.Stage.mark()
       local ok, why = pcall(function() M.MoveScene.play(M.motifSpec(layout, e)) end)
-      if not ok then M.Stage.fault = tostring(why) end
+      if not ok then
+        M.Stage.fault = tostring(why)
+        M.Stage.rewind(items, warps)
+        missed[#missed + 1] = e
+      end
     end
   end
-  M.Stage.close()
+  return M.Stage.close() and missed or all
 end
 
 local function drawVfx(layout, e)
@@ -6440,7 +6446,7 @@ function M.draw(battle, ctx, eng)
     pcall(function()
       -- With a move playing, everything down to the next `playStage` lands in
       -- the 3D stage's picture of the field instead of on the screen.
-      layout.staged = M.openStage(gfx, layout)
+      layout.staged = M.openStage(gfx, layout, shakeX, shakeY)
       drawArena(drawGame)
       if hasFx and not layout.staged then pcall(M.drawMoveBackdrops, layout) end
 
@@ -6475,7 +6481,11 @@ function M.draw(battle, ctx, eng)
       -- Balls / poofs sit above the mons (a ball occludes the seat it lands
       -- on) but under the HUD, which never yields the field.
       if hasFx then pcall(drawFieldFx, layout) end
-      if layout.staged then M.playStage(layout, drawMons) end
+      if layout.staged then
+        local missed = M.playStage(layout, drawMons)
+        layout.staged = false
+        for _, e in ipairs(missed) do pcall(drawVfx, layout, e) end
+      end
       -- The weather, over the field and under the HUD, the order the cart
       -- layers its own rain and sandstorm in: Gen 3's `weather` events, and
       -- Gold's RAIN DANCE / SUNNY DAY / SANDSTORM, read off the referee's
