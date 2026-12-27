@@ -170,6 +170,9 @@ local function runGen3(game)
     return cache[name]
   end
   local Battlefield = need("Battlefield")
+  -- What these frames check is measured against the still arena made from the
+  -- game's own tiles, not the 3D places that move on their own.
+  Battlefield.Terrain.wanted = function() return false end
   local Vfx = need("Vfx")
   local Gen3Ui = need("Gen3Ui")
   local Gen3 = need("Gen3")
@@ -789,6 +792,9 @@ return function(game)
   end
   local Mediated = resolve("MediatedBattle")
   local Battlefield = resolve("Battlefield")
+  -- What these frames check is measured against the still arena made from the
+  -- game's own tiles, not the 3D places that move on their own.
+  Battlefield.Terrain.wanted = function() return false end
   local Cast = resolve("Cast")
   local GenMod = resolve("Gen")
   -- The particle catalogue, so this driver can ask for the same look the

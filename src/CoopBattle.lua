@@ -1421,12 +1421,10 @@ function M:enter()
       partyIndex = self.partyIndex,
     })
   end
-  -- Arena load once per fight (Gen1 theatre). Soft-fail if the asset is
-  -- missing -- Battlefield.draw still paints a flat stand-in.
-  if self:usesBattlefield() then
-    self.battlefieldLoaded = true
-    pcall(Battlefield.load, mod)
-  end
+  -- Arena load once per fight (Gen1 theatre), letting go of the last fight's:
+  -- this one may be somewhere else. Soft-fail if the asset is missing --
+  -- Battlefield.draw still paints a flat stand-in.
+  if self:usesBattlefield() then self:ensureBattlefieldLoaded() end
   -- Intro ball chrome + hide ally humans until their Go!/sent-out step.
   -- Trainer theatrical: also hide foes and hold the trainer face through the
   -- appear line (no introSlide / trainer-back). Wild / party-vs-party leave

@@ -40,6 +40,7 @@ local SoloBattle = need("SoloBattle")
 -- Classic 160×144 battle chrome. Owns the option key/label the row below
 -- defines and the two battle screens read.
 local ClassicBattle = need("ClassicBattle")
+local Terrain = need("Terrain")
 local Ui = need("Ui")
 local Overlay = need("Overlay")
 local Sessions = need("Sessions")
@@ -3276,6 +3277,10 @@ function M.install()
     -- that read it cannot drift.
     { key = ClassicBattle.OPTION, label = ClassicBattle.OPTION_LABEL,
       type = "toggle", default = Config.CLASSIC_BATTLE_UI_DEFAULT },
+    -- The arena's 3D places (src/Terrain.lua). On by default; off is the
+    -- arena made from the game's own tiles or battle background. Read at the
+    -- start of each fight.
+    { key = Terrain.OPTION, label = Terrain.OPTION_LABEL, type = "toggle", default = true },
   }
   -- No B TO RUN row on a Gen 3 boot.  The row is the switch for the
   -- movement.speed wrap below, which FireRed, LeafGreen and Emerald never

@@ -45,6 +45,9 @@ src/Vfx.lua          the particle catalogue: which look a move / item / status w
 src/MoveMotif.lua    reads a move (name words, effect, type, power, `extra`) into one of 33 signature effects; no move table
 src/MoveStage.lua    the 3D stage they play on: camera over the painted arena, lit models, GPU particles, glow, warp
 src/MoveScene.lua    how each of the 33 plays on it, and what each type throws about
+src/Terrain.lua      which 3D place a fight stands in, from plain words in the map's name/tileset/kind; the "3D TERRAIN" option
+src/TerrainScene.lua the 19 places: models, ground, light and weather, all original shapes
+src/TerrainStage.lua draws a place once per fight (sun shadows, water, AO, glow) and keeps it moving in one pass a frame
 src/MoveArt.lua      the same effects drawn flat, where the machine has no shaders / half-float canvases
 src/MonArt.lua       monster pics from sprite mods (battle.mon_pic / frontArt) + stand-in for unknown species
 src/MoveExtra.lua    a move row's `extra`: a mod move's effect as bounded data (twin server/lib/moveExtra.js)
