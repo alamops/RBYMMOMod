@@ -4,6 +4,25 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.16] - 2026-12-27
+
+### Added
+
+- **A one-time tip about `SOLO BATTLES`.** The 3D battle places and move effects
+  are drawn on this mod's own battle screen. Wild and trainer fights you have on
+  your own only use it with `SOLO BATTLES` on, and that option is off by default.
+  The first time such a fight ends with it off, the game now says where to turn it
+  on. It shows once per playthrough, and the default has not changed. The README
+  says the same.
+
+### Fixed
+
+- **Vivid Worlds: a wild Pokémon you beat no longer stays on the map** (FireRed,
+  LeafGreen and Emerald). After a win in a `SOLO BATTLES` or co-op fight, Vivid
+  Worlds thought the battle had never opened and put the Pokémon back. This mod's
+  fights now raise the engine's `battle.started` event, and co-op ones
+  `battle.ended` too, so other mods can tell that a battle took place.
+
 ## [1.5.14] - 2026-12-25
 
 ### Added
