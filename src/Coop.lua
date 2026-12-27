@@ -3547,6 +3547,11 @@ function M:onBattleOver(result, game, state, toLearn)
       -- ...and Gold's (M.payTrainerPrize), the same question asked the same way.
       self.engineBattle.amuletCoin = state:amuletCoin2() == true or nil
     end
+    -- A catch reaches the ritual as a plain "win"; the Gen 3 stand says which it
+    -- was in the engine's `battle.ended` (CoopField Stand:finish).
+    if self.engineBattle.gen3Divert then
+      self.engineBattle.caught3 = state ~= nil and state.medEndReason == "catch"
+    end
     self.encounter = { engine = self.engineBattle, game = game }
     self.engineBattle = nil
   end

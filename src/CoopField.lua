@@ -2543,7 +2543,9 @@ function Stand:begin3(by)
     M.wildStart3()
   end
   self.by3 = by == "solo" and "solo" or "coop"
-  self:announce3("battle.started")
+  -- The POKe DUDE's demonstration is nobody's battle: the engine raises no
+  -- start for it either (it goes round BattleBridge.start).
+  if self.tutorial3 ~= "pokedude" then self:announce3("battle.started") end
   return true
 end
 
@@ -2925,7 +2927,13 @@ function Stand:finish(outcome)
   local escaped = escapedWord(outcome)
   local engineResult = won and "win" or (escaped or "lose")
   if self.by3 == "coop" then
-    self:announce3("battle.ended", (won or lost or escaped) and engineResult or "draw")
+    -- In the engine's words for its event, not its continuation's
+    -- (SoloBattle's ENGINE_RESULT3).
+    local word = (won or lost or escaped) and engineResult or "draw"
+    if won and self.caught3 then word = "catch"
+    elseif word == "mon_fled" then word = "fled"
+    elseif word == "teleport_player" then word = "player_teleported" end
+    self:announce3("battle.ended", word)
   end
   local Natives = g3("src.core.game3.scripting.natives")
   if session and Natives and type(Natives.outcome_to_code) == "function" then

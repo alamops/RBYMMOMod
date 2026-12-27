@@ -32,14 +32,14 @@ M.TEXT = "Want the 3D battle\nscenes and moves?\f"
 
 -- ui: src/Ui.lua (`say`).  isOn(): is the SOLO BATTLES row on?
 function M.new(ui, isOn)
-  return setmetatable({ ui = ui, isOn = isOn, pending = false, free = 0, told = false }, M)
+  return setmetatable({ ui = ui, isOn = isOn, pending = false, free = 0 }, M)
 end
 
 -- `battle.ended`.  Only a fight the game's own screen ran counts: one of this
 -- mod's says so on its state, and a link battle is never SOLO BATTLES' to take.
 function M:battleEnded(payload)
   local battle = type(payload) == "table" and payload.battle or nil
-  if self.told or type(battle) ~= "table" then return false end
+  if type(battle) ~= "table" then return false end
   if battle.rbyMmoSolo or battle.rbyMmoCoop then return false end
   if battle.link or battle.kind == "link" then return false end
   if self.isOn() then return false end
@@ -58,7 +58,6 @@ function M:_seen()
 end
 
 function M:_remember()
-  self.told = true
   mod.save:set(Config.SOLO_TIP_KEY, true)
   Store.write(mod, Config.SOLO_TIP_KEY, { shown = true })
 end
@@ -73,9 +72,10 @@ function M:update(dt, game)
   self.free = self.free + (tonumber(dt) or 0)
   if self.free < M.SETTLE then return false end
   self.pending = false
-  if self:_seen() then self.told = true; return false end
+  if self:_seen() then return false end
+  -- A box that would not open is not a tip given: the next fight owes it again.
+  if not self.ui:say(M.TEXT) then return false end
   self:_remember()
-  self.ui:say(M.TEXT)
   return true
 end
 

@@ -27,7 +27,11 @@ local function world()
   local chunk = assert(loadfile("mods/rby_mmo/src/SoloTip.lua"))
   w.Tip = chunk(function(name) return parts[name] end, mod)
   function w.launch()
-    w.tip = w.Tip.new({ say = function(_, text) w.said[#w.said + 1] = text end },
+    w.tip = w.Tip.new({ say = function(_, text)
+      if w.shut then return nil end
+      w.said[#w.said + 1] = text
+      return {}
+    end },
       function() return w.on end)
   end
   function w.run(seconds)
@@ -113,6 +117,22 @@ do
   w.tip:reset()
   w.run(3)
   eq(#w.said, 0, "nor in another save than the one that earned it")
+end
+
+do
+  local w = world()
+  w.shut = true
+  w.tip:battleEnded(WILD)
+  w.run(2)
+  w.shut = false
+  w.tip:battleEnded(WILD)
+  w.run(2)
+  eq(#w.said, 1, "a box that would not open is still owed")
+  w.save, w.store = {}, {}
+  w.tip:reset()
+  w.tip:battleEnded(WILD)
+  w.run(2)
+  eq(#w.said, 2, "and another playthrough in the same launch gets its own")
 end
 
 print(("solo_tip: %d passed, %d failed"):format(passed, failed))

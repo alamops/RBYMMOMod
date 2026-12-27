@@ -4684,6 +4684,30 @@ do
     local unfought = wild()
     unfought:finish("draw")
     eq(#said, 3, "events: a stand the mod never fought says nothing")
+    for outcome, word in pairs({ mon_fled = "fled", teleport_player = "player_teleported",
+                                 run = "run", draw = "draw", win = "catch" }) do
+      local s = wild()
+      s:begin3()
+      s.caught3 = outcome == "win"
+      s:finish(outcome)
+      eq(said[#said].p.result, word, "events: " .. outcome .. " ends as the engine's " .. word)
+    end
+    -- ...and the catch flag through co-op's own ending.
+    for reason, word in pairs({ catch = "catch", ko = "win" }) do
+      local s = wild()
+      local c = Coop.new({ isReady = function() return true end, send = function() end },
+        { say = function() return {} end }, nil, nil, nil)
+      c.party = { count = function() return 2 end }
+      c.engineBattle, c.battle = s, { plan = { kind = "wild" } }
+      s:begin3()
+      c:onBattleOver("win", GAME, { gen3 = true, mode = "coop_wild", medEndReason = reason })
+      eq(said[#said].p.result, word, "events: a co-op " .. reason .. " ends as " .. word)
+    end
+    local count = #said
+    local dude = wild()
+    dude.tutorial3 = "pokedude"
+    dude:begin3("solo")
+    eq(#said, count, "events: the POKe DUDE's demonstration starts no battle")
     Runtime.emit = function() error("a listener's trouble") end
     eq(wild():begin3("solo"), true, "events: an emit that throws does not stop the fight")
     Runtime.wants, Runtime.emit = wants, emit
