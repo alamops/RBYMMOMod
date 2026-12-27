@@ -97,7 +97,7 @@ local function widest(w) local r = 0; for _, m in ipairs((Scar.marks(spec("slam"
 check(widest(5) > widest(1), "a heavier blow leaves a bigger mark")
 
 -- ------- kept, and drawn, on a card that only counts
-local depth, shy = 0, false
+local depth, shy, fails, drawn = 0, false, nil, 0
 local function thing()
   return setmetatable({}, { __index = function(_, k) if k == "release" then return function() end end return function() return true end end })
 end
@@ -106,8 +106,9 @@ getmetatable(shader).__index = function() return function() return true end end
 local card = setmetatable({
   getCanvasFormats = function() return { rgba16f = true } end,
   getSupported = function() return { glsl3 = true, instancing = true } end,
-  newShader = function() return shader end, newMesh = thing,
+  newShader = function(pixel) if fails and fails(pixel) then error("too much for this card", 0) end return shader end, newMesh = thing,
   newCanvas = function() if shy then error("out of memory", 0) end return thing() end,
+  draw = function() drawn = drawn + 1; if fails and fails(drawn) then error("the card gave up", 0) end end,
   push = function() depth = depth + 1 end, pop = function() depth = depth - 1 end,
   transformPoint = function(x, y) return x, y end,
 }, { __index = function() return function() end end })
@@ -158,9 +159,19 @@ check(Terrain.prepare(card, 2, where), "in the same place")
 Terrain.land("a", spec("beam", "FIRE", 4), now + 9001)
 check(place.scars and #place.scars.list == first, "where the same move marks it again")
 
+-- A bigger window in the middle of a fight: the place is drawn again, marks and all.
+local old, had = place, place.scars
+check(Terrain.prepare(card, 3, where), "drawn again, bigger")
+check(Terrain.draw(now + 9002) and depth == 0, "and shown")
+Terrain.land("a2", spec("claw", "NORMAL", 3), now + 9003)
+check(place ~= old and place.scars == had and #had.list > first, "with the marks it had")
+Terrain.reset()
+check(place.scars == nil and Terrain.prepare(card, 3, where), "and the next fight still starts clean")
+check(place.scars == nil, "with none carried over")
+
 -- No memory for the map of marks: the fight goes on.
 Terrain.reset(); said = 0
-Terrain.prepare(card, 2, where)
+Terrain.prepare(card, 3, where)
 Terrain.land("e", spec("slam", "NORMAL", 4), now + 9100)
 shy = true
 local ok, why = pcall(Terrain.draw, now + 9101)
@@ -169,6 +180,53 @@ check(why == true, "and the place itself is still drawn", Terrain.Stage.fault)
 check(said == 1, "it says so once", said)
 Terrain.land("f", spec("slam", "NORMAL", 4), now + 9110)
 check(Terrain.draw(now + 9111) == true and said == 1, "and does not try again", said)
+
+shy = false
+
+-- Whatever else goes wrong with the marks costs only the marks.
+local function afresh() local t = loader()("Terrain"); said, fails = 0, nil; return t end
+local function survives(t, label)
+  check(t.prepare(card, 2, where), label .. ": the place is made", t.Stage.fault)
+  t.land("x", spec("quake", "ROCK", 5), 1); t.land("y", spec("beam", "FIRE", 5), 1)
+  check(t.draw(2) and t.draw(3) and depth == 0, label .. ": and drawn", t.Stage.fault or depth)
+  check(t.Stage.unmarked ~= nil and said == 1, label .. ": the log says so once", said)
+end
+local t = afresh()
+fails = function(pixel) return type(pixel) == "string" and pixel:find("uMarkBox", 1, true) end
+survives(t, "a shader too big")
+t = afresh()
+fails = function(pixel) return type(pixel) == "string" and pixel:find("uGrown", 1, true) end
+survives(t, "no brush for the marks")
+fails = nil
+for _, nth in ipairs({ 1, 2 }) do                -- the brush, then what stands on the ground
+  t = afresh()
+  t.prepare(card, 2, where); drawn = 0
+  t.land("x", spec("quake", "ROCK", 5), 1)
+  if nth == 2 then t.draw(1.01); t.draw(4); drawn = 0 end
+  fails = function(n) return type(n) == "number" and n == nth end
+  check(t.draw(nth == 1 and 2 or 5) and depth == 0, "a failure while drawing marks, " .. nth, t.Stage.fault or depth)
+  check(t.Stage.unmarked ~= nil and said == 1 and t.Stage.fault == nil, "costs only the marks, " .. nth, t.Stage.fault or said)
+  fails = nil
+  check(t.draw(6) and depth == 0, "and the place goes on, " .. nth)
+end
+
+-- What stands along a slanting trail goes out from end to end; stones stay.
+local M2 = loader()("TerrainMarks")
+local s = { ground = {}, sun = { dir = { 0, 0, 1 }, is = { 1, 1, 1 } }, high = { 1, 1, 1 }, low = { 1, 1, 1 }, height = function() return 0 end }
+local slant = { x = 418, y = 100, ox = 220, oy = 190 }
+M2.land(s, spec("beam", "FIRE", 5, slant), 0)
+local flames = {}
+for _, m in ipairs(s.scars.list) do if m.shape == "trail" then for _, p in ipairs(m.stands) do if p.wisp == 0 then flames[#flames + 1] = p end end end end
+M2.land(s, spec("beam", "WATER", 5, slant), 1)
+local out = 0
+for _, p in ipairs(flames) do if p.gone then out = out + 1 end end
+check(#flames > 0 and out == #flames, "water along a burning trail puts all of it out", out .. " of " .. #flames)
+M2.clear(s)
+M2.land(s, spec("quake", "ROCK", 5), 0)
+M2.land(s, spec("quake", "FIRE", 5), 1)
+local stones, lost = 0, 0
+for _, m in ipairs(s.scars.list) do for _, p in ipairs(m.stands) do if p.model == "stone" or p.model == "stone2" then stones = stones + 1; if p.gone then lost = lost + 1 end end end end
+check(stones > 1 and lost == 0, "stones are not burnt away", lost .. " of " .. stones)
 
 if failed > 0 then io.stderr:write(("terrain_scar: %d failed, %d passed\n"):format(failed, passed)); os.exit(1) end
 print(("terrain_scar: %d checks passed"):format(passed))

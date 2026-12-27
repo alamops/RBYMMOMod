@@ -325,7 +325,8 @@ starts, so a map a mod adds gets one too, and every shape in it is original.
 </p>
 <p align="center"><em>Some of the places a battle can stand in</em></p>
 
-Moves change the ground, and the marks stay for the fight: fire burns the grass
+Moves change the ground, and the marks stay for the fight (the oldest make way
+after 40): fire burns the grass
 and melts the snow, ice freezes the ground and the water, quakes crack it open,
 water leaves puddles and puts the fire out. It is for show only, and changes no
 battle rule.

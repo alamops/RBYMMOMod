@@ -17,7 +17,8 @@ here must match `manifest.version`.
   the grass and the water around it.
 - **The marks stay for the whole fight, and work on each other.** Water puts out a
   fire, fire melts ice, and by the end the field shows what happened on it. Fire
-  dies down, ice thaws and puddles dry with time. Every fight starts on clean ground.
+  dies down, ice thaws and puddles dry with time, and in a very long fight the
+  oldest marks make way for new ones. Every fight starts on clean ground.
 - **The place matters.** The same quake opens black cracks in a meadow and glowing
   ones by lava, a gym floor dents less than earth does, and nothing burns under
   water. What a move does is worked out from its kind, type and strength, so moves

@@ -54,6 +54,7 @@ vec2 root(vec2 px, float z) {
   return vec2((px.x - uCam.x) * (1.0 + (y * uCos - z * uCam.w) / uCam.z), y);
 }
 vec4 marksAt(vec2 g) { return Texel(uMarkB, (g - uMarkBox.xy) / uMarkBox.zw); }
+float iceAt(vec2 g) { return Texel(uMarkA, (g - uMarkBox.xy) / uMarkBox.zw).g; }
 // How much of this spot the map speaks for: not its edges, nor what stands tall.
 float marked(vec2 g, float z) {
   vec2 u = (g - uMarkBox.xy) / uMarkBox.zw; vec2 e = min(u, 1.0 - u);
@@ -110,6 +111,17 @@ vec3 land(vec3 col, vec2 g, vec2 uv, float here, float wet, float now) {
   }
   return col;
 }
+]]
+
+-- The same doors with nothing behind them, for a card that cannot take LAND: the
+-- place is drawn as if nothing had ever landed on it.
+M.BARE = [[
+uniform float uMarked;
+vec2 root(vec2 px, float z) { return px; }
+vec4 marksAt(vec2 g) { return vec4(0.0); }
+float iceAt(vec2 g) { return 0.0; }
+float marked(vec2 g, float z) { return 0.0; }
+vec3 land(vec3 col, vec2 g, vec2 uv, float here, float wet, float now) { return col; }
 ]]
 
 -- One mark, into one of the map's pictures.
@@ -416,10 +428,15 @@ function M.land(s, spec, now)
     if m.shape ~= "rings" then
       for _, old in ipairs(all.list) do
         for _, p in ipairs(old.stands) do
-          local near = ((p.x - m.x) / m.rx) ^ 2 + ((p.y - m.y) / m.ry) ^ 2 < 1.1
+          local dx, dy = p.x - m.x, p.y - m.y
+          if m.shape == "trail" then   -- it lies along its turn, as what stands on it does
+            local c, d = cos(m.turn), sin(m.turn)
+            dx, dy = dx * c + dy * d, dy * c - dx * d
+          end
+          local near = (dx / m.rx) ^ 2 + (dy / m.ry) ^ 2 < 1.1
           if near and not p.gone then
             if p.hot and (m.heat == 0) then p.gone = m.born
-            elseif p.model and p.model ~= "stone" and ((m.heat or 0) > 0.5 or (m.dig or 0) > 0.45) then p.gone = m.born end
+            elseif p.model and p.model ~= "stone" and p.model ~= "stone2" and ((m.heat or 0) > 0.5 or (m.dig or 0) > 0.45) then p.gone = m.born end
           end
         end
       end
@@ -472,8 +489,17 @@ end
 function M.clear(s)
   local all = s and s.scars
   if not all then return end
-  for _, k in ipairs({ "a", "b", "c" }) do if all[k] then pcall(all[k].release, all[k]) end end
+  for _, k in ipairs({ "a", "b", "c" }) do if all[k] then pcall(all[k].release, all[k]); all[k] = nil end end
   s.scars = nil
+end
+
+-- The marks without their pictures, for the same place drawn again at another
+-- size in the middle of a fight.  `s` is left with none.
+function M.take(s)
+  local all = s and s.scars
+  M.clear(s)
+  if all then all.stale, all.look = true, nil end
+  return all
 end
 
 -- 1 to 0 over a mark's last third.
@@ -482,6 +508,8 @@ local function left(born, life, now)
   return 1 - clamp((now - born - life * 0.35) / (life * 0.65), 0, 1)
 end
 
+local MELTWATER = 60         -- seconds until what the ice left has dried
+
 local function stamp(m, now, layer, paint, whole)
   send("mark", "uLayer", layer); send("mark", "uShape", Scar.SHAPES[m.shape] or 0)
   send("mark", "uPaint", paint); send("mark", "uWhole", whole or 0)
@@ -489,8 +517,7 @@ local function stamp(m, now, layer, paint, whole)
   send("mark", "uGrown", 1 - (1 - k) ^ 3)
   send("mark", "uRays", m.rays); send("mark", "uThick", m.thick); send("mark", "uWild", m.wild); send("mark", "uSeed", m.seed)
   send("mark", "uSize", { m.rx, m.ry }); send("mark", "uDig", { m.dig or 0, m.lip or 0 })
-  G.push(); G.translate(m.x, m.y); G.rotate(m.turn); G.scale(m.rx * 1.35 * 2, m.ry * 1.35 * 2); G.translate(-0.5, -0.5)
-  G.draw(mesh.page); G.pop()
+  G.draw(mesh.page, m.x, m.y, m.turn, m.rx * 1.35 * 2, m.ry * 1.35 * 2, 0.5, 0.5)
 end
 
 -- Bring the map up to date.  Every frame while something is spreading, a few
@@ -524,11 +551,12 @@ function M.update(s, now)
       local burn, ice, wet = m.burn, m.ice, m.wet
       if not (burn or ice or wet) then return end
       local melt, dry = left(m.born, m.thaw, now), left(m.born, m.dry, now)
-      if (ice or 0) > 0 and melt > 0 and m.thaw or (wet or 0) > 0 and dry > 0 then all.fading = true end
+      local drain = m.thaw and left(m.born + m.thaw, MELTWATER, now) or 1
+      if (ice or 0) > 0 and m.thaw and drain > 0 or (wet or 0) > 0 and dry > 0 then all.fading = true end
       G.setBlendMode("alpha", "premultiplied"); G.setColorMask(burn ~= nil, ice ~= nil, wet ~= nil, true)
-      -- What thaws is left wet.
+      -- What thaws is left wet, and dries in its turn.
       local soaked = wet or 0
-      if (ice or 0) > 0 then soaked = max(soaked, (1 - melt) * 0.55) end
+      if (ice or 0) > 0 then soaked = max(soaked, (1 - melt) * 0.55 * drain) end
       stamp(m, now, 0, { burn or 0, (ice or 0) * melt, soaked * ((wet or 0) > 0 and dry or 1), 1 }, ice and 1 or 0)
     end)
     into(all.b, function(m)

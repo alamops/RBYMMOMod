@@ -506,7 +506,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   vec2 ground = root(px, is.g > 0.01 ? 0.0 : z);
   float here = is.b > 0.5 ? 0.0 : marked(ground, z), frozen = 0.0;
   if (here > 0.0) {
-    frozen = smoothstep(0.35, 0.6, Texel(uMarkA, (ground - uMarkBox.xy) / uMarkBox.zw).g) * here;
+    frozen = smoothstep(0.35, 0.6, iceAt(ground)) * here;
     off *= 1.0 - max(frozen, marksAt(ground).g * step(is.g, 0.01));
   }
   vec2 at = uv + off * uTexel;
@@ -784,11 +784,32 @@ local function page(w, h, format, extra)
   return c
 end
 
+-- Moves mark the ground, and nothing of the battle hangs on it: a machine that
+-- cannot make the marks keeps the place without them.  `unmarked` says why.
+M.unmarked = nil
+local function spare(s, why)
+  Marks.clear(s)
+  if M.unmarked then return end
+  M.unmarked = tostring(why)
+  if mod.log then
+    mod.log:warn("moves cannot mark the battle terrain here (%s); the terrain itself is unchanged, and updating the graphics driver may bring the marks back", M.unmarked)
+  end
+end
+
 local function build(gfx)
   G = gfx
+  M.unmarked = nil
   for name, src in pairs(SRC) do
     local sh
-    if src.vertex then sh = gfx.newShader(src.pixel, src.vertex) else sh = gfx.newShader(src.pixel) end
+    local function compile(pixel) if src.vertex then return gfx.newShader(pixel, src.vertex) end return gfx.newShader(pixel) end
+    local from, to = src.pixel:find(Marks.LAND, 1, true)
+    if from then
+      local ok, got = pcall(compile, src.pixel)
+      if ok then sh = got else
+        sh = compile(src.pixel:sub(1, from - 1) .. Marks.BARE .. src.pixel:sub(to + 1))
+        spare(nil, got)
+      end
+    else sh = compile(src.pixel) end
     if type(sh) ~= "userdata" then error("no shaders here", 0) end
     shaders[name], known[name] = sh, {}
   end
@@ -804,7 +825,8 @@ local function build(gfx)
   bake("noise", noise, 256):setWrap("repeat", "repeat")
   bake("leaf", shaders.leaf, 128)
   mesh.grass = patch(gfx)
-  Marks.build(gfx, tex.noise)
+  local ok, why = pcall(Marks.build, gfx, tex.noise)
+  if not ok then spare(nil, why) end
   local motes = {}
   for i = 1, 90 do
     for _, q in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } }) do
@@ -1030,7 +1052,12 @@ local function paint(s, k)
     end
     s.picture, s.is = picture()
     -- The same place with the grass gone, for where a move takes it off.
-    if s.grass then bald = true; s.bare = picture() end
+    -- Without it the grass stays under the marks.
+    if s.grass and not M.unmarked then
+      bald = true
+      local got, bare = pcall(picture)
+      s.bare = got and bare or nil
+    end
   end)
   G.setCanvas()
   for _, c in ipairs(trash) do pcall(c.release, c) end
@@ -1079,17 +1106,7 @@ end
 
 local MOTE = { light = 0, leaf = 1, flake = 2, bubble = 3 }
 
--- A move lands on the place: mark it.  Nothing of the battle hangs on this, so a
--- mark that cannot be made is only left out, and a machine that cannot make them
--- keeps the place as it was: `unmarked` says why.
-M.unmarked = nil
-local function spare(s, why)
-  M.unmarked = tostring(why)
-  Marks.clear(s)
-  if mod.log then
-    mod.log:warn("moves cannot mark the battle terrain here (%s); the terrain itself is unchanged, and updating the graphics driver may bring the marks back", M.unmarked)
-  end
-end
+-- A move lands on the place: mark it.
 function M.land(s, spec, now)
   if M.unmarked then return false end
   local ok, why = pcall(Marks.land, s, spec, now)
@@ -1098,6 +1115,7 @@ function M.land(s, spec, now)
 end
 
 function M.clear(s) Marks.clear(s) end
+function M.take(s) return Marks.take(s) end
 
 -- Over the arena, wherever the caller's transform puts it.
 function M.show(s, now)
@@ -1115,9 +1133,16 @@ function M.show(s, now)
     send(n, "uAir", { e.wind or 0, e.clouds or 0, e.shadows or 0, e.caustics or 0 })
     send(n, "uBeams", full(e.beams or { 0, 0, 0, 0 })); send(n, "uCloud", e.cloud or { 1, 1, 1 }); send(n, "uGlint", e.glint or { 1, 1, 1 })
     send(n, "uBeat", e.beat or 1)
-    Marks.tell(s, function(what, ...) send(n, what, ...) end, now)
+    local function tell(what, ...) send(n, what, ...) end
+    local told, lost2 = pcall(Marks.tell, s, tell, now)
+    if not told then spare(s, lost2); Marks.tell(s, tell, now) end      -- with none left: nothing marked
     G.draw(s.picture, -M.PAD, -M.PAD, 0, 1 / s.k, 1 / s.k)
-    Marks.over(s, now, M.level < 2)
+    if s.scars then
+      G.push("all")
+      local stood, lost3 = pcall(Marks.over, s, now, M.level < 2)
+      G.pop()
+      if not stood then spare(s, lost3) end
+    end
     local m = M.level >= 2 and e.motes
     if m then
       n = "motes"
