@@ -4378,7 +4378,7 @@ function M:awaitChoiceAck(action)
   self.choiceAck = nil
   if self.ownSlots or self.phase ~= "wait" then return end
   local transport = self.transport
-  local number = type(transport.ping) == "function" and transport:ping()
+  local number = transport and type(transport.ping) == "function" and transport:ping()
   if number then self.choiceAck = { action = action, ping = number } end
 end
 
