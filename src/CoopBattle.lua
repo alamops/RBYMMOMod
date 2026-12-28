@@ -4253,6 +4253,7 @@ function M:commit(action)
   end
   -- Your own answer is in, whoever else's is not -- which is what keeps the
   -- wait line from naming the person reading it.
+  local answered = self.acted and self.acted[action.slot] == true
   self:markActed(action.slot)
   -- ------- and on the mediated path that is the whole of it
   --
@@ -4277,6 +4278,9 @@ function M:commit(action)
       return ok
     end
     remember()
+    -- A seat the referee had already answered for itself (a recharge turn) gets
+    -- no second `chose`, so there is nothing to listen for.
+    if not answered then self:awaitChoiceAck(action) end
     return ok
   end
   remember()
@@ -4300,6 +4304,60 @@ function M:commit(action)
     self.pending[action.slot] = action
     return self:tryResolve()
   end
+end
+
+-- ------- a choice the referee turned down
+--
+-- The referee answers every choice it takes with a `chose` for that seat, and
+-- says nothing at all about one it refuses: a switch while the monster is
+-- wrapped, a disabled move, a medicine with nothing to cure. This screen has
+-- closed its menu by then, so a refusal used to leave the player on "waiting
+-- for others" until the turn's own clock ran out (issue #133).
+--
+-- So a ping goes out right behind the choice. The hub answers in order: a pong
+-- with no `chose` ahead of it means the choice was refused, however slow the
+-- connection is, and only then does the menu open again. Reopening it on a
+-- guess could file the retry into the next turn.
+--
+-- Solo doubles hear their referee's refusal directly (`refuseOwn`).
+function M:awaitChoiceAck(action)
+  self.choiceAck = nil
+  if self.ownSlots or self.phase ~= "wait" then return end
+  local transport = self.transport
+  local number = type(transport.ping) == "function" and transport:ping()
+  if number then self.choiceAck = { action = action, ping = number } end
+end
+
+function M:tickChoiceAck()
+  local ack = self.choiceAck
+  if not ack or not self.transport:heard(ack.ping) then return end
+  self.choiceAck = nil
+  if self.phase ~= "wait" then return end
+  self.pendingItem, self.pendingItemSlot = nil, nil
+  self:unmarkActed(ack.action.slot)
+  self:say(self:choiceRefusedLine(ack.action))
+  self.phase = "messages"
+  self.after = "choose"
+end
+
+-- What to tell a player whose choice was refused. The referee gives no reason,
+-- so only the two that have one likely cause name it; on Gen 3 those are the
+-- cart's own lines, read from the player's text.
+function M:choiceRefusedLine(action)
+  if action.kind == "switch" then
+    local slot = self:mySlot()
+    local mon = slot and (slot.battler and slot.battler.mon
+      or slot.party and slot.party[slot.active])
+    local name = tostring((self.gen3 and mon
+      and Sheet3.displayName(mon, tonumber(mon.species or mon.speciesId)))
+      or (slot and slot.battler and slot.battler.name) or "It")
+    return (self.gen3 and Gen3.battleText("gText_PkmnCantSwitchOut",
+        { stringVars = { name } }))
+      or ("%s can't be\nswitched out!"):format(name)
+  end
+  if action.kind == "run" then return "Can't escape!" end
+  if action.kind == "item" then return Mediated.NO_EFFECT_LINE end
+  return "That can't be\nchosen right now!"
 end
 
 -- Everything the host is still waiting on, filled in for the slots nobody is
@@ -10785,6 +10843,7 @@ function M:tickStalls(dt)
   -- much.
   if self.mediated then
     self.waitShown = (self.waitShown or 0) + (dt or 0)
+    self:tickChoiceAck()
     return
   end
 
@@ -12611,6 +12670,7 @@ function M:onBattleEvent(msg)
   if msg.t == "chose" then
     local index = self:medSlotOf(msg)
     if index then self:markActed(index) end
+    if index ~= nil and index == self.mine then self.choiceAck = nil end
     return true
   end
   if msg.t == "unchose" then
@@ -13071,6 +13131,7 @@ function M:medFlush()
   -- so `acted` and the wait countdown do not stick across turn boundaries that
   -- carried no narration rows (damage-only turns, reconnect waits, etc.).
   self.acted = nil
+  self.choiceAck = nil
   self.waitShown = 0
   -- Hub refused the pending item (never debited) or spend already landed.
   self.pendingItem = nil
@@ -13455,6 +13516,8 @@ function M:onTransportLost()
   if self.awaitingReconnect then return end
   self.awaitingReconnect = true
   self.reconnectSent = false
+  -- The `chose` or the pong may be lost with the link, so neither is waited for.
+  self.choiceAck = nil
   self:say("Connection lost.\nWaiting to reconnect...")
 end
 

@@ -66,6 +66,15 @@ here must match `manifest.version`.
 - If your join arrives just after your friend gave up waiting, or a co-op battle
   can't start because a player or the server went quiet, you get your game back
   after a few seconds with a message. Before, you had to restart. (#131)
+## [1.5.19] - 2026-12-28
+
+### Fixed
+
+- **A refused choice no longer stalls a co-op battle.** Trying to swap out a
+  wrapped Pokémon left you on "waiting for others" until the turn timer ran out,
+  because the battle turned the swap down without telling your screen. Now you
+  are told the Pokémon can't be swapped and your menu opens again. The same goes
+  for any other choice the battle won't take, such as a disabled move. (#133)
 
 ## [1.5.14] - 2026-12-25
 
