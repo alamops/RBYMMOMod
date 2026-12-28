@@ -4307,51 +4307,30 @@ end
 -- closed its menu by then, so a refusal used to leave the player on "waiting
 -- for others" until the turn's own clock ran out (issue #133).
 --
--- So the `chose` is waited for. When it has not come in COOP_CHOICE_ACK the
--- choice is taken as refused: the player is told, and the menu opens again. A
--- `chose` that was only slow puts the screen back where it was
--- (`settleChoiceAck`), so a bad connection costs a line and never a turn.
+-- So a ping goes out right behind the choice. The hub answers in order: a pong
+-- with no `chose` ahead of it means the choice was refused, however slow the
+-- connection is, and only then does the menu open again. Reopening it on a
+-- guess could file the retry into the next turn.
 --
 -- Solo doubles hear their referee's refusal directly (`refuseOwn`).
 function M:awaitChoiceAck(action)
+  self.choiceAck = nil
   if self.ownSlots or self.phase ~= "wait" then return end
-  self.choiceAck = { action = action, clock = 0 }
+  local transport = self.transport
+  local number = type(transport.ping) == "function" and transport:ping()
+  if number then self.choiceAck = { action = action, ping = number } end
 end
 
-function M:tickChoiceAck(dt)
+function M:tickChoiceAck()
   local ack = self.choiceAck
-  if not ack or ack.refused then return end
-  if self.phase ~= "wait" then
-    self.choiceAck = nil
-    return
-  end
-  ack.clock = ack.clock + dt
-  if ack.clock < Config.COOP_CHOICE_ACK then return end
-
-  ack.refused = true
-  -- Kept rather than dropped: a late `chose` means the item is on its way.
-  ack.item, ack.itemSlot = self.pendingItem, self.pendingItemSlot
+  if not ack or not self.transport:heard(ack.ping) then return end
+  self.choiceAck = nil
+  if self.phase ~= "wait" then return end
   self.pendingItem, self.pendingItemSlot = nil, nil
   self:unmarkActed(ack.action.slot)
   self:say(self:choiceRefusedLine(ack.action))
   self.phase = "messages"
   self.after = "choose"
-end
-
--- Our own seat's `chose` has landed.
-function M:settleChoiceAck()
-  local ack = self.choiceAck
-  self.choiceAck = nil
-  if not (ack and ack.refused) then return end
-  -- Slow, not refused: the turn is spent after all, so the menu that was
-  -- reopened for it closes again.
-  self.pendingItem, self.pendingItemSlot = ack.item, ack.itemSlot
-  self.itemPick, self.passAction, self.runAsk = nil, nil, nil
-  if self.phase == "messages" then
-    self.after = "wait"
-  else
-    self.phase = "wait"
-  end
 end
 
 -- What to tell a player whose choice was refused. The referee gives no reason,
@@ -10857,7 +10836,7 @@ function M:tickStalls(dt)
   -- much.
   if self.mediated then
     self.waitShown = (self.waitShown or 0) + (dt or 0)
-    self:tickChoiceAck(dt or 0)
+    self:tickChoiceAck()
     return
   end
 
@@ -12684,7 +12663,7 @@ function M:onBattleEvent(msg)
   if msg.t == "chose" then
     local index = self:medSlotOf(msg)
     if index then self:markActed(index) end
-    if index ~= nil and index == self.mine then self:settleChoiceAck() end
+    if index ~= nil and index == self.mine then self.choiceAck = nil end
     return true
   end
   if msg.t == "unchose" then
@@ -13530,7 +13509,7 @@ function M:onTransportLost()
   if self.awaitingReconnect then return end
   self.awaitingReconnect = true
   self.reconnectSent = false
-  -- A `chose` may be lost with the link, so its absence says nothing now.
+  -- The `chose` or the pong may be lost with the link, so neither is waited for.
   self.choiceAck = nil
   self:say("Connection lost.\nWaiting to reconnect...")
 end

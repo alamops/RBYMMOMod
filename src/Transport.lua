@@ -48,6 +48,8 @@ function M.new()
     lastPing = 0,
     lastHeard = 0,
     clock = 0,
+    pings = 0,
+    pongs = 0,
   }, M)
 end
 
@@ -65,6 +67,7 @@ function M:attach(net)
   self.state = "connecting"
   self.error = nil
   self.clock, self.lastHeard, self.lastPing = 0, 0, 0
+  self.pings, self.pongs = 0, 0
   return true
 end
 
@@ -90,6 +93,7 @@ function M:connect(address)
   self.state = "connecting"
   self.error = nil
   self.clock, self.lastHeard, self.lastPing = 0, 0, 0
+  self.pings, self.pongs = 0, 0
   return true
 end
 
@@ -111,6 +115,21 @@ function M:send(msgType, payload)
   msg.type = msgType
   self.net:send(msg)
   return true
+end
+
+-- A ping, numbered: `heard(number)` is true once the hub has answered it.
+--
+-- The hub reads and answers one connection in order, so by then it has also
+-- dealt with everything sent before the ping, and whatever it had to say about
+-- that is in the same or an earlier batch of M:update.
+function M:ping()
+  if not self:send(Wire.PING, {}) then return nil end
+  self.pings = self.pings + 1
+  return self.pings
+end
+
+function M:heard(number)
+  return self.pongs >= number
 end
 
 function M:fail(reason)
@@ -145,7 +164,7 @@ function M:update(dt)
     if type(msg) == "table" and type(msg.type) == "string" then
       self.lastHeard = self.clock
       if msg.type == Wire.PONG then
-        -- liveness only; nothing downstream cares
+        self.pongs = self.pongs + 1
       else
         out[#out + 1] = msg
       end
@@ -156,7 +175,7 @@ function M:update(dt)
 
   if self.clock - self.lastPing >= Config.PING_INTERVAL then
     self.lastPing = self.clock
-    self:send(Wire.PING, {})
+    self:ping()
   end
 
   if self.state == "ready" and self.clock - self.lastHeard > Config.TIMEOUT then

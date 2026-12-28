@@ -911,6 +911,14 @@ local function transportFor(hub, client)
       self.sent[#self.sent + 1] = payload
       hub:receive(client, payload)
     end,
+    pings = 0,
+    pongs = 0,
+    ping = function(self)
+      self.pings = self.pings + 1
+      hub:receive(client, { type = Wire.PING })
+      return self.pings
+    end,
+    heard = function(self, number) return self.pongs >= number end,
   }
 end
 
@@ -929,6 +937,8 @@ local function deliver(peer, screen)
     elseif msg.type == Wire.BATTLE_OUTCOME then
       local clean = Wire.battleOutcome(msg)
       if clean then screen:onBattleOutcome(clean) end
+    elseif msg.type == Wire.PONG then
+      screen.transport.pongs = screen.transport.pongs + 1
     end
   end
 end
@@ -1551,7 +1561,7 @@ local function wildFight(opts)
     mode = "coop_wild", transport = guestT, battleId = opts.id, selfId = bob.id }))
   host:enter()
   guest:enter()
-  local h = { hub = hub, host = host, guest = guest, hostT = hostT,
+  local h = { hub = hub, host = host, guest = guest, hostT = hostT, annPeer = annPeer,
               record = hub.battles[opts.id] }
   function h.pump()
     deliver(annPeer, host)
@@ -1647,10 +1657,11 @@ do
   h.host:commit({ slot = 1, kind = "switch", index = 2 })
   eq(h.host.phase, "wait", "refused choice: the switch was sent")
   eq(fighter.choice, nil, "refused choice: ...and the referee would not take it")
-  h.host:tickStalls(1)
-  eq(h.host.phase, "wait", "refused choice: a round trip is allowed for")
-  h.host:tickStalls(1.1)
-  eq(h.host.phase, "messages", "refused choice: the wait ends")
+  h.host:tickStalls(30)
+  eq(h.host.phase, "wait", "refused choice: nothing is guessed while the hub is silent")
+  deliver(h.annPeer, h.host)
+  h.host:tickStalls(0)
+  eq(h.host.phase, "messages", "refused choice: the hub's answer ends the wait")
   local said = h.host.messages[#h.host.messages]
   said = type(said) == "table" and said.text or said
   check(tostring(said):find("<CART>", 1, true) ~= nil,
@@ -1667,20 +1678,33 @@ do
   h.pump()
   eq(h.host.phase, "choose", "refused choice: the next turn opens as usual")
 
-  -- A `chose` that was slow, not missing.
+  -- Accepted, but the hub's word is slow: the menu must not reopen, or a retry
+  -- would be filed into the turn after.
   h.host:commit({ slot = 1, move = 1, target = 3 })
-  h.host:tickStalls(3)
-  settle(h.host)
-  eq(h.host.phase, "choose", "slow answer: the menu had reopened")
-  h.pump()
-  eq(h.host.phase, "wait", "slow answer: ...and closes when the hub's word arrives")
   h.guest:commit({ slot = 2, move = 1, target = 3 })
+  local turn = h.record.sim.turn
+  h.host:tickStalls(30)
+  eq(h.host.phase, "wait", "slow answer: the menu stays closed")
   h.pump()
-  eq(h.host.phase, "choose", "slow answer: the turn was played once")
+  eq(h.host.phase, "choose", "slow answer: the next turn opens when it arrives")
+  eq(h.record.sim.turn, turn, "slow answer: ...and nothing was filed into it")
+
+  -- The real transport numbers its pings the same way.
+  local inbox = {}
+  local link = need("Transport").new()
+  link:attach({ send = function() end, update = function() end, close = function() end,
+                poll = function() local got = inbox; inbox = {}; return got end })
+  local first, second = link:ping(), link:ping()
+  eq(link:heard(first), false, "ping: not answered yet")
+  inbox = { { type = Wire.PONG } }
+  link:update(0)
+  eq(link:heard(first), true, "ping: answered")
+  eq(link:heard(second), false, "ping: ...but only the first")
 
   -- A dropped link says nothing about the choice.
   h.host:commit({ slot = 1, kind = "switch", index = 2 })
   h.host:onTransportLost()
+  deliver(h.annPeer, h.host)
   h.host:tickStalls(5)
   eq(h.host.phase, "wait", "lost link: the choice is not called refused")
 end
