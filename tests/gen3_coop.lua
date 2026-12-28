@@ -1537,6 +1537,32 @@ do
   eq(FakeBag.get(SESSION.bag, 13), 1, "ally item: a use with no effect spends nothing")
   eq(host.pendingItem, nil, "ally item: ...and is not still owed")
 
+  -- turn 5: the referee will not take it at all (it knows of no such monster),
+  -- and says so with silence -- the menu comes back, and nothing is spent
+  local benched = table.remove(simBob.mons, 2)
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  eq(host.phase, "wait", "ally item, refused: it was sent")
+  eq(record.sim.byId[ann.id].choice, nil, "ally item, refused: ...and not taken")
+  deliver(annPeer, host)
+  host:tickStalls(0)
+  eq(host.phase, "messages", "ally item, refused: the player is told")
+  settle(host)
+  eq(host.phase, "choose", "ally item, refused: the menu is back")
+  eq(host.pendingItem, nil, "ally item, refused: nothing is owed")
+  eq(FakeBag.get(SESSION.bag, 13), 1, "ally item, refused: nothing is spent")
+  simBob.mons[2] = benched
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  check(record.sim.byId[ann.id].choice ~= nil, "ally item, refused: a second try is filed")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(FakeBag.get(SESSION.bag, 13), 0, "ally item, refused: ...and that one is paid for")
+
   -- BOB is wiped out, and a REVIVE brings him back into the fight
   simBob.mons[1].hp, simBob.mons[2].hp = 1, 0
   simBob.b.mon.hp = 1
