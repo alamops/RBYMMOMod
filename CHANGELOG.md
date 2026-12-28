@@ -4,6 +4,19 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.17] - 2026-12-28
+
+### Fixed
+
+- **A co-op join that goes wrong no longer leaves you stuck on an empty
+  screen.** On FireRed, LeafGreen and Emerald, a second wild encounter that came
+  up while you were joining your friend's fight left its screen behind when the
+  co-op battle was over, with no Pokémon on it and no button that worked. It is
+  now put aside and fought afterwards. (#131)
+- If your join arrives just after your friend gave up waiting, or a co-op battle
+  can't start because a player or the server went quiet, you get your game back
+  after a few seconds with a message. Before, you had to restart. (#131)
+
 ## [1.5.14] - 2026-12-25
 
 ### Added

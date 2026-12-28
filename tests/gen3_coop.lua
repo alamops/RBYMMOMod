@@ -4137,6 +4137,128 @@ do
   eq(#queued, 0, "with nothing left queued")
 end
 
+-- Issue #131: a join that goes wrong left a player with an empty screen and
+-- nothing to press.
+do
+  local function count(sent, kind)
+    local n = 0
+    for _, m in ipairs(sent) do if m.kind == kind then n = n + 1 end end
+    return n
+  end
+  local function offer(coop, battle)
+    coop:onOffer(GAME, { from = "p2", name = "BOB", battle = battle, label = "PIDGEY",
+                         map = "FR_ROUTE_1", mode = "coop_wild" }, "FR_ROUTE_1")
+  end
+  local function wild()
+    local started = 0
+    local stand = CoopField.wildStand3({ species = "PIDGEY", speciesId = 16, level = 4 },
+      { game = GAME, mapId = "FR_ROUTE_1", fightAlone = function() started = started + 1 end })
+    stand:push(GAME)
+    return stand, function() return started end
+  end
+  local function seated(id, battle, mode)
+    return { id = id, side = "a", host = "p2", battle = battle, mode = mode,
+             allies = { { id = "p2", name = "BOB" }, { id = "me", name = "ANN" } } }
+  end
+  local function field()
+    local mine = assert(CoopBattle.packParty(SESSION.party, GAME))
+    local bobs = assert(CoopBattle.packParty({ monOf(16, 5) }, GAME))
+    local foe = assert(CoopBattle.packParty({ monOf(16, 3) }, GAME))
+    return { from = "p2", payload = { t = "field", field = { slots = {
+      { side = "a", owner = "p2", name = "BOB", party = bobs },
+      { side = "a", owner = "me", name = "ANN", party = mine },
+      { side = "b", name = "PIDGEY", party = foe },
+    } } } }
+  end
+
+  -- The join and the partner's six seconds cross on the wire.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  local coop, sent, toasts = coopWith(true)
+  local stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "late join: a wild wait is out")
+  coop:update(10, GAME)
+  eq(toasts[#toasts], "BOB couldn't\njoin!", "late join: the player is told and fights alone")
+  eq(started(), 1, "late join: ...in the cart's own battle")
+  coop:onJoined(GAME, { id = "p2", name = "BOB", plan = "c1" })
+  eq(count(sent, Wire.COOP_LEAVE), 1, "late join: the partner is let go, not left waiting")
+  eq(coop.running, false, "late join: ...and nothing starts here")
+
+  -- A second encounter between our join and the hub's answer.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop, sent = coopWith(true)
+  coop.ui.pushState = function(_, game, state)
+    return Gen3Ui.pushScreen(game, "RbyMmoCoopBattle", state, {})
+  end
+  coop.here = function() return "FR_ROUTE_1" end
+  offer(coop, "FR_ROUTE_1|16|3")
+  eq(count(sent, Wire.COOP_JOIN), 1, "second encounter: the partner's fight is joined")
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "second encounter: one of our own comes up")
+  coop:onBattle(GAME, seated("c2", "FR_ROUTE_1|16|3", "coop_wild"))
+  eq(count(sent, Wire.COOP_CANCEL), 1, "second encounter: its offer is taken back")
+  coop:onMessage(GAME, field())
+  local screen = coop.state
+  check(screen ~= nil, "second encounter: the co-op battle opens")
+  eq(Gen3Ui.has(stand), false, "second encounter: its cover is not left on the field")
+  eq(started(), 0, "second encounter: ...and it does not start under the co-op battle")
+
+  -- The hub never opens the fight.
+  local shown = 0
+  for _ in pairs(screen.introHide or {}) do shown = shown + 1 end
+  check(shown > 0, "silent hub: the field is empty until the hub speaks")
+  for _ = 1, 9 do screen:update(2) end
+  eq(screen.result, nil, "silent hub: it is given time")
+  for _ = 1, 80 do screen:update(2) end
+  eq(screen.result, "draw", "silent hub: then the battle ends instead of standing empty")
+  eq(coop.state, nil, "silent hub: ...and the player is back on the field")
+  coop:update(0.1, GAME)
+  CoopField.pump3(0.1)
+  eq(started(), 1, "second encounter: it is fought once the co-op battle is over")
+  coop:update(0.1, GAME)
+  CoopField.pump3(0.1)
+  eq(started(), 1, "second encounter: ...once")
+
+  -- The same, ending in a blackout: nobody is thrown into another fight.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop = coopWith(true)
+  stand, started = wild()
+  coop.encounter = { engine = stand, game = GAME, map = "FR_ROUTE_1" }
+  eq(coop:setAside(nil), true, "blackout: an encounter is set aside")
+  coop:onBattleOver("loss", GAME, {}, nil)
+  coop:update(0.1, GAME)
+  CoopField.pump3(100)
+  eq(started(), 0, "blackout: the encounter is not fought")
+  eq(recorded("respawn"), 1, "blackout: ...and the player goes to the heal location")
+
+  -- The partner never sends what the battle is built from.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop, sent = coopWith(true)
+  coop:onBattle(GAME, seated("c3", "FR_ROUTE_1|16|3", "coop_wild"))
+  coop:update(10, GAME)
+  eq(coop.running, true, "silent partner: they are given time")
+  coop:update(6, GAME)
+  eq(coop.running, false, "silent partner: then the player is free again")
+  eq(count(sent, Wire.COOP_LEAVE), 1, "silent partner: ...and the hub is told")
+
+  -- A trainer we tried to join from, and the partner had already gone in.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop = coopWith(true)
+  local trainer, _, fought = trainerStand(326)
+  trainer:push(GAME)
+  FakeVm.running = true
+  coop.offer = { from = "p2", name = "BOB", battle = "FR_ROUTE_1|t|326", map = "FR_ROUTE_1" }
+  eq(coop:onTrainerBattle(GAME, trainer, "FR_ROUTE_1"), true, "too late: the join is sent")
+  coop:onOfferEnd({ reason = "alone" })
+  eq(fought(), 1, "too late: the trainer is fought alone, not stood in front of")
+  eq(Gen3Ui.has(trainer), false, "too late: ...with the cover down")
+  FakeVm.running = false
+end
+
 do
   -- #3: a won trainer fight with this player's own team wiped: no whiteout
   -- (pret never whites out a won battle), and the beaten-script completes.

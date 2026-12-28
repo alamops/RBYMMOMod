@@ -565,6 +565,12 @@ M.COOP_WAIT_HINT = 5
 -- while several players are still choosing.
 M.COOP_WAIT_ROTATE = 3
 
+-- How long an agreed co-op battle may take to assemble (every party in, the
+-- field built) before it is called off, and how long its screen may then wait
+-- for the hub to open it. Both are a second on a working connection.
+M.COOP_ASSEMBLE_TIMEOUT = 15
+M.COOP_READY_TIMEOUT = 20
+
 M.COOP_TURN_TIMEOUT = 60
 
 -- How long a replayer waits on a silent host.
