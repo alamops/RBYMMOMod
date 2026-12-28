@@ -41,6 +41,19 @@ here must match `manifest.version`.
   Worlds thought the battle had never opened and put the Pokémon back. This mod's
   fights now raise the engine's `battle.started` event, and co-op ones
   `battle.ended` too, so other mods can tell that a battle took place.
+## [1.5.18] - 2026-12-28
+
+### Fixed
+
+- **Two wild battles no longer start on top of each other.** On FireRed,
+  LeafGreen and Emerald, an encounter that came up while you were joining your
+  friend's battle opened its own battle under the co-op one, and the buttons
+  went to both. Now it waits its turn: the co-op battle is fought first, then the
+  second one comes up and your friend is asked in again. If they can't come
+  within a few seconds, you fight it alone. (#132)
+- When you and your friend each walk into a wild Pokémon at the same moment,
+  the second one is kept for afterwards. Before, it was lost. (#132)
+
 ## [1.5.17] - 2026-12-28
 
 ### Fixed

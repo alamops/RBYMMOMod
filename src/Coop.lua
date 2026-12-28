@@ -126,6 +126,14 @@ local JOIN_RETRY_EVERY = 0.5
 -- touch (that clock is the four-way PARTY BATTLE ask, and it is unchanged).
 local SOLO_FALLBACK_AFTER = 6
 
+-- How long a held encounter waits for the partner to be out of the last battle,
+-- and how long a join waits for the hub's answer.
+local HELD_PARTNER_WAIT = 5
+local JOIN_ANSWER_WAIT = 10
+
+-- A battle of the player's own is on, so the co-op one goes on without them.
+local OWN_FIGHT_LINE = "You're already\nin a battle!"
+
 local M = {}
 M.__index = M
 
@@ -233,6 +241,10 @@ function M.new(transport, ui, party, roster, chat)
     -- Gen 3: an encounter the co-op battle was not about, kept until it is
     -- over.  See M:setAside.
     held = nil,
+    -- ...and one whose turn has come: { encounter, clock }.  See M:replayHeld.
+    replaying = nil,
+    -- { battle, clock } from sending a join until the hub answers it.
+    joining = nil,
     -- true from handoff until the battle is done; the join door is shut
     running = false,
     clock = 0,
@@ -334,7 +346,8 @@ function M:reset()
   -- mid-prompt must not leave a player frozen in front of a trainer with a
   -- suspended script and no box on screen -- rule 2 outlives the hub.
   self:release()
-  self:returnHeld()
+  self:returnHeld(true)
+  self.replaying, self.joining = nil, nil
   self:closeAskBox()
   self.waiting, self.offer, self.ask = nil, nil, nil
   -- Nothing is coming for the connection that just dropped, so nothing is
@@ -393,8 +406,9 @@ end
 -- does anything (issue #131). On Gen 1 / Gen 2 the engine's own battle is under
 -- the co-op screen and simply comes back.
 --
--- So the cover comes down, the encounter is kept, and it is handed back to the
--- cart once the co-op battle is over. `keep` is the engine battle the co-op one
+-- So the cover comes down, the encounter is kept, and it gets its own turn once
+-- the co-op battle is over: with the partner again where co-op still takes it
+-- (issue #132), and otherwise in the cart's own battle. `keep` is the engine battle the co-op one
 -- stands in for, which is not a leftover.
 function M:setAside(keep)
   local encounter = self.encounter
@@ -403,7 +417,8 @@ function M:setAside(keep)
     return false
   end
   self.encounter = nil
-  self:returnHeld()
+  self.replaying = nil
+  self:returnHeld(true)
   engine:takeDown()
   self.held = encounter
   return true
@@ -413,7 +428,9 @@ end
 -- it runs with the hub gone too and never for another save. A wild one waits
 -- for the player to be free. A trainer's script is itself waiting for this
 -- battle, so asking for a free script there would wait on itself.
-function M:returnHeld()
+--
+-- `alone` skips the partner: the hub is gone, or another one is being held.
+function M:returnHeld(alone)
   local encounter = self.held
   self.held = nil
   if not encounter then return false end
@@ -424,8 +441,86 @@ function M:returnHeld()
     if M.blacksOut(nil, encounter.game) or (wild and self:leftMap(encounter.map)) then
       return M.dropEncounter3(engine)
     end
-    engine:fightAlone()
+    if alone or not self:replayHeld(encounter) then engine:fightAlone() end
   end, "the encounter that came up during a co-op battle", { strict = wild })
+end
+
+-- The held encounter's turn: its cover goes back up, as if it had just been met,
+-- and M:update offers it to co-op as soon as the partner is free too -- their
+-- screens close a moment apart, and an offer made in between is refused. Not
+-- free within HELD_PARTNER_WAIT is fought alone.
+function M:replayHeld(encounter)
+  if self.running or self.encounter or self.waiting then return false end
+  if not (self.transport:isReady() and self.party:has()) then return false end
+  if not encounter.engine:push(encounter.game) then return false end
+  self.encounter = encounter
+  self.replaying = { encounter = encounter, clock = 0 }
+  return true
+end
+
+function M:updateReplay(dt)
+  local replay = self.replaying
+  if not replay then return end
+  local encounter = replay.encounter
+  -- Let go of meanwhile (a dropped hub, the party ending).
+  if self.encounter ~= encounter then
+    self.replaying = nil
+    return
+  end
+  replay.clock = replay.clock + dt
+  if self:partnerBusy() and replay.clock < HELD_PARTNER_WAIT then return end
+  self.replaying = nil
+  self.encounter = nil
+  local engine = encounter.engine
+  local taken
+  if engine.kind == "trainer" then
+    taken = self:onTrainerBattle(encounter.game, engine, encounter.map)
+  else
+    taken = self:onWildEncounter(encounter.game, engine, encounter.map)
+  end
+  if not taken then engine:fightAlone() end
+end
+
+function M:partnerBusy()
+  for _, partner in ipairs(self.party:partners()) do
+    local row = self.roster:get(partner.id)
+    if row and row.busy then return true end
+  end
+  return false
+end
+
+-- ------- Gen 3: between agreeing to a co-op battle and standing in it
+--
+-- The join is on its way or the parties are being exchanged, and the player can
+-- still walk. An encounter met now would start a battle of its own and the
+-- co-op one would open on top of it: two battles, one set of buttons (issue
+-- #132). So it is held under its cover, where it also stops the player, until
+-- the co-op battle opens (M:setAside) or falls through (M:letGo3).
+function M:pulledIn()
+  return onGen3() and self.state == nil
+    and (self.joining ~= nil or self.running == true)
+end
+
+function M:holdEncounter(game, engine, mapId)
+  if self.encounter then return false end
+  local trainer = engine.kind == "trainer"
+  self.encounter = {
+    -- The key tells a trainer the partner is already fighting from another one:
+    -- that battle stands in for this encounter (M:joinedEngine).
+    battle = trainer and M.battleKey(mapId, "t", engine.trainerId) or nil,
+    map = mapId,
+    engine = engine,
+    game = game,
+  }
+  return true
+end
+
+-- A battle of the player's own that co-op must not open over: one that began
+-- before the hold above could stop it, or of a kind co-op never takes (a Safari
+-- wild, a legend).
+function M:fightingOwn3(game)
+  if not onGen3() then return false end
+  return M.stackHasFightExcept(game, self.encounter and self.encounter.engine)
 end
 
 -- A wild one is over the moment nobody fights it. A trainer's script has to be
@@ -1240,6 +1335,9 @@ function M:onTrainerBattle(game, state, mapId)
   if not kind and state.battle and state.battle.trainer then kind = "trainer" end
   if kind ~= "trainer" then return false end
   if M.refusedKind3(state) then return false end
+  if state.gen3Divert and self:pulledIn() then
+    return self:holdEncounter(game, state, mapId)
+  end
   if not (self.transport:isReady() and self.party:has()) then return false end
   if self.running then return false end
   -- PARTY > NPC: OFF: fight the engine trainer, post nothing. Same answer
@@ -1382,6 +1480,9 @@ function M:onWildEncounter(game, state, mapId)
   if not kind and state.battle and state.battle.wild then kind = "wild" end
   if kind ~= "wild" then return false end
   if M.refusedKind3(state) then return false end
+  if state.gen3Divert and self:pulledIn() then
+    return self:holdEncounter(game, state, mapId)
+  end
   if not (self.transport:isReady() and self.party:has()) then return false end
   if self.running or self.waiting or self.ask then return false end
   -- PARTY > WILD: OFF: leave the engine wild alone, including when the
@@ -1409,10 +1510,12 @@ function M:onWildEncounter(game, state, mapId)
     -- Pop the just-pushed wild; their battle key will not match ours, so
     -- joinedEngine would leave this fight under the co-op screen otherwise.
     if state.gen3Divert then
-      -- Gen 3: the cart never started it, so dropping the stand-in's cover is
-      -- the whole of discarding it -- nothing of the cart's is left waiting.
-      state.finished = true
-      if state.takeDown then state:takeDown() end
+      -- Gen 3: the cart never started it, so nothing is lost by keeping it for
+      -- afterwards (M:setAside).
+      if not self:holdEncounter(game, state, mapId) then return false end
+      if self:autoJoin(offer) then return true end
+      self.encounter = nil
+      return false
     elseif game and game.stack and game.stack:top() == state then
       game.stack:pop()
     end
@@ -1852,7 +1955,8 @@ end
 -- after arbitration chose their offer): withdraw ours first, and only when
 -- offer.from < selfId -- considerOffer's rule, re-asked here because the menu
 -- row reaches this without going through it. A withdrawn *wild* wait also
--- discards the local engine wild, whose key will not match theirs; a withdrawn
+-- discards the local engine wild, whose key will not match theirs (Gen 3 keeps
+-- it for after their battle, M:setAside); a withdrawn
 -- *trainer* wait keeps it, because a trainer that has been walked into is owed
 -- a battle either way (rule 2) -- startBattle adopts it when it is the same
 -- fight and it resurfaces underneath when it is not.
@@ -1874,9 +1978,11 @@ function M:autoJoin(offer)
     self:withdraw("timeout")
     if wild then
       local enc = self.encounter
-      self.encounter = nil
-      if enc and enc.engine then
-        self:unwindTo(enc.game, enc.engine, true)
+      -- Gen 3 keeps it for after their battle (M:setAside).
+      local engine = enc and enc.engine
+      if not (engine and engine.gen3Divert) then
+        self.encounter = nil
+        if engine then self:unwindTo(enc.game, engine, true) end
       end
     end
   end
@@ -1884,6 +1990,7 @@ function M:autoJoin(offer)
   -- Cleared before the send so a second considerOffer tick cannot double-join.
   -- A late alone from the hub still lands as COOP_OFFER_END with nothing up.
   self.offer = nil
+  self.joining = { battle = battle, clock = 0 }
   self.transport:send(Wire.COOP_JOIN, { to = from, battle = battle })
   -- One line, in the corner and in the party log rather than a box: being
   -- pulled into a fight is not disorienting when you are told whose it is, and
@@ -2105,7 +2212,7 @@ function M.stackHasFight(game)
   -- field phase), so it is asked for by name; the mod's screens and a divert's
   -- stand-in are layers like any other.
   if onGen3() then
-    if Gen3.inBattle() then return true end
+    if Gen3.inBattle() or Gen3.battleStarting() then return true end
     for _, state in ipairs(Gen3Ui.states()) do
       if M.isFightState(state) then return true end
     end
@@ -2130,7 +2237,7 @@ end
 -- refuse itself.
 function M.stackHasFightExcept(game, except)
   if onGen3() then
-    if Gen3.inBattle() then return true end
+    if Gen3.inBattle() or Gen3.battleStarting() then return true end
     for _, state in ipairs(Gen3Ui.states()) do
       if state ~= except and M.isFightState(state) then return true end
     end
@@ -2298,6 +2405,7 @@ function M:onOfferEnd(msg)
   -- the two are told apart. A late JOIN that finds no offer also lands here
   -- as `alone` (hub twin), even when `self.offer` was already cleared.
   if reason == "alone" then
+    self.joining = nil
     -- Gen 3: a trainer we walked into and tried to join from is still held
     -- under its cover, and nothing else will let go of it.
     if not (self.waiting or self.running) then self:letGo3() end
@@ -2388,6 +2496,12 @@ function M:joinedEngine(game, msg, foes)
   if not encounter then return nil end
   local key = Wire.battleKey(msg and msg.battle)
   if not (key and encounter.battle == key) then return nil end
+  -- Two wild monsters can share a key and still be two monsters: a Gen 3 one of
+  -- our own is held for afterwards, never swapped for the partner's.
+  if encounter.engine and encounter.engine.gen3Divert
+     and encounter.engine.kind == "wild" then
+    return nil
+  end
   if self:onStack(game, encounter.engine) == false then return nil end
   return encounter.engine
 end
@@ -2440,6 +2554,7 @@ function M:onBattle(game, msg)
   local allies = Wire.members(msg and msg.allies)
   local foes = Wire.members(msg and msg.foes)
   self.ask = nil
+  self.joining = nil
   -- A wait posted while our join was on its way is an offer nobody will honour.
   self:withdraw("timeout")
   -- A third member pulled in by COOP_BATTLE fan-out must not keep a leftover
@@ -2450,6 +2565,9 @@ function M:onBattle(game, msg)
   -- assembles still has to leave the screen clean.
   self:closeAskBox()
   if not (side and allies) then return end
+  if self:fightingOwn3(game) then
+    return self:abandonFor(OWN_FIGHT_LINE)
+  end
   local hostId = Wire.id(msg.host)
   local mode = Wire.coopOfferMode(msg and msg.mode)
   local wild = mode == "coop_wild"
@@ -2603,6 +2721,18 @@ function M:abandon(text)
   if self:letGo3(text) then return nil end
   self:tell(text, function() self:release() end)
   return nil
+end
+
+-- Not coming, because this player is in a battle of their own: the hub closes
+-- the group and tells the others (as in M:abandon), and the line is a toast,
+-- since a box would go up over that battle.
+function M:abandonFor(line)
+  self.running = false
+  self.battle = nil
+  self.transport:send(Wire.COOP_LEAVE, {})
+  self:note(line)
+  self:toastLine(line)
+  return false
 end
 
 -- Is this the one client entitled to speak for the whole battle?
@@ -3327,6 +3457,9 @@ end
 function M:startBattle(game, field)
   local battle = self.battle
   if not (battle and not battle.ready) then return false end
+  if self:fightingOwn3(game) then
+    return self:abandonFor(OWN_FIGHT_LINE)
+  end
   battle.ready = true
 
   -- The slots crossed the wire carrying *packed* parties -- that is what a
@@ -4038,6 +4171,18 @@ function M:update(dt, game)
 
   if self.held and not (self.running or self.battle or self.state) then
     self:returnHeld()
+  end
+
+  self:updateReplay(dt)
+
+  -- The hub answers every join, so this is for the one it never got.
+  local joining = self.joining
+  if joining then
+    joining.clock = joining.clock + dt
+    if joining.clock >= JOIN_ANSWER_WAIT then
+      self.joining = nil
+      if not (self.running or self.waiting) then self:letGo3() end
+    end
   end
 
   local ask = self.ask

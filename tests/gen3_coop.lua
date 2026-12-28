@@ -4197,7 +4197,7 @@ do
   stand, started = wild()
   eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "second encounter: one of our own comes up")
   coop:onBattle(GAME, seated("c2", "FR_ROUTE_1|16|3", "coop_wild"))
-  eq(count(sent, Wire.COOP_CANCEL), 1, "second encounter: its offer is taken back")
+  eq(count(sent, Wire.COOP_WAIT), 0, "second encounter: no second battle is offered meanwhile")
   coop:onMessage(GAME, field())
   local screen = coop.state
   check(screen ~= nil, "second encounter: the co-op battle opens")
@@ -4215,10 +4215,97 @@ do
   eq(coop.state, nil, "silent hub: ...and the player is back on the field")
   coop:update(0.1, GAME)
   CoopField.pump3(0.1)
-  eq(started(), 1, "second encounter: it is fought once the co-op battle is over")
+  eq(Gen3Ui.has(stand), true, "second encounter: it comes up once the co-op battle is over")
+  coop:update(0.1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 1, "second encounter: ...and the partner is asked in")
+  coop:update(10, GAME)
+  CoopField.pump3(0.1)
+  eq(started(), 1, "second encounter: who can't come leaves it to the cart, once")
+  coop:update(10, GAME)
+  eq(started(), 1, "second encounter: ...and only once")
+
+  -- Issue #132: two encounters at once are two battles, one after the other.
+  local function open(battle)
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    coop, sent, toasts = coopWith(true)
+    coop.ui.pushState = function(_, game, state)
+      return Gen3Ui.pushScreen(game, "RbyMmoCoopBattle", state, {})
+    end
+    coop.here = function() return "FR_ROUTE_1" end
+    if battle then offer(coop, battle) end
+  end
+  local function over(result)
+    local screen = coop.state
+    screen.result = result
+    Gen3Ui.pop(GAME, screen)
+  end
+
+  -- Both walked into one in the same moment; the partner's goes first.
+  open()
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "both at once: ours is offered")
+  coop.party.selfId = "zz"
+  offer(coop, "FR_ROUTE_1|19|2")
+  eq(count(sent, Wire.COOP_JOIN), 1, "both at once: the partner's goes first")
+  eq(Gen3Ui.has(stand), true, "both at once: ours stays up, so nobody walks off")
+  coop.party.selfId = "me"
+  coop:onBattle(GAME, seated("c5", "FR_ROUTE_1|19|2", "coop_wild"))
+  coop:onMessage(GAME, field())
+  check(coop.state ~= nil, "both at once: the co-op battle opens")
+  eq(Gen3Ui.has(stand), false, "both at once: ...alone on the screen")
+  eq(started(), 0, "both at once: ...with no battle of ours behind it")
+  local row = { id = "p2", map = "FR_ROUTE_1", busy = true }
+  coop.roster.get = function(_, id) return id == "p2" and row or nil end
+  over("win")
   coop:update(0.1, GAME)
   CoopField.pump3(0.1)
-  eq(started(), 1, "second encounter: ...once")
+  eq(Gen3Ui.has(stand), true, "both at once: then ours comes up")
+  coop:update(1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 1, "both at once: a partner still in the last battle is given a moment")
+  row.busy = false
+  coop:update(0.1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 2, "both at once: ...and then asked in")
+  coop:onJoined(GAME, { id = "p2", name = "BOB", plan = "c6" })
+  eq(coop.battle and coop.battle.plan.engine == stand, true, "both at once: the second is fought together too")
+
+  -- On the way in with nothing of our own: the divert is told to hold.
+  open("FR_ROUTE_1|19|2")
+  eq(coop:pulledIn(), true, "on the way in: from the join on")
+  coop:onBattle(GAME, seated("c7", "FR_ROUTE_1|19|2", "coop_wild"))
+  eq(coop:pulledIn(), true, "on the way in: while the battle is put together")
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "on the way in: an encounter is held")
+  coop:onBattleOutcome({ battle = "c7", outcome = "draw", reason = "gone" })
+  eq(started(), 1, "on the way in: a battle that falls through gives it back")
+  eq(coop:pulledIn(), false, "on the way in: and nothing is held any more")
+
+  -- The trainer the partner is already fighting is that battle, not a second one.
+  open()
+  coop.offer = { from = "p2", name = "BOB", battle = "FR_ROUTE_1|t|326", map = "FR_ROUTE_1" }
+  coop:autoJoin(coop.offer)
+  local same = trainerStand(326)
+  same:push(GAME)
+  eq(coop:onTrainerBattle(GAME, same, "FR_ROUTE_1"), true, "same trainer: held")
+  coop:onBattle(GAME, seated("c8", "FR_ROUTE_1|t|326"))
+  eq(coop.battle.plan.engine == same, true, "same trainer: the co-op battle stands in for it")
+
+  -- A battle of our own that was already starting is not covered by theirs.
+  open("FR_ROUTE_1|19|2")
+  local Gen3 = need("Gen3")
+  local starting = Gen3.battleStarting
+  Gen3.battleStarting = function() return true end
+  coop:onBattle(GAME, seated("c9", "FR_ROUTE_1|19|2", "coop_wild"))
+  Gen3.battleStarting = starting
+  eq(coop.running, false, "own battle: the co-op one does not open over it")
+  eq(count(sent, Wire.COOP_LEAVE), 1, "own battle: ...and the partner is told")
+
+  -- The hub never answers the join.
+  open("FR_ROUTE_1|19|2")
+  stand, started = wild()
+  coop:onWildEncounter(GAME, stand, "FR_ROUTE_1")
+  coop:update(11, GAME)
+  eq(started(), 1, "no answer: the held encounter is fought alone")
 
   -- The same, ending in a blackout: nobody is thrown into another fight.
   newGame()
@@ -5040,6 +5127,23 @@ for _, version in ipairs({ "firered", "emerald" }) do
   local got = run.loader.hooks:call("encounter.roll", vanilla, {}, { mapId = "FR_ROUTE_1" })
   eq(got, enc, version .. ": a lone player's encounter passes through untouched")
   eq(#Gen3Ui.states(), 0, version .. ": and nothing was put on the screen")
+
+  -- Issue #132: on the way into a co-op battle the cart may not start its own.
+  do
+    local coop = upvalue(exports.coopPlan, "coop")
+    local live, group = coop.transport, coop.party
+    local ready, has = rawget(live, "isReady"), rawget(group, "has")
+    live.isReady = function() return true end
+    group.has = function() return true end
+    coop.joining = { battle = "x", clock = 0 }
+    got = run.loader.hooks:call("encounter.roll", vanilla, {}, { mapId = "FR_ROUTE_1" })
+    eq(got, nil, version .. ": an encounter on the way into a co-op battle does not start")
+    local held = coop.encounter and coop.encounter.engine
+    check(held ~= nil and Gen3Ui.has(held), version .. ": ...it is held on the screen")
+    if held then held:takeDown() end
+    coop.encounter, coop.joining = nil, nil
+    live.isReady, group.has = ready, has
+  end
 
   -- One field tick: the trainer wrap goes on from the field.
   local original = FakeBB.start

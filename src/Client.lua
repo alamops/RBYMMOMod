@@ -2671,6 +2671,8 @@ local gen3Divert = { on = false, installed = false, tried = 0, rolled = false }
 local function wantsDivert3(kind, mapId)
   if solo:isOn() then return "solo" end
   if not (transport:isReady() and party:has()) then return false end
+  -- On the way into a co-op battle: every encounter is held until it is over.
+  if coop:pulledIn() then return true end
   if coop.running then return false end
   if kind == "wild" then
     if mapId == nil then
