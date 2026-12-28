@@ -1543,7 +1543,7 @@ local function wildFight(opts)
   local ann, annPeer = join3(hub, "ANN", "firered")
   local bob, bobPeer = join3(hub, "BOB", "firered")
   hub:openCoopBattle(opts.id, { ann.id, bob.id }, { mode = "coop_wild", hostId = ann.id })
-  SESSION.party = { opts.mine }
+  SESSION.party = { opts.mine, opts.bench }
   for _, entry in ipairs(opts.bag or {}) do FakeBag.add(SESSION.bag, entry[1], entry[2]) end
   local partnerParty = assert(CoopBattle.unpackParty(GAME,
     assert(CoopBattle.packParty({ monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } }) }, GAME))))
@@ -1634,17 +1634,20 @@ end
 -- the player who asked sat on "waiting for others" until the turn timed out.
 do
   local Gen3 = need("Gen3")
-  local function wrapped(id)
+  local function wrapped(id, free)
     local mine = monOf(4, 30, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } })
     local wild = monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 }, otId = 5 })
-    local h = wildFight({ id = id, mine = mine, wild = wild })
-    SESSION.party[2] = monOf(16, 20)
+    local h = wildFight({ id = id, mine = mine, wild = wild, bench = monOf(16, 20) })
     h.pump()
     eq(h.host.phase, "choose", "refused choice: the grid opens")
     local fighter = h.record.sim.byId[h.host.selfId]
-    fighter.b.trapTurns, fighter.b.trapMove = 4, 35
+    if not free then fighter.b.trapTurns, fighter.b.trapMove = 4, 35 end
     return h, fighter
   end
+
+  local loose, looseFighter = wrapped("cw133free", true)
+  loose.host:commit({ slot = 1, kind = "switch", index = 2 })
+  check(looseFighter.choice ~= nil, "refused choice: untrapped, the same switch is taken")
 
   local h, fighter = wrapped("cw133")
   local menuText = Gen3.battleText
