@@ -4,6 +4,19 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.18] - 2026-12-28
+
+### Fixed
+
+- **Two wild battles no longer start on top of each other.** On FireRed,
+  LeafGreen and Emerald, an encounter that came up while you were joining your
+  friend's battle opened its own battle under the co-op one, and the buttons
+  went to both. Now it waits its turn: the co-op battle is fought first, then the
+  second one comes up and your friend is asked in again. If they can't come
+  within a few seconds, you fight it alone. (#132)
+- When you and your friend each walk into a wild Pokémon at the same moment,
+  the second one is kept for afterwards. Before, it was lost. (#132)
+
 ## [1.5.17] - 2026-12-28
 
 ### Fixed
