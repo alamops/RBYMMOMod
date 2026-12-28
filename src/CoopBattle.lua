@@ -740,6 +740,7 @@ function M.new(game, opts)
     pendingItemSlot = nil, -- 1-based seat.party index for vitamin writeback
     itemPick = nil,    -- mediated ITEM menu selection awaiting party/move
     itemPartyIndex = nil,
+    itemPartySeat = nil, -- the teammate's seat that index counts in; nil is ours
     medPending = {},   -- rows built from events, played when the turn closes
     medSeq = 0,        -- the highest event sequence applied
     medGaps = 0,       -- events that arrived out of order
@@ -3069,14 +3070,14 @@ end
 -- cart's "already in battle" / "already selected").  A seat of its with
 -- nobody standing in it -- emptied, its last monster revived since -- keeps
 -- no party member back for itself (the cart skips an absent battler's party
--- index).  Co-op seats each have a party of their own and never reach either
--- arm.
+-- index).  A co-op seat has a party of its own, so only the last half is ever
+-- its: a teammate's REVIVE on the monster it fell with.
 function M:benchOf(slot)
   local out = {}
   local gen3 = self.gen3
   local taken = self.ownSlots and self:siblingTaken(slot) or nil
   local own = slot.active
-  if self.ownSlots and self.sim and self.sim:isDown(slot) then own = nil end
+  if self.sim and self.sim:isDown(slot) then own = nil end
   for i, mon in ipairs(slot.party or {}) do
     if i ~= own and (mon.hp or 0) > 0
        and not (gen3 and CoopField.isEgg3(mon))
@@ -3278,28 +3279,74 @@ function M:updateItem(input)
   end
 end
 
--- Own party rows for mediated item targeting (1-based party index).
-function M:itemPartyRows()
-  local seat = self:mySlot()
-  local party = (seat and seat.party) or {}
-  local active = (seat and seat.active) or 1
-  local out = {}
-  for i, mon in ipairs(party) do
-    -- An egg is no target for a battle item (it has no sheet in the fight).
-    if not (self.gen3 and CoopField.isEgg3(mon)) then
-      local label = mon.nickname or mon.species or ("#" .. i)
-      if self.gen3 then
-        label = Sheet3.displayName(mon, tonumber(mon.species or mon.speciesId))
-      end
-      out[#out + 1] = {
-        index = i,
-        label = tostring(label),
-        fainted = (mon.hp or 0) <= 0,
-        active = i == active,
-      }
+-- The teammates' seats the picked item may be used on: everybody else still
+-- here on our side, for a medicine.  A co-op rule, not a cart's -- a cart has
+-- one trainer a side -- and the referee's own list (`_allyItem`): an X item is
+-- for the monster out in front of the player, and a vitamin would change
+-- somebody else's save for good.  A solo double's two seats share one party,
+-- and a host-simulated fight resolves no item but its own.
+function M:itemAllies()
+  local effect = self.itemPick and self.itemPick.effect
+  if not self.mediated or self.ownSlots or type(effect) ~= "table" then return {} end
+  if effect.vitamin or effect.activeOnly or not (effect.needsParty or effect.needsMove) then
+    return {}
+  end
+  local mine, out = self:mySlot(), {}
+  for _, slot in ipairs((mine and self.sim.slots) or {}) do
+    if slot.index ~= mine.index and slot.side == mine.side and slot.owner ~= nil
+       and not slot.gone and self:medFieldOf(slot.index) ~= nil then
+      out[#out + 1] = slot
     end
   end
   return out
+end
+
+-- Party rows for mediated item targeting: our own, then each teammate's
+-- (`itemAllies`), theirs carrying whose they are (`who`).  `index` is 1-based
+-- in the party of the seat the row names.
+function M:itemPartyRows()
+  local out = {}
+  local function add(seat, who)
+    local active = (seat and seat.active) or 1
+    for i, mon in ipairs((seat and seat.party) or {}) do
+      -- An egg is no target for a battle item (it has no sheet in the fight).
+      if not (self.gen3 and CoopField.isEgg3(mon)) then
+        local label = mon.nickname or mon.species or ("#" .. i)
+        if self.gen3 then
+          label = Sheet3.displayName(mon, tonumber(mon.species or mon.speciesId))
+        end
+        out[#out + 1] = {
+          index = i,
+          slot = seat,
+          who = who,
+          mon = mon,
+          label = tostring(label),
+          fainted = (mon.hp or 0) <= 0,
+          active = i == active,
+        }
+      end
+    end
+  end
+  add(self:mySlot())
+  for _, slot in ipairs(self:itemAllies()) do
+    add(slot, tostring(slot.name or "PARTNER"))
+  end
+  return out
+end
+
+-- The picker's heading: whose party the cursor is in.
+function M:itemPartyTitle(own, rows)
+  local row = (rows or self:itemPartyRows())[self.switchIndex or 1]
+  if row and row.who then return row.who .. "'s " .. own end
+  return own
+end
+
+-- The monster the item_move list is about: ours, or the teammate's picked.
+function M:itemMoveMon()
+  local mine = self:mySlot()
+  local seat = self.itemPartySeat and self.sim and self.sim:slot(self.itemPartySeat) or mine
+  local party = (seat and seat.party) or {}
+  return party[self.itemPartyIndex or (seat and seat.active) or 1]
 end
 
 function M:updateItemParty(input)
@@ -3308,7 +3355,9 @@ function M:updateItemParty(input)
     self.phase = "item"
     return
   end
-  local moved = listPress(self.switchIndex or 1, #rows, input, true)
+  -- A teammate who left took their rows with them.
+  self.switchIndex = math.min(self.switchIndex or 1, #rows)
+  local moved = listPress(self.switchIndex, #rows, input, true)
   if moved then
     self.switchIndex = moved
   elseif input:wasPressed("b") then
@@ -3331,20 +3380,20 @@ function M:updateItemParty(input)
       self.after = "item_party"
       return
     end
+    local ally = row.who and row.slot.index or nil
     if effect and effect.needsMove then
       self.moveIndex = 1
-      self.itemPartyIndex = row.index
+      self.itemPartyIndex, self.itemPartySeat = row.index, ally
       self.phase = "item_move"
       return
     end
-    self:commitMediatedItem(row.index, nil)
+    self:commitMediatedItem(row.index, nil, ally)
   end
 end
 
 function M:updateItemMove(input)
   local seat = self:mySlot()
-  local party = (seat and seat.party) or {}
-  local mon = party[self.itemPartyIndex or (seat and seat.active) or 1]
+  local mon = self:itemMoveMon()
   local moves = (mon and mon.moves) or {}
   if #moves == 0 then
     self.phase = "item_party"
@@ -3357,18 +3406,22 @@ function M:updateItemMove(input)
     self.phase = "item_party"
   elseif input:wasPressed("a") then
     self:commitMediatedItem(self.itemPartyIndex or (seat and seat.active) or 1,
-                            self.moveIndex)
+                            self.moveIndex, self.itemPartySeat)
   end
 end
 
 -- Mediated item commit: debit after hub `item` event; partySlot is 1-based.
-function M:commitMediatedItem(partyIndex, moveIndex)
+-- `ally` is the teammate's seat the medicine is for, `partyIndex` then counting
+-- in that seat's party.
+function M:commitMediatedItem(partyIndex, moveIndex, ally)
   local pick = self.itemPick
   if not pick then return false end
   local effect = pick.effect
   -- An item the cart would not use (`medItemNoEffect`): its line, the bag
-  -- back up, nothing filed and nothing spent.
-  if self:medItemNoEffect(pick, effect, partyIndex, moveIndex) then
+  -- back up, nothing filed and nothing spent.  A teammate's monster is not
+  -- judged here: this copy's reading of it may be behind, and the referee
+  -- keeps the item of a use that does nothing (`_itemFizzles`).
+  if not ally and self:medItemNoEffect(pick, effect, partyIndex, moveIndex) then
     self.itemPick = nil
     self:say(Mediated.NO_EFFECT_LINE)
     self.phase = "messages"
@@ -3398,7 +3451,7 @@ function M:commitMediatedItem(partyIndex, moveIndex)
     end
   end
   self.pendingItem = pick.id
-  self.pendingItemSlot = partyIndex
+  self.pendingItemSlot = not ally and partyIndex or nil
   self.itemList = nil
   self.itemPick = nil
   local fields = {
@@ -3411,6 +3464,7 @@ function M:commitMediatedItem(partyIndex, moveIndex)
   -- species caught rides on the throw (docs/plans/gen3-battle-sheet.md §1.2).
   if self.gen3 and effect and effect.ball then fields.dexCaught = self:wildDexCaught3() end
   if partyIndex then fields.partySlot = partyIndex - 1 end
+  fields.ally = ally
   if moveIndex then fields.move = moveIndex - 1 end
   if not self:commit(fields) then
     self.pendingItem = nil
@@ -4507,6 +4561,7 @@ function M:playEvents(events)
         local status = event.status
         if type(status) ~= "string" or status == "" then
           member.status = nil
+          if self.gen3 then member.sleep = nil end
         else
           if self.mediated and event.slot == self.mine and not self.gen3 then
             status = Mediated.partyStatus12(status, Gen.generation(self.game))
@@ -4545,6 +4600,8 @@ function M:playEvents(events)
         end
       end
 
+    elseif event.kind == "damage" and event.partyAt then
+      if self:replaying() then self:healBenched(event.slot, event.partyAt, event.hp) end
     elseif event.kind == "damage" then
       -- The replayers are told the resulting HP rather than the amount, so a
       -- dropped or reordered event cannot leave a bar drifting away from the
@@ -9339,14 +9396,13 @@ end
 -- clock. Shown, not filtered: a Revive wants the fainted one, and
 -- `updateItemParty` indexes the whole party.
 function M:bandItemPartyRows()
-  local seat = self:mySlot()
-  local party = (seat and seat.party) or {}
   local rows = {}
   for _, row in ipairs(self:itemPartyRows()) do
-    local mon = party[row.index]
+    local mon = row.mon
     rows[#rows + 1] = {
       label = row.label,
-      right = hpRight(fieldBattler(self, seat, row.index) or mon),
+      tag = row.who,
+      right = hpRight(fieldBattler(self, row.slot, row.index) or mon),
       front = partyFrontFor(self, mon),
       dim = row.fainted or nil,
     }
@@ -9504,13 +9560,11 @@ function M:drawBandWidgets()
   end
   if self.phase == "item_party" then
     local rows = self:bandItemPartyRows()
-    list(rows, self.switchIndex or 1, { title = "POKeMON" })
+    list(rows, self.switchIndex or 1, { title = self:itemPartyTitle("POKeMON") })
     return true
   end
   if self.phase == "item_move" then
-    local seat = self:mySlot()
-    local party = (seat and seat.party) or {}
-    local mon = party[self.itemPartyIndex or (seat and seat.active) or 1]
+    local mon = self:itemMoveMon()
     local rows = {}
     for _, move in ipairs((mon and mon.moves) or {}) do
       rows[#rows + 1] = {
@@ -11070,7 +11124,7 @@ function M:closePickers()
     or self.phase == "item_move"
   if not open then return false end
   self.itemPick = nil
-  self.itemPartyIndex = nil
+  self.itemPartyIndex, self.itemPartySeat = nil, nil
   -- A consent ask is a question too, and the clock has just answered it: the
   -- turn this client was going to spend on running has been spent on a move
   -- instead, so neither the wait nor the prompt has anything left to resolve.
@@ -12087,8 +12141,12 @@ function M:medRows(msg)
     -- reordered event cannot leave a bar drifting away from the referee's. A
     -- `drain` is HP that moved *onto* a slot, so it is the same row -- the
     -- number is where that slot now stands either way.
-    if index and msg.hp then
-      rows[#rows + 1] = { kind = "damage", slot = index, hp = msg.hp }
+    --
+    -- One naming a party member (`mon`) is a medicine used on a monster that
+    -- is not standing: that member's HP (`partyAt`), and no bar on the field.
+    local partyAt = msg.mon ~= nil and self:medStatusAt(index, slot, msg.mon) or nil
+    if index and msg.hp and (msg.mon == nil or partyAt ~= nil) then
+      rows[#rows + 1] = { kind = "damage", slot = index, hp = msg.hp, partyAt = partyAt }
     end
 
   elseif kind == "faint" then
@@ -12700,6 +12758,10 @@ function M:onBattleEvent(msg)
       end
       if msg.mon ~= nil and named and not onSeat then
         self:syncPartyPp(named, msg.moves)
+      elseif msg.mon ~= nil and self:benched3(index, msg.mon) then
+        -- An ETHER on a monster of ours that is not out: the save's PP alone,
+        -- never the FIGHT list of the one standing.
+        self:savePp3(msg)
       elseif msg.mon ~= nil then
         if self:overlayAt(index) then
           self:setOverlayAt(index, msg.moves)
@@ -12737,6 +12799,17 @@ function M:onBattleEvent(msg)
       -- Red MIMIC aimed at it lists (`seatMoveList`).
       self.medSeatMoves = self.medSeatMoves or {}
       self.medSeatMoves[index] = msg.moves
+    elseif index and type(msg.moves) == "table" and not self:foeSide(index) then
+      -- A teammate's PP, spent or restored: this copy of their party is what
+      -- an ETHER for them lists.
+      local seat = self.sim and self.sim:slot(index)
+      local at = self:medStatusAt(index, seat, msg.mon)
+      local mon = at and seat.party[at] or nil
+      if mon and self.gen3 then
+        Sheet3.applyToMon(mon, { moves = msg.moves })
+      elseif mon then
+        self:syncPartyPp(mon, msg.moves)
+      end
     end
     return true
   end
@@ -13359,6 +13432,9 @@ function M:sendMediatedChoice(action)
     -- the referee applies to the active mon.
     fields = { action = "item", item = action.item, move = action.move }
     if action.partySlot ~= nil then fields.slot = action.partySlot end
+    -- A medicine for a teammate (PROTOCOL 38): `target` is their field slot,
+    -- and `slot` then counts in the party they uploaded.
+    if action.ally ~= nil then fields.target = self:medFieldOf(action.ally) end
     -- Gen 3's Repeat Ball reads the thrower's dex (commitMediatedItem).
     if action.dexCaught ~= nil then fields.dexCaught = action.dexCaught end
   elseif kind == "run" then
@@ -13620,14 +13696,12 @@ function M:drawClassicPartyPicker()
     local mine = self:mySlot()
     source = mine and self:benchOf(mine) or {}
   elseif self.phase == "item_party" then
-    local seat = self:mySlot()
-    local party = (seat and seat.party) or {}
     source = {}
     for _, row in ipairs(self:itemPartyRows()) do
-      local battler = fieldBattler(self, seat, row.index)
+      local battler = fieldBattler(self, row.slot, row.index)
       source[#source + 1] = {
-        mon = party[row.index],
-        label = row.label,
+        mon = row.mon,
+        label = row.who and (row.who .. ": " .. row.label) or row.label,
         shownHp = battler and displayHP(battler) or nil,
       }
     end
@@ -13683,15 +13757,14 @@ end
 function M:drawItemParty()
   local rows = {}
   for _, row in ipairs(self:itemPartyRows()) do
-    rows[#rows + 1] = row.label .. (row.fainted and " *" or "")
+    rows[#rows + 1] = (row.who and (row.who .. ": ") or "") .. row.label
+      .. (row.fainted and " *" or "")
   end
   self:drawList(rows, self.switchIndex or 1)
 end
 
 function M:drawItemMove()
-  local seat = self:mySlot()
-  local party = (seat and seat.party) or {}
-  local mon = party[self.itemPartyIndex or (seat and seat.active) or 1]
+  local mon = self:itemMoveMon()
   local moves = (mon and mon.moves) or {}
   local rows = {}
   for _, move in ipairs(moves) do
@@ -15213,6 +15286,20 @@ function M:savePp3(msg)
   return Sheet3.applyToMon(mon, { moves = msg.moves })
 end
 
+-- Does a Gen 3 `moves` event's `mon` name a monster of ours that stands on
+-- none of our seats?
+function M:benched3(index, mon0)
+  if not self.gen3 then return false end
+  local seat = self.sim and self.sim:slot(index)
+  local at = self:medStatusAt(index, seat, mon0)
+  if not at then return false end
+  for _, own in ipairs(self.ownSlots or { index }) do
+    local out = self.sim:slot(own)
+    if out and out.battler and out.battler.mon == seat.party[at] then return false end
+  end
+  return true
+end
+
 -- The FIGHT list and the referee's copy of a mon that just learned a move.
 function M:syncFightMoves3(mon, grew)
   -- Whichever of our seats the monster is out on (co-op's one, either of a
@@ -15652,8 +15739,7 @@ function M:gen3ClassicModel()
   elseif phase == "move" or phase == "item_move" or aiming then
     local moves
     if phase == "item_move" then
-      local party = (mine and mine.party) or {}
-      moves = Sheet3.moves(party[self.itemPartyIndex or (mine and mine.active) or 1])
+      moves = Sheet3.moves(self:itemMoveMon())
     else
       moves = self:liveMoves()
     end
@@ -15729,13 +15815,13 @@ function M:classicList3(phase, mine)
     list = { title = "BAG", rows = rows, cursor = cursor }
   elseif phase == "item_party" then
     local rows = {}
-    local party = (mine and mine.party) or {}
-    for _, row in ipairs(self:itemPartyRows()) do
-      local entry = self:gen3PartyRow(party[row.index], row.index)
+    local members = self:itemPartyRows()
+    for _, row in ipairs(members) do
+      local entry = self:gen3PartyRow(row.mon, row.index, row.who and row.slot.index or nil)
       entry.dim = row.fainted or nil
       rows[#rows + 1] = entry
     end
-    list = { title = "POKéMON", rows = rows, cursor = cursor }
+    list = { title = self:itemPartyTitle("POKéMON", members), rows = rows, cursor = cursor }
   elseif phase == "switch" then
     local rows = {}
     for _, entry in ipairs(self:benchOf(mine or {})) do
@@ -15755,14 +15841,15 @@ function M:classicList3(phase, mine)
   return list
 end
 
--- One POKéMON page row for a party mon (front pic, icon, level, HP).
-function M:gen3PartyRow(mon, index)
+-- One POKéMON page row for a party mon (front pic, icon, level, HP) of ours,
+-- or of the teammate sitting at `ally`.
+function M:gen3PartyRow(mon, index, ally)
   if type(mon) ~= "table" then return { label = "?" } end
   local sp = tonumber(mon.species or mon.speciesId)
   local hp, maxHp = tonumber(mon.hp) or 0, tonumber(mon.maxHp) or 1
   -- A fielded monster reads its plate's clock -- on whichever of our seats it
   -- stands (a solo double fields two out of this one party).
-  for _, at in ipairs(self.ownSlots or { self.mine }) do
+  for _, at in ipairs(ally and { ally } or self.ownSlots or { self.mine }) do
     local seat = self.sim and self.sim:slot(at)
     if seat and seat.active == index and seat.battler and seat.battler.mon == mon then
       hp = displayHP(seat.battler)
@@ -16617,6 +16704,29 @@ function M:benchFallen3(mon)
   for _, seat in ipairs((self.sim and self.sim.slots) or {}) do
     if seat.battler and seat.battler.mon == mon then seat.battler = nil end
   end
+end
+
+-- The referee's HP for a party member that is not standing: a medicine used on
+-- the bench, ours or a teammate's.  One that was down is a REVIVE's: its
+-- status went with the faint, and the seat it fell on stops holding it as its
+-- fainted battler -- a teammate's last monster, whose player is asked to send
+-- it out next.
+function M:healBenched(index, partyAt, hp)
+  local slot = self.sim and self.sim:slot(index)
+  local mon = slot and slot.party and slot.party[partyAt]
+  if type(mon) ~= "table" then return false end
+  local revived = (tonumber(mon.hp) or 0) <= 0 and hp > 0
+  if revived then
+    mon.status = nil
+    self:benchFallen3(mon)
+  end
+  if self.gen3 then
+    -- applyToMon reads a sheet with no status as a cure, so it is said again.
+    Sheet3.applyToMon(mon, { hp = hp, status = mon.status })
+  else
+    mon.hp = hp
+  end
+  return true
 end
 
 -- A referee `send` naming a monster this screen has at 0 HP while the event

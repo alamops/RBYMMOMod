@@ -13,7 +13,7 @@ LeafGreen and Emerald ([the Gen 3 part](#-firered-leafgreen-emerald--the-same-mo
 ![LÖVE 11.x](https://img.shields.io/badge/L%C3%96VE-11.x-e64998?style=for-the-badge)
 ![Players 2–64](https://img.shields.io/badge/players-2--64-3aa757?style=for-the-badge)
 ![No server needed](https://img.shields.io/badge/dedicated%20server-optional-4c8fd6?style=for-the-badge)
-![v1.5.14](https://img.shields.io/badge/version-1.5.14-3aa757?style=for-the-badge)
+![v1.5.20](https://img.shields.io/badge/version-1.5.20-3aa757?style=for-the-badge)
 ![MIT](https://img.shields.io/badge/licence-MIT-666?style=for-the-badge)
 
 **No server to rent. No accounts. No signup.** One of you hosts from inside
@@ -442,7 +442,12 @@ ball row reveals. Co-op needs none of it: every client already holds every
 seat's party, because all four of them replay one host's events.
 
 All four commands are there — **FIGHT, ITEM, SWITCH, RUN** — with items going
-through the engine's own item effects. Against a trainer, RUN and a thrown
+through the engine's own item effects. **Medicine works on your partner's team
+too**, on all three generations: pick a potion, a status cure, an ETHER or a
+REVIVE and their POKéMON are listed under yours, the benched ones included. A
+REVIVE even brings back a partner who has nobody left. The item comes out of
+your bag, and it is kept if there was nothing left for it to do. X items and
+vitamins stay for your own team. Against a trainer, RUN and a thrown
 ball are *refused*, in the game's own words, because Gen 1 lets you do
 neither in a trainer battle. Against another party, **RUN asks your partner
 first**: they get a yes/no box in the battle itself (it opens on NO, so a
@@ -1966,7 +1971,7 @@ fight.
 
 ## 🚧 Known jank — read this bit
 
-It's `1.5.14` (`experimental: false` - on by default when installed). The full
+It's `1.5.20` (`experimental: false` - on by default when installed). The full
 list lives in `mod.card` under `differences.known`. The ones that'll actually
 bite you:
 

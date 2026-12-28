@@ -1387,6 +1387,202 @@ do
   eq(#gen1Asked, 0, "co-op cursor: nothing of Gen 1's was asked for")
 end
 
+-- ------- a medicine on a teammate's POKéMON (PROTOCOL 38), hub and two screens
+
+do
+  newGame()
+  local savedFoes, savedItems = TRAINERS[400].party, { ITEMS[24], ITEMS[34] }
+  -- One foe that only GROWLs: nothing but the test moves anybody's HP.
+  TRAINERS[400].party = { { species = 151, level = 40, iv = 0, moves = { 45 } },
+                          { species = 16, level = 40, iv = 0, moves = { 45 } } }
+  ITEMS[24] = ITEMS[24] or { name = "REVIVE", pocket = "ITEMS" }
+  ITEMS[34] = ITEMS[34] or { name = "ETHER", pocket = "ITEMS" }
+  local mine = monOf(4, 30, { moves = { 33 }, pp = { 35 }, maxPp = { 35 } })
+  SESSION.party = { mine }
+  FakeBag.add(SESSION.bag, 13, 3)
+  FakeBag.add(SESSION.bag, 24, 1)
+  FakeBag.add(SESSION.bag, 34, 1)
+  local bobs = { monOf(16, 30, { moves = { 33 }, pp = { 35 }, maxPp = { 35 }, hp = 20 }),
+                 monOf(29, 30, { moves = { 33 }, pp = { 5 }, maxPp = { 35 }, hp = 10 }) }
+  -- What ANN's copy knows of BOB's party is what came over the wire.
+  local seen = assert(CoopBattle.unpackParty(GAME, assert(CoopBattle.packParty(bobs, GAME))))
+  local b1, b2, trainer = npcSeats(GAME, 400)
+  TRAINERS[400].party = savedFoes
+
+  local hub = Hub.new({ maxPlayers = 4, generation = 3 })
+  hub.forceBattleSeed = 7
+  local ann, annPeer = join3(hub, "ANN", "firered")
+  local bob, bobPeer = join3(hub, "BOB", "emerald")
+  hub:openCoopBattle("ally1", { ann.id, bob.id }, { mode = "coop_npc", hostId = ann.id })
+  local record = hub.battles["ally1"]
+  local function slotsWith(partner)
+    return {
+      { side = "a", owner = ann.id, name = "ANN", party = SESSION.party },
+      { side = "a", owner = bob.id, name = "BOB", party = partner },
+      { side = "b", name = "DUO", party = b1 },
+      { side = "b", name = "DUO", party = b2 },
+    }
+  end
+  local hostT, guestT = transportFor(hub, ann), transportFor(hub, bob)
+  local host = assert(CoopBattle.new(GAME, { slots = slotsWith(seen), mine = 1, host = true,
+    mode = "coop_npc", trainer = trainer, trainerPic = trainer.trainerPic,
+    transport = hostT, battleId = "ally1", selfId = ann.id }))
+  -- BOB's machine: its session is his.
+  local annParty = SESSION.party
+  SESSION.party = bobs
+  local guest = assert(CoopBattle.new(GAME, { slots = slotsWith(bobs), mine = 2, host = false,
+    mode = "coop_npc", trainer = trainer, transport = guestT, battleId = "ally1",
+    selfId = bob.id }))
+  guest.sim:slot(1).party = annParty
+  guest:enter()
+  SESSION.party = annParty
+  host:enter()
+  local function flush()
+    deliver(annPeer, host)
+    deliver(bobPeer, guest)
+    settle(host)
+    settle(guest)
+  end
+  local function press(key)
+    GAME.input = fakeInput(key)
+    host:update(1 / 60)
+    GAME.input = fakeInput()
+  end
+  local function bagTo(id)
+    host.phase = "item"
+    host.itemList = nil
+    for i, item in ipairs(host:usableItems()) do
+      if tonumber(item.id) == id then host.itemIndex = i end
+    end
+    press("a")
+  end
+  flush()
+  local simBob = record.sim.byId[bob.id]
+  eq(#simBob.mons, 2, "ally item: the hub holds BOB's two")
+  eq(simBob.mons[1].hp, 20, "ally item: ...the hurt lead first")
+
+  -- turn 1: a POTION on BOB's lead
+  bagTo(13)
+  eq(host.phase, "item_party", "ally item: POTION asks who")
+  local rows = host:itemPartyRows()
+  eq(#rows, 3, "ally item: our one and BOB's two are listed")
+  eq(rows[1].who, nil, "ally item: ours first")
+  eq(rows[2].who, "BOB", "ally item: BOB's are named his")
+  eq(host:itemPartyTitle("POKéMON"), "POKéMON", "ally item: the heading over ours")
+  press("down")
+  eq(host:itemPartyTitle("POKéMON"), "BOB's POKéMON", "ally item: ...and over his")
+  local list = host:classicList3("item_party", host:mySlot())
+  eq(list and list.title, "BOB's POKéMON", "ally item: the GBA page says so too")
+  eq(list and list.rows[2].hp, 20, "ally item: ...with his monster's HP")
+  press("a")
+  eq(host.phase, "wait", "ally item: filed")
+  local last = hostT.sent[#hostT.sent]
+  eq(last.target, 1, "ally item: the wire names BOB's field slot")
+  eq(last.slot, 0, "ally item: ...and his first monster")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[1].hp, 40, "ally item: the referee healed BOB's lead")
+  eq(FakeBag.get(SESSION.bag, 13), 2, "ally item: ANN paid for it")
+  eq(bobs[1].hp, 40, "ally item: BOB's own save monster has the HP")
+  eq(seen[1].hp, 40, "ally item: ...and ANN's copy of it")
+
+  -- turn 2: one on his bench
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[2].hp, 30, "ally item: a benched monster is healed")
+  eq(bobs[2].hp, 30, "ally item: ...on BOB's save")
+  eq(seen[2].hp, 30, "ally item: ...and on ANN's copy")
+  eq(bobs[1].hp, 40, "ally item: the monster standing keeps its own HP")
+  eq(guest.sim:slot(2).battler.mon.hp, 40, "ally item: ...on the field too")
+
+  -- turn 3: an ETHER on it
+  bagTo(34)
+  press("down")
+  press("down")
+  press("a")
+  eq(host.phase, "item_move", "ally item: ETHER asks which move")
+  eq(host:itemMoveMon(), seen[2], "ally item: ...of BOB's benched monster")
+  press("a")
+  eq(host.phase, "wait", "ally item: ETHER filed")
+  local standing = Sheet3.moves(bobs[1])[1].pp
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[2].moves[1].pp, 15, "ally item: ETHER restores it")
+  eq(Sheet3.moves(bobs[2])[1].pp, 15, "ally item: ...on BOB's save")
+  eq(Sheet3.moves(seen[2])[1].pp, 15, "ally item: ...and on ANN's copy")
+  eq(guest:liveMoves()[1].pp, standing - 1, "ally item: BOB's FIGHT list only paid for his own move")
+  eq(Sheet3.moves(seen[1])[1].pp, standing - 1, "ally item: ANN's copy follows his spends")
+
+  -- turn 4: nothing to heal by the time it is used -- the POTION is kept
+  simBob.mons[1].hp = simBob.mons[1].maxHp
+  bagTo(13)
+  press("down")
+  press("a")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(FakeBag.get(SESSION.bag, 13), 1, "ally item: a use with no effect spends nothing")
+  eq(host.pendingItem, nil, "ally item: ...and is not still owed")
+
+  -- BOB is wiped out, and a REVIVE brings him back into the fight
+  simBob.mons[1].hp, simBob.mons[2].hp = 1, 0
+  simBob.b.mon.hp = 1
+  bobs[2].hp, seen[2].hp = 0, 0
+  local foe = record.sim.byId[record.npcIds[1]]
+  local killer = foe.b.moves[1]
+  local growl = {}
+  for k, v in pairs(killer) do growl[k] = v end
+  for _, id in ipairs(record.npcIds) do
+    local move = record.sim.byId[id].b.moves[1]
+    move.effect, move.power, move.type, move.accuracy, move.target = 0, 60, 0, 100, 8
+  end
+  mine.hp = mine.maxHp
+  record.sim.byId[ann.id].b.mon.maxHp, record.sim.byId[ann.id].b.mon.hp = 700, 700
+  host:commit({ slot = 1, move = 1, target = 3 })
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  check(record.sim ~= nil and simBob.b == nil, "ally item: BOB has nobody left")
+  check(guest:spectating(), "ally item: ...and is out of the decisions")
+  for _, id in ipairs(record.npcIds) do
+    local move = record.sim.byId[id].b.moves[1]
+    for k, v in pairs(growl) do move[k] = v end
+  end
+  bagTo(24)
+  rows = host:itemPartyRows()
+  check(rows[2].fainted and rows[3].fainted, "ally item: both of his read as fainted")
+  press("down")
+  press("a")
+  eq(host.phase, "wait", "ally item: REVIVE filed")
+  flush()
+  eq(FakeBag.get(SESSION.bag, 24), 0, "ally item: the REVIVE is spent")
+  check(bobs[1].hp > 0, "ally item: BOB's last monster is back up")
+  eq(guest.replacing, true, "ally item: ...and he is asked to send it out")
+  local bench = guest:benchOf(guest:mySlot())
+  eq(#bench, 1, "ally item: ...from a list with it in it")
+  eq(bench[1] and bench[1].index, 1, "ally item: ...the one that had fallen")
+  eq(host.sim:slot(2).battler, nil, "ally item: nobody stands on his seat meanwhile")
+  -- His lines read first, then the picker takes the button.
+  for _ = 1, 60 do
+    if #guest.messages == 0 and not guest.shown and guest.phase ~= "messages" then break end
+    guest:update(2.0)
+  end
+  GAME.input = fakeInput("a")
+  guest.switchIndex = 1
+  guest:update(1 / 60)
+  GAME.input = fakeInput()
+  flush()
+  check(simBob.b ~= nil and simBob.b.mon.hp > 0, "ally item: the hub put it back on the field")
+  eq(guest.phase, "choose", "ally item: BOB is choosing again")
+  eq(guest:spectating(), false, "ally item: ...a player once more")
+  eq(host.sim:slot(2).battler and host.sim:slot(2).battler.mon, seen[1], "ally item: ANN sees it standing")
+  eq(host.phase, "choose", "ally item: and ANN chooses beside him")
+  eq(#gen1Asked, 0, "ally item: nothing of Gen 1's was asked for")
+  ITEMS[24], ITEMS[34] = savedItems[1], savedItems[2]
+end
+
 -- ------- the C5 kinds, one at a time (synthetic events on a mediated screen)
 
 do

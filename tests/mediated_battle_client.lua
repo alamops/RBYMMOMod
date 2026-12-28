@@ -5008,6 +5008,26 @@ do
   eq(rf:asksPass({ id = "BATON_PASS", effect = 134 }), false, "BATON PASS: Red never asks")
 end
 
+-- ------- a medicine used on the bench: the event names the monster (`mon`)
+do
+  local lead = goldMon("CHARMANDER", nil, 4321)
+  local bench = goldMon("SQUIRTLE", nil, 4321)
+  local fight, ev = screenFor(goldGame({ lead, bench }), "wild", "bh")
+  ev({ t = "send", slot = 0, side = "a", mon = 0, text = "CHARMANDER", hp = 25 })
+  local standing, sheet = fight.slots[0].hp, fight.mine[1].hp
+  fight.mine[2].hp = 5
+  ev({ t = "drain", slot = 0, side = "a", mon = 1, amount = 10, hp = 15 })
+  eq(fight.mine[2].hp, 15, "bench POTION: the benched monster's sheet has the HP")
+  eq(fight.slots[0].hp, standing, "bench POTION: ...and the monster standing keeps its own")
+  eq(fight.mine[1].hp, sheet, "bench POTION: ...on its sheet too")
+  fight.mine[2].hp, fight.mine[2].status = 0, "BRN"
+  ev({ t = "drain", slot = 0, side = "a", mon = 1, amount = 12, hp = 12 })
+  eq(fight.mine[2].hp, 12, "bench REVIVE: it is back up")
+  eq(fight.mine[2].status, nil, "bench REVIVE: ...in good health")
+  ev({ t = "drain", slot = 1, side = "b", mon = 1, amount = 10, hp = 15 })
+  eq(fight.slots[0].hp, standing, "a foe's bench is nothing of ours")
+end
+
 -- ------- HEAL BELL written home (Gold), and not in a fight between players
 do
   local lead = goldMon("CHARMANDER", nil, 4321)

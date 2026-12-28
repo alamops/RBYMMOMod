@@ -172,7 +172,9 @@ return {
         .. "attack, and a side that loses only when both its trainers are out "
         .. "-- refereed by the hub's BattleSim (mirrored Lua/JS), not by a "
         .. "host client's rolls. All four commands are there -- "
-        .. "FIGHT, ITEM, SWITCH and RUN. Against an NPC, RUN and a thrown ball "
+        .. "FIGHT, ITEM, SWITCH and RUN. Medicine works on your partner's "
+        .. "POKéMON too, the benched and fainted ones included, out of your "
+        .. "own bag. Against an NPC, RUN and a thrown ball "
         .. "are refused the way any trainer battle refuses them; against "
         .. "another party, RUN asks your partner first, and a consented flee "
         .. "ends the battle as the runners' loss.",

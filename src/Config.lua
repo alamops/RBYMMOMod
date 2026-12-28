@@ -299,7 +299,12 @@ M.MOD_ID = "rby_mmo"
 -- knows fights with its real matchups for everybody (BattleSim/TypeShare).  A
 -- protocol-36 hub would drop it and fight that type as neutral, or as whatever
 -- the host's mod keeps at the same index.
-M.PROTOCOL = 37
+-- 38 lets an `item` choice name a co-op teammate: `target` is their field slot
+-- and `slot` then counts in the party they uploaded, for a medicine alone.  A
+-- protocol-37 hub ignores `target` and would use the item on the chooser's own
+-- monster.  HP, status and PP events about a monster that is not standing now
+-- say which (`mon`); a protocol-37 client reads them as the one on the field.
+M.PROTOCOL = 38
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
