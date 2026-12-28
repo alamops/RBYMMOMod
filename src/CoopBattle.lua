@@ -1774,6 +1774,13 @@ function M:update(dt)
   end
   local input = self.game.input
 
+  -- The hub opens the fight once every seat has uploaded. Until then the field
+  -- is empty (`introHide`) and no button does anything, so a seat that never
+  -- uploads must not hold the others here.
+  if self.medUploaded and not (self.mediated or self.soloDouble or self.result) then
+    self.readyClock = (self.readyClock or 0) + (dt or 0)
+    if self.readyClock >= Config.COOP_READY_TIMEOUT then self.medFailed = true end
+  end
   if self.medFailed and not self.result then
     self:failMediation()
   end

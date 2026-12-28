@@ -41,6 +41,18 @@ here must match `manifest.version`.
   Worlds thought the battle had never opened and put the Pokémon back. This mod's
   fights now raise the engine's `battle.started` event, and co-op ones
   `battle.ended` too, so other mods can tell that a battle took place.
+## [1.5.17] - 2026-12-28
+
+### Fixed
+
+- **A co-op join that goes wrong no longer leaves you stuck on an empty
+  screen.** On FireRed, LeafGreen and Emerald, a second wild encounter that came
+  up while you were joining your friend's fight left its screen behind when the
+  co-op battle was over, with no Pokémon on it and no button that worked. It is
+  now put aside and fought afterwards. (#131)
+- If your join arrives just after your friend gave up waiting, or a co-op battle
+  can't start because a player or the server went quiet, you get your game back
+  after a few seconds with a message. Before, you had to restart. (#131)
 
 ## [1.5.14] - 2026-12-25
 
