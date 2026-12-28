@@ -1508,6 +1508,9 @@ M.RANK_TOP = 10
 -- src/Store.lua.
 M.PLAYER_ID_HEX = 32
 M.PLAYER_ID_KEY = "identity"
+
+-- Whether this playthrough has been told about SOLO BATTLES (src/SoloTip.lua).
+M.SOLO_TIP_KEY = "solotip"
 -- How long a pairing stays "recently played" for the rematch discount, and
 -- how many meetings inside it take a win to nothing (halving each time, so
 -- the sixth rematch in the window is already worth zero).

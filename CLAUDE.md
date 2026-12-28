@@ -55,6 +55,7 @@ src/MonArt.lua       monster pics from sprite mods (battle.mon_pic / frontArt) +
 src/MoveExtra.lua    a move row's `extra`: a mod move's effect as bounded data (twin server/lib/moveExtra.js)
 src/ModMoves.lua     asks a move mod's exports what its moves do -> `extra`
 src/World.lua        guarded mod.world:current()
+src/SoloTip.lua      the one-time box pointing at SOLO BATTLES after a fight on the game's own screen
 src/Client.lua       wiring: options, hooks, events, inbound dispatch
 server/hub.js        the hub (node, no deps, newline-JSON over TCP)
 server/lib/battle/   Node half of the battle intermediator (mirrors BattleSim)

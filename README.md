@@ -13,7 +13,7 @@ LeafGreen and Emerald ([the Gen 3 part](#-firered-leafgreen-emerald--the-same-mo
 ![LÖVE 11.x](https://img.shields.io/badge/L%C3%96VE-11.x-e64998?style=for-the-badge)
 ![Players 2–64](https://img.shields.io/badge/players-2--64-3aa757?style=for-the-badge)
 ![No server needed](https://img.shields.io/badge/dedicated%20server-optional-4c8fd6?style=for-the-badge)
-![v1.5.15](https://img.shields.io/badge/version-1.5.15-3aa757?style=for-the-badge)
+![v1.5.16](https://img.shields.io/badge/version-1.5.16-3aa757?style=for-the-badge)
 ![MIT](https://img.shields.io/badge/licence-MIT-666?style=for-the-badge)
 
 **No server to rent. No accounts. No signup.** One of you hosts from inside
@@ -625,6 +625,14 @@ the fights co-op didn't.
 Design notes: [`docs/plans/offline-solo-battles.md`](docs/plans/offline-solo-battles.md).
 
 ### ✨ EVERY MOVE LOOKS LIKE SOMETHING
+> **Not seeing any of this?** The move effects and the 3D places are drawn on
+> this mod's own battle screen: online fights, co-op, and your own wild and
+> trainer battles **once `SOLO BATTLES` is on** (it is off by default). Turn it
+> on in the mod manager (`F10` → `RBY MMO`), leave `3D TERRAIN` on and
+> `CLASSIC BATTLE UI` off, and start a new battle. With the row off, solo
+> fights are the game's own, or whatever another battle mod makes of them.
+> The game tells you this once, after your first such fight.
+
 Fire comes off in embers that rise and cool. Water throws droplets that arc and
 fall, over a ripple in the turf. Thunderbolt is a beam with a white core;
 Solarbeam and Hyper Beam are too. Ice hangs in crystals, Psychic pulls motes in
@@ -1144,9 +1152,10 @@ yet.`).
   waits, and no prize is paid. A draw that faints your whole team is still
   a whiteout. Facility judgment draws keep their own rules.
 - For other mods: a wild encounter or a trainer this mod takes over from the
-  cart, for a co-op or a `SOLO BATTLES` fight, never raises the engine's
-  `battle.started` — the engine's battle never starts. A `SOLO BATTLES` fight
-  does raise `battle.ended` when it is over, as the engine's own would.
+  cart, for a co-op or a `SOLO BATTLES` fight, raises the engine's own
+  `battle.started` and `battle.ended`. The engine runs no battle of its own, so
+  the payload's `battle` is a short description of the fight, with
+  `rbyMmoSolo` or `rbyMmoCoop` set.
 - Players on connected neighbouring maps are visible across seamless edges,
   with walking animation and nameplates positioned by the map connections.
 - LeafGreen shares FireRed's engine path end to end and is covered by the
@@ -1232,7 +1241,7 @@ the `PLAYERS` list to start one from.
 | `JOIN CODE` | *(empty)* | the passcode used for a hub you haven't typed one for |
 | `MY SPRITE` | RED | who you look like, to everyone including you — the `CHARACTER` row is the in-game way to the same thing, on your own or mid-game, and its choice sticks to your save |
 | `B TO RUN` | on | hold B on foot to move at bike speed |
-| `3D TERRAIN` | on | battles in the arena stand in a 3D place that fits the map; off keeps the arena made from the game's own tiles |
+| `3D TERRAIN` | on | battles in the arena stand in a 3D place that fits the map; off keeps the arena made from the game's own tiles. Fights you have on your own only reach the arena with `SOLO BATTLES` on |
 | `SOLO BATTLES` | off | fight wild encounters and every trainer on this mod's battle system, on your own and offline — see above |
 
 These are just the *defaults* — HOST GAME asks the room size every time and
@@ -1940,8 +1949,8 @@ if mmo and mmo.exports.isConnected() then
 end
 ```
 
-**Co-op battles announce themselves**, because the engine's own `battle.started`
-and `battle.ended` never fire for one and cannot be made to — `battle.started`
+**Co-op battles announce themselves**, because on Red/Blue/Yellow and Gold the
+engine's own `battle.started` and `battle.ended` never fire for one — `battle.started`
 comes from `BattleState:enter` and the trainer battle a co-op one displaces is
 taken off the stack before it ever enters; `battle.ended` comes from that
 battle's `finish`, which the co-op flow never calls. A mod may only emit
@@ -1977,7 +1986,7 @@ fight.
 
 ## 🚧 Known jank — read this bit
 
-It's `1.5.15` (`experimental: false` - on by default when installed). The full
+It's `1.5.16` (`experimental: false` - on by default when installed). The full
 list lives in `mod.card` under `differences.known`. The ones that'll actually
 bite you:
 
