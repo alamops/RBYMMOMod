@@ -536,18 +536,31 @@ Bm.overlayMoves = function overlayMoves(b) {
   b.overlay = true;
 };
 
-// A `moves` event: `mon` when this is the party's real list, absent on an
-// overlay (Transform / Mimic).
-Bm.emitMovesOf = function emitMovesOf(b, real) {
+function moveRows(B, moves) {
   const list = [];
-  for (let i = 1; i <= b.moves.length; i += 1) {
-    const m = b.moves[i - 1];
-    const row = this.copyMove(m);
+  for (const m of moves) {
+    const row = B.copyMove(m);
     if (typeof row.id !== 'string' || row.id === '') row.id = 'MOVE';
     if (typeof m.name !== 'string' || m.name === '') delete row.name;
     delete row.extra; // the referee's to play; a client shows the list
     list.push(row);
   }
+  return list;
+}
+
+// A bench monster's list, after a PP item: always its own (`mon`).
+Bm.emitBenchMoves = function emitBenchMoves(fighter, index) {
+  const list = moveRows(this, fighter.mons[index - 1].moves);
+  if (list.length === 0) return undefined;
+  return this._emit('moves', {
+    slot: fighter.slot, side: fighter.side, moves: list, mon: index - 1,
+  });
+};
+
+// A `moves` event: `mon` when this is the party's real list, absent on an
+// overlay (Transform / Mimic).
+Bm.emitMovesOf = function emitMovesOf(b, real) {
+  const list = moveRows(this, b.moves);
   if (list.length === 0) return undefined;
   const fields = { slot: b.slot, side: b.side, moves: list };
   if (truthy(real) || !truthy(b.overlay)) fields.mon = b.partyIndex - 1;

@@ -1813,6 +1813,8 @@ function testGen3CoopNpc() {
     "the second seat shares the first seat's bag names");
   ok(second.bagNames[22] === 'KIT TONIC', 'so it knows the potion by the uploaded name');
   record.sim.drainEvents();
+  // One HP down: a potion with nothing to do is not drunk at all.
+  second.b.mon.maxHp = second.b.mon.hp + 1;
   second.choice = { action: 'item', item: 22 };
   record.sim._useItem(second);
   ok(record.sim.drainEvents().some((event) => typeof event.text === 'string'

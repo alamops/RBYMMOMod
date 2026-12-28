@@ -420,18 +420,31 @@ function Bm:overlayMoves(b)
   b.overlay = true
 end
 
--- A `moves` event: `mon` when this is the party's real list, absent on an
--- overlay (Transform / Mimic).
-function Bm:emitMovesOf(b, real)
+local function moveRows(self, moves)
   local list = {}
-  for i = 1, #b.moves do
-    local m = b.moves[i]
+  for i = 1, #moves do
+    local m = moves[i]
     local row = self:copyMove(m)
     if type(row.id) ~= "string" or row.id == "" then row.id = "MOVE" end
     if type(m.name) ~= "string" or m.name == "" then row.name = nil end
     row.extra = nil   -- the referee's to play; a client shows the list
     list[#list + 1] = row
   end
+  return list
+end
+
+-- A bench monster's list, after a PP item: always its own (`mon`).
+function Bm:emitBenchMoves(fighter, index)
+  local list = moveRows(self, fighter.mons[index].moves)
+  if #list == 0 then return end
+  return self:_emit("moves", { slot = fighter.slot, side = fighter.side,
+                               moves = list, mon = index - 1 })
+end
+
+-- A `moves` event: `mon` when this is the party's real list, absent on an
+-- overlay (Transform / Mimic).
+function Bm:emitMovesOf(b, real)
+  local list = moveRows(self, b.moves)
   if #list == 0 then return end
   local fields = { slot = b.slot, side = b.side, moves = list }
   if real or not b.overlay then fields.mon = b.partyIndex - 1 end

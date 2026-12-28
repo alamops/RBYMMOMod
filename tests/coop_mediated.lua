@@ -4961,6 +4961,89 @@ do
     eq(sc.medItemFlags2, nil, "X ACCURACY (Gold co-op): a send-out on our seat drops the bit")
   end
 
+  -- ------- a medicine on a teammate's monster (PROTOCOL 38)
+  for _, gen in ipairs({ 1, 2 }) do
+    local tag = (gen == 1 and "Red" or "Gold") .. " ally item: "
+    local IE = (gen == 1 and need("BattleSim/Effects") or need("BattleSim2/Effects")).itemEffect
+    local lead, bench, hers = mon(60, 30), mon(60, 25), mon(60, 40)
+    lead.hp, bench.hp = 30, 10
+    bench.moves[1].pp = 3
+    local slots = npcSlots()
+    slots[2].party = { lead, bench }
+    local sc = seat5(gen, { hers }, nil, slots)
+    sc.game.save.inventory = { POTION = 5, ETHER = 1, HP_UP = 1, REVIVE = 1 }
+    sc.bagSheet = { POTION = 5, ETHER = 1, HP_UP = 1, REVIVE = 1 }
+    ev(sc, { t = "send", slot = 1, side = "a", mon = 0, text = SPECIES_NAME, hp = 30 })
+    ev(sc, { t = "turn", amount = 1 })
+    local function pick(id)
+      sc.itemPick = { id = id, effect = IE(id) }
+      sc.phase, sc.switchIndex, sc.messages = "item_party", 1, {}
+      return sc:itemPartyRows()
+    end
+    local rows = pick("HP_UP")
+    eq(#rows, 1, tag .. "a vitamin lists our own team alone")
+    rows = pick("POTION")
+    eq(#rows, 3, tag .. "a POTION lists the partner's team below ours")
+    eq(rows[1].who, nil, tag .. "...ours first")
+    eq(rows[3].who, "BOB", tag .. "...his named his")
+    eq(rows[3].mon, bench, tag .. "...in his order")
+    local drawn = sc:bandItemPartyRows()
+    eq(drawn[3].tag, "BOB", tag .. "the band says whose")
+    eq(drawn[3].right, "10/60", tag .. "...with its HP")
+    -- Theirs is filed even where this copy sees nothing to do: the referee
+    -- keeps the item of a use that does nothing.
+    sc.switchIndex = 3
+    sc:updateItemParty(inputOf("a"))
+    local sent = choices(sc)
+    local last = sent[#sent]
+    eq(last.action, "item", tag .. "filed")
+    eq(last.target, 1, tag .. "...at BOB's field slot")
+    eq(last.slot, 1, tag .. "...on his second monster")
+    ev(sc, { t = "item", slot = 0, side = "a", text = "POTION" })
+    eq(sc.game.save.inventory.POTION, 4, tag .. "ANN pays for it")
+    ev(sc, { t = "drain", slot = 1, side = "a", mon = 1, amount = 20, hp = 30 })
+    ev(sc, { t = "turn", amount = 2 })
+    eq(bench.hp, 30, tag .. "the benched monster has the HP")
+    eq(lead.hp, 30, tag .. "...the one standing its own")
+    pick("ETHER")
+    sc.switchIndex = 3
+    sc:updateItemParty(inputOf("a"))
+    eq(sc.phase, "item_move", tag .. "ETHER asks which move")
+    eq(sc:itemMoveMon(), bench, tag .. "...of his monster")
+    sc:updateItemMove(inputOf("a"))
+    sent = choices(sc)
+    last = sent[#sent]
+    eq(last.target, 1, tag .. "ETHER names his seat")
+    eq(last.move, 0, tag .. "...and the move")
+    ev(sc, { t = "moves", slot = 1, side = "a", mon = 1, moves = { { id = "FIX_TACKLE", pp = 13 } } })
+    eq(bench.moves[1].pp, 13, tag .. "...whose PP this copy follows")
+    -- Wiped out and revived: nobody stands on his seat until he sends it.
+    bench.hp = 0
+    ev(sc, { t = "damage", slot = 1, side = "a", amount = 30, hp = 0 })
+    ev(sc, { t = "faint", slot = 1, side = "a", text = SPECIES_NAME })
+    ev(sc, { t = "turn", amount = 3 })
+    check(sc.sim:isDown(sc.sim:slot(2)), tag .. "BOB is down")
+    lead.status = "PSN"
+    ev(sc, { t = "drain", slot = 1, side = "a", mon = 0, amount = 30, hp = 30 })
+    ev(sc, { t = "turn", slot = 1, side = "a", amount = 3 })
+    eq(lead.hp, 30, tag .. "a REVIVE stands his last monster up")
+    eq(lead.status, nil, tag .. "...in good health")
+    check(sc.sim:isDown(sc.sim:slot(2)), tag .. "...off the field")
+    eq(#sc:benchOf(sc.sim:slot(2)), 1, tag .. "...where he can send it from")
+    ev(sc, { t = "send", slot = 1, side = "a", mon = 0, text = SPECIES_NAME, hp = 30 })
+    ev(sc, { t = "turn", amount = 4 })
+    check(not sc.sim:isDown(sc.sim:slot(2)), tag .. "...and does")
+    eq(sc.sim:slot(2).battler.mon, lead, tag .. "...the one that had fallen")
+    -- A teammate who left takes their rows along.
+    pick("POTION")
+    sc.switchIndex = 3
+    sc.sim:slot(2).gone = true
+    eq(#sc:itemPartyRows(), 1, tag .. "a partner who is gone is not listed")
+    sc:updateItemParty(inputOf())
+    eq(sc.switchIndex, 1, tag .. "...and the cursor comes back to ours")
+    sc.sim:slot(2).gone = nil
+  end
+
   -- ------------------------------------------------------------------
   -- the remaining Red / Gold gaps (docs/plans/gen12-referee-remaining-gaps.md)
   -- ------------------------------------------------------------------

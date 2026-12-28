@@ -1518,6 +1518,9 @@ function Battle:_normaliseChoice(fighter, choice)
     local out = { action = "item", item = item, dexCaught = choice.dexCaught == true }
     if not effect then return out end            -- "But it failed!", turn spent
     if effect.ball or effect.escape or effect.flute then return out end
+    if choice.target ~= nil and choice.target ~= fighter.slot then
+      return self:_allyItem(fighter, choice, item, effect)
+    end
     local index = fighter.active
     if choice.slot ~= nil then
       local slot = int(choice.slot, nil)
@@ -2733,7 +2736,73 @@ function Battle:_caughtSheet(b, ball)
   }
 end
 
-function Battle:_useItem(fighter)
+-- An item a player uses on a teammate's monster (PROTOCOL 38).  The cart has
+-- one trainer a side and so no such use: the choice names the teammate's field
+-- slot in `target`, and `slot` is then the position in the party that
+-- teammate uploaded, the numbering an event's `mon` stamps.  Medicine only: a
+-- battle item (X ATTACK) is the chooser's own monster's, and a ball, a doll and
+-- the POKe FLUTE name nobody.
+--
+-- Whether it would do anything is NOT asked here, as it is of a player's own
+-- monster: the chooser sees a teammate's party second hand, and a refusal is
+-- silent, so a stale reading would leave the seat waiting out the clock.  Such
+-- a use fizzles when its turn comes instead, item kept (`_itemFizzles`).
+function Battle:_allyItem(fighter, choice, item, effect)
+  local ally = self:_fighterAtSlot(int(choice.target, nil))
+  if not ally or ally == fighter or ally.side ~= fighter.side then return nil end
+  -- An in-game partner's party is its own, and a shared team's is one already.
+  if ally.spare or ally.owner == fighter.owner or not Items.needsParty(effect) then return nil end
+  local index, move = int(choice.slot, nil), int(choice.move, nil)
+  if index == nil or not ally.mons[index + 1] then return nil end
+  local out = { action = "item", item = item, slot = index + 1, target = ally.slot }
+  if effect.needsMove then
+    if move == nil or not (ally.mons[index + 1].moves or {})[move + 1] then return nil end
+    out.move = move + 1
+  end
+  return out
+end
+
+-- The seat whose party a filed item is used on: a teammate's, or the user's.
+function Battle:_itemHolder(user, choice)
+  return choice.target ~= nil and self:_fighterAtSlot(choice.target) or user
+end
+
+-- Whether a filed medicine has nothing left to do by the time it is used -- a
+-- teammate got there first, or the chooser's reading of a teammate's party was
+-- behind.  Nothing is used then: no `item` event, so the bag keeps it.
+function Battle:_itemFizzles(holder, effect, choice)
+  if not Items.needsParty(effect) then return false end
+  local index = choice.slot or holder.active
+  return not self:_itemHasEffect(holder, effect, index, choice.move)
+end
+
+-- A REVIVE on a teammate with nobody left standing: that seat was out of the
+-- fight and owes a send-out again, which the replace phase asks for exactly as
+-- it does after a faint.  Its own player can never do this -- a seat with
+-- nobody out is asked for nothing.
+function Battle:_readmit(fighter)
+  if fighter.b ~= nil or #fighter.seats > 1 or fighter.mustReplace then return end
+  fighter.mustReplace = true
+  fighter.pendingFought = self:_standingOpposition(fighter)
+end
+
+-- A bench monster's new numbers after a medicine, stamped with its party
+-- position (`mon`): nothing else on the stream speaks for a monster that is
+-- not standing, and its owner keeps the save.
+function Battle:_benchTold(fighter, index, gained, cured)
+  local mon = fighter.mons[index]
+  if gained then
+    self:_emit("drain", { slot = fighter.slot, side = fighter.side, mon = index - 1,
+                          amount = gained, hp = mon.hp, maxHp = mon.maxHp })
+  end
+  if cured then
+    self:_emit("status", { slot = fighter.slot, side = fighter.side, mon = index - 1,
+                           text = mon.species .. " recovered" })
+  end
+end
+
+function Battle:_useItem(user)
+  local fighter = user
   local choice = fighter.choice
   if not (choice and choice.action == "item") then return end
   fighter.acted = true
@@ -2744,6 +2813,10 @@ function Battle:_useItem(fighter)
   end
   local item = choice.item
   local effect = Items.bagEffect(item)
+  if self:_itemFizzles(self:_itemHolder(user, choice), effect, choice) then
+    self:say("But it had no effect!")
+    return
+  end
   self:_emit("item", { slot = fighter.slot, side = fighter.side, text = tostring(item) })
   local label = fighter.bagNames[item]
   self:say(fighter.name .. " used " .. (label or "an item") .. "!")
@@ -2845,6 +2918,9 @@ function Battle:_useItem(fighter)
     return
   end
 
+  -- From here `fighter` is the seat the medicine is used on, a teammate's
+  -- perhaps.
+  fighter = self:_itemHolder(user, choice)
   local index = choice.slot or fighter.active
   local mon = fighter.mons[index]
   local b = self:_partyBattler(fighter, index)
@@ -2872,7 +2948,9 @@ function Battle:_useItem(fighter)
     local hp = (effect.revive == "full") and mon.maxHp or max(1, floor(mon.maxHp / 2))
     mon.hp = hp
     mon.status, mon.sleepTurns = nil, nil
+    self:_benchTold(fighter, index, hp, false)
     self:say(mon.species .. " was revived!")
+    self:_readmit(fighter)
     self:_syncTeams()
     return
   end
@@ -2888,7 +2966,11 @@ function Battle:_useItem(fighter)
       for i = 1, #moves do restore(moves[i], effect.ppAllFull and true or effect.ppAll) end
     end
     self:say(mon.species .. "'s PP was restored.")
-    if b then self:emitMovesOf(b) end
+    if b then
+      self:emitMovesOf(b)
+    else
+      self:emitBenchMoves(fighter, index)
+    end
     return
   end
 
@@ -2900,6 +2982,7 @@ function Battle:_useItem(fighter)
     else
       local before = mon.hp
       mon.hp = min(mon.maxHp, mon.hp + amount)
+      if mon.hp > before then self:_benchTold(fighter, index, mon.hp - before, false) end
       self:say(mon.species .. "'s HP was restored by " .. (mon.hp - before) .. " point(s).")
     end
   end
@@ -2911,6 +2994,7 @@ function Battle:_useItem(fighter)
       self:cure(b, text)
     else
       mon.status, mon.sleepTurns = nil, nil
+      self:_benchTold(fighter, index, nil, true)
       self:say(text)
     end
   end

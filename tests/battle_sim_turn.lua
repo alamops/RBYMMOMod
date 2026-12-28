@@ -3301,12 +3301,16 @@ do
   local events = drain(battle)
   eq(battle.fighters[1].mons[2].moves[1].pp, 11, "ETHER still restores a bench slot")
   eq(battle.fighters[1].mons[1].moves[1].pp, 10, "...and leaves the fielded mon's PP")
-  local fieldMoves = false
+  local fieldMoves, benchMoves = false, nil
   for _, event in ipairs(events) do
-    if event.t == "moves" and event.slot == 0 then fieldMoves = true end
+    if event.t == "moves" and event.slot == 0 then
+      if event.mon == 1 then benchMoves = event else fieldMoves = true end
+    end
   end
   eq(fieldMoves, false,
-     "a bench Ether does not publish a moves list on the field seat")
+     "a bench Ether does not publish a moves list for the monster on the seat")
+  eq(benchMoves and benchMoves.moves[1].pp, 11,
+     "...it names the benched one, whose owner keeps the save")
 end
 
 do

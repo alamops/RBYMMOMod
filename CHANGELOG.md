@@ -75,6 +75,33 @@ here must match `manifest.version`.
   because the battle turned the swap down without telling your screen. Now you
   are told the Pokémon can't be swapped and your menu opens again. The same goes
   for any other choice the battle won't take, such as a disabled move. (#133)
+## [1.5.20] - 2026-12-28
+
+### Added
+
+- **Use your items on your partner's team in co-op battles.** Pick a potion, a
+  status cure, an ETHER or a REVIVE and your partner's POKéMON are listed under
+  your own, with their name beside them. It works on the one that is out and on
+  the benched ones, on Red, Blue, Yellow, Gold, Silver, Crystal, FireRed,
+  LeafGreen and Emerald. The item comes out of your own bag.
+- **A REVIVE can bring a partner back into the fight.** If all of your partner's
+  POKéMON have fainted, reviving one asks them to send it out again.
+- X items, vitamins and balls are not for a partner's POKéMON: vitamins would
+  change somebody else's save for good.
+
+### Changed
+
+- **Protocol 38.** Players and the hub must all be on 1.5.20 or newer to meet.
+- **Medicine that has nothing left to do is kept.** If somebody healed the same
+  POKéMON first, you read "It won't have any effect" and the item stays in your
+  bag. The turn is still used.
+
+### Fixed
+
+- **Healing a benched POKéMON no longer moves the wrong HP bar.** On Red and Gold,
+  a potion used on the bench set the HP shown for the POKéMON on the field. On
+  FireRed, LeafGreen and Emerald the heal was not shown until it came out.
+- An ETHER used on a benched POKéMON now shows its new PP right away.
 
 ## [1.5.14] - 2026-12-25
 
