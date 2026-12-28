@@ -13,7 +13,7 @@ LeafGreen and Emerald ([the Gen 3 part](#-firered-leafgreen-emerald--the-same-mo
 ![LÖVE 11.x](https://img.shields.io/badge/L%C3%96VE-11.x-e64998?style=for-the-badge)
 ![Players 2–64](https://img.shields.io/badge/players-2--64-3aa757?style=for-the-badge)
 ![No server needed](https://img.shields.io/badge/dedicated%20server-optional-4c8fd6?style=for-the-badge)
-![v1.5.14](https://img.shields.io/badge/version-1.5.14-3aa757?style=for-the-badge)
+![v1.5.15](https://img.shields.io/badge/version-1.5.15-3aa757?style=for-the-badge)
 ![MIT](https://img.shields.io/badge/licence-MIT-666?style=for-the-badge)
 
 **No server to rent. No accounts. No signup.** One of you hosts from inside
@@ -324,6 +324,17 @@ starts, so a map a mod adds gets one too, and every shape in it is original.
   <img src="docs/screenshots/terrains.jpg" width="760" alt="Nine of the 3D places battles stand in: meadow, forest, beach, cave, volcano, snow, gym, town at night and open sea">
 </p>
 <p align="center"><em>Some of the places a battle can stand in</em></p>
+
+Moves change the ground, and the marks stay for the fight (the oldest make way
+after 40): fire burns the grass
+and melts the snow, ice freezes the ground and the water, quakes crack it open,
+water leaves puddles and puts the fire out. It is for show only, and changes no
+battle rule.
+
+<p align="center">
+  <img src="docs/screenshots/terrain-marks.jpg" width="760" alt="Four battlefields after a few moves: a burning meadow, an earthquake's cracks in a gym floor, ice across a strait, and glowing cracks beside lava">
+</p>
+<p align="center"><em>What a few moves leave behind</em></p>
 
 Turn `3D TERRAIN` off (or play on a machine that cannot draw it) and a fight
 stamps that map's own tileset into the two platforms instead — ROM pixels at
@@ -1966,7 +1977,7 @@ fight.
 
 ## 🚧 Known jank — read this bit
 
-It's `1.5.14` (`experimental: false` - on by default when installed). The full
+It's `1.5.15` (`experimental: false` - on by default when installed). The full
 list lives in `mod.card` under `differences.known`. The ones that'll actually
 bite you:
 

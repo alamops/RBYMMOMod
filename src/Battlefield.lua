@@ -5955,8 +5955,20 @@ function M.raiseTerrain(gfx, game)
     function() return picture end)
 end
 
-function M.drawTerrain(gfx, x, y, w, h)
+-- The moves now landing, told to the ground.  Every copy of an effect carries
+-- the seed it was counted out with, which tells one playing from the next.
+function M.markTerrain(layout, now)
+  for _, e in ipairs(listOf(layout and layout.fx)) do
+    if M.staged(e) and fxT(e.t) >= num(e.hit, 0.42) then
+      M.Terrain.land(table.concat({ tostring(e.seed), tostring(e.motif), tostring(e.variant), tostring(e.side), tostring(e.seatIndex), tostring(e.fromSide), tostring(e.fromSeat) }, "|"),
+        M.motifSpec(layout, e), now)
+    end
+  end
+end
+
+function M.drawTerrain(gfx, x, y, w, h, layout)
   M.Terrain.Stage.feel(love.timer.getDelta())
+  pcall(M.markTerrain, layout, love.timer.getTime())
   if not M.Terrain.draw(love.timer.getTime()) then M.terrainUp = false; return false end
   local over = M.arenaField
   if over then
@@ -5973,14 +5985,14 @@ end
 -- rescale the arena image at the first and last frame of every jolt, which
 -- reads as a zoom-pop. Seats and fx ride the same transform, or they slide
 -- against the dirt.
-local function drawArena(game)
+local function drawArena(game, layout)
   local gfx = g()
   if not gfx then return end
   local K = M.FX_SHAKE + 2
   local ox, oy = -K, -K
   local ow, oh = M.WIDTH + K * 2, M.HEIGHT + K * 2
   local zx, zy = ow / M.WIDTH, oh / M.HEIGHT
-  if M.terrainUp and M.drawTerrain(gfx, ox, oy, ow, oh) then return end
+  if M.terrainUp and M.drawTerrain(gfx, ox, oy, ow, oh, layout) then return end
   local img = M.load(mod, game) or arenaImage
   if img then
     pcall(function()
@@ -6524,7 +6536,7 @@ function M.draw(battle, ctx, eng)
       -- With a move playing, everything down to the next `playStage` lands in
       -- the 3D stage's picture of the field instead of on the screen.
       layout.staged = M.openStage(gfx, layout, shakeX, shakeY)
-      drawArena(drawGame)
+      drawArena(drawGame, layout)
       if hasFx and not layout.staged then pcall(M.drawMoveBackdrops, layout) end
 
       for _, h in ipairs(layout.humans) do
