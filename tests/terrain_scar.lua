@@ -222,6 +222,12 @@ local out = 0
 for _, p in ipairs(flames) do if p.gone then out = out + 1 end end
 check(#flames > 0 and out == #flames, "water along a burning trail puts all of it out", out .. " of " .. #flames)
 M2.clear(s)
+M2.land(s, spec("beam", "FIRE", 5), 0)
+M2.land(s, spec("pulse", "WATER", 5), 1)
+local lit, doused = 0, 0
+for _, m in ipairs(s.scars.list) do for _, p in ipairs(m.stands) do if p.wisp == 0 and m.born < 1 then lit = lit + 1; if p.gone then doused = doused + 1 end end end end
+check(lit > 0 and doused > 0, "a pulse of water puts fire out", doused .. " of " .. lit)
+M2.clear(s)
 M2.land(s, spec("quake", "ROCK", 5), 0)
 M2.land(s, spec("quake", "FIRE", 5), 1)
 local stones, lost = 0, 0

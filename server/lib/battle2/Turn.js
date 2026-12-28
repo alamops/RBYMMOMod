@@ -3677,7 +3677,8 @@ class Battle {
     if (!mon) return null;
     const out = { action: 'item', item, slot: index + 1, target: ally.slot };
     if (effect.needsMove) {
-      if (move === null || !(mon.moves || [])[move]) return null;
+      const [, , list] = ppRowsOf(ally, mon, index + 1);
+      if (move === null || !list[move]) return null;
       out.move = move + 1;
     }
     return out;

@@ -4270,7 +4270,8 @@ function Battle:_allyItem(fighter, choice, item, effect)
   if index == nil or not ally.mons[index + 1] then return nil end
   local out = { action = "item", item = item, slot = index + 1, target = ally.slot }
   if effect.needsMove then
-    if move == nil or not (ally.mons[index + 1].moves or {})[move + 1] then return nil end
+    local _, _, list = ppRowsOf(ally, ally.mons[index + 1], index + 1)
+    if move == nil or not list[move + 1] then return nil end
     out.move = move + 1
   end
   return out

@@ -4297,6 +4297,8 @@ end)
 --            fainted one -- each about a bench monster stamped `mon`;
 --   fizzled  an ANTIDOTE with nothing to cure and the second of two POTIONs on
 --            one monster: the turn is spent, no `item` event, the bag keeps it.
+--   after    a second BURN HEAL refused, the bag being out of them, and an ETHER
+--            taken for a TRANSFORMed monster's own second move.
 scenario("g2_ally_items", function(events)
   local spent = mv("tap", 1, 255, 0, 3)
   spent.maxPp = 20
@@ -4305,7 +4307,7 @@ scenario("g2_ally_items", function(events)
     sides = {
       a = {
         { playerId = "p1", name = "Ann",
-          bag = { POTION = 9, BURN_HEAL = 1, ANTIDOTE = 1, ETHER = 1, REVIVE = 1,
+          bag = { POTION = 9, BURN_HEAL = 1, ANTIDOTE = 1, ETHER = 2, REVIVE = 1,
                   X_ATTACK = 1, HP_UP = 1 },
           mons = { mn({ species = "Alpha", maxHp = 400, spe = 90, moves = { mv("tap", 1, 255, 0) } }) } },
         { playerId = "p2", name = "Abe", bag = { POTION = 2 },
@@ -4347,6 +4349,15 @@ scenario("g2_ally_items", function(events)
     submit("n1", { action = "fight", move = 0, target = 0 })
     drainInto(battle, events)
   end
+  -- Ann's one BURN HEAL went on Abe's monster, so her own bag is out of them.
+  submit("p1", use("BURN_HEAL", 1, 1))
+  -- TRANSFORMed into something with one move: his own second is still his.
+  local ally = battle:_fighterAtSlot(1)
+  local mon = ally.mons[ally.active]
+  local low = mv("tap", 1, 255, 0, 3)
+  low.maxPp = 20
+  mon.transformed, mon.preTransform = true, { moves = { mv("tap", 1, 255, 0), low } }
+  submit("p1", use("ETHER", 1, ally.active - 1, 1))
   return battle
 end)
 

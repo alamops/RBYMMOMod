@@ -427,7 +427,8 @@ end
 -- Queued with the rest of what a battle owes the field (CoopField.defer3), so
 -- it runs with the hub gone too and never for another save. A wild one waits
 -- for the player to be free. A trainer's script is itself waiting for this
--- battle, so asking for a free script there would wait on itself.
+-- battle, so asking for a free script there would wait on itself; it is only
+-- kept from going up over a screen the player has yet to answer (`patient`).
 --
 -- `alone` skips the partner: the hub is gone, or another one is being held.
 function M:returnHeld(alone)
@@ -442,7 +443,7 @@ function M:returnHeld(alone)
       return M.dropEncounter3(engine)
     end
     if alone or not self:replayHeld(encounter) then engine:fightAlone() end
-  end, "the encounter that came up during a co-op battle", { strict = wild })
+  end, "the encounter that came up during a co-op battle", { strict = wild, patient = true })
 end
 
 -- The held encounter's turn: its cover goes back up, as if it had just been met,
@@ -4159,11 +4160,15 @@ function M:update(dt, game)
     end
   end
 
+  -- These clocks wait on the hub and the partner, so they run in real seconds
+  -- whatever the game speed is.
+  local wall = CoopBattle.wallDelta(self, dt, "_netWall")
+
   -- A battle that never assembles: a party or a field that did not come. The
   -- hub ends most of these itself; this is for the ones it cannot see.
   local assembling = self.battle
   if assembling and not assembling.ready then
-    assembling.clock = (assembling.clock or 0) + dt
+    assembling.clock = (assembling.clock or 0) + wall
     if assembling.clock >= Config.COOP_ASSEMBLE_TIMEOUT then
       self:abandon("The battle could\nnot start.")
     end
@@ -4173,12 +4178,12 @@ function M:update(dt, game)
     self:returnHeld()
   end
 
-  self:updateReplay(dt)
+  self:updateReplay(wall)
 
   -- The hub answers every join, so this is for the one it never got.
   local joining = self.joining
   if joining then
-    joining.clock = joining.clock + dt
+    joining.clock = joining.clock + wall
     if joining.clock >= JOIN_ANSWER_WAIT then
       self.joining = nil
       if not (self.running or self.waiting) then self:letGo3() end

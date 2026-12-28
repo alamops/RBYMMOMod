@@ -3446,7 +3446,7 @@ class Battle {
     if (!mon) return null;
     const out = { action: 'item', item, slot: index + 1, target: ally.slot };
     if (effect.needsMove) {
-      if (move === null || !(mon.moves || [])[move]) return null;
+      if (move === null || !ownMoves(mon)[move]) return null;
       out.move = move + 1;
     }
     return out;
@@ -3536,7 +3536,7 @@ class Battle {
     // cart's ItemUseFailed takes (`_itemFails`): `_normaliseChoice` refuses
     // one before it is filed, so only a field that moved under a filed choice
     // gets here with it -- and RemoveUsedItem is never reached then either.
-    const fails = this._itemFails(fighter, effect, choice);
+    const fails = this._itemFails(this._itemHolder(fighter, choice), effect, choice);
     if (!(effect && effect.noConsume) && !fails) {
       this._spendBag(fighter, choice.item);
     }

@@ -4029,7 +4029,7 @@ scenario('g1_ally_items', (events) => {
     sides: {
       a: [
         { playerId: 'p1', name: 'Ann',
-          bag: { POTION: 9, BURN_HEAL: 1, ANTIDOTE: 1, ETHER: 1, REVIVE: 1, X_ATTACK: 1, HP_UP: 1 },
+          bag: { POTION: 9, BURN_HEAL: 1, ANTIDOTE: 1, ETHER: 2, REVIVE: 1, X_ATTACK: 1, HP_UP: 1 },
           mons: [mn({ species: 'Alpha', maxHp: 400, spd: 90, moves: [mv('tap', 1, 255, 0)] })] },
         { playerId: 'p2', name: 'Abe', bag: { POTION: 2 },
           mons: [
@@ -4066,6 +4066,14 @@ scenario('g1_ally_items', (events) => {
     submit('n1', { action: 'fight', move: 0, target: 0 });
     drainInto(battle, events);
   }
+  probes.push({ at: 'spent BURN HEAL', ok: !!battle.submitChoice('p1', use('BURN_HEAL', 1, 1)) });
+  const ally = battle._fighterAtSlot(1);
+  const mon = ally.mons[ally.active - 1];
+  const low = mv('tap', 1, 255, 0, 3);
+  low.maxPp = 20;
+  mon.transformed = true;
+  mon.preTransform = { moves: [mv('tap', 1, 255, 0), low] };
+  probes.push({ at: 'own second move', ok: !!battle.submitChoice('p1', use('ETHER', 1, ally.active - 1, 1)) });
   return battle;
 });
 

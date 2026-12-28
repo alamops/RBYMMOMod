@@ -3494,7 +3494,7 @@ function Battle:_allyItem(fighter, choice, item, effect)
   if index == nil or not ally.mons[index + 1] then return nil end
   local out = { action = "item", item = item, slot = index + 1, target = ally.slot }
   if effect.needsMove then
-    if move == nil or not (ally.mons[index + 1].moves or {})[move + 1] then return nil end
+    if move == nil or not ownMoves(ally.mons[index + 1])[move + 1] then return nil end
     out.move = move + 1
   end
   return out
@@ -3581,7 +3581,7 @@ function Battle:_resolveOneItem(fighter)
   -- cart's ItemUseFailed takes (`_itemFails`): `_normaliseChoice` refuses
   -- one before it is filed, so only a field that moved under a filed choice
   -- gets here with it -- and RemoveUsedItem is never reached then either.
-  local fails = self:_itemFails(fighter, effect, choice)
+  local fails = self:_itemFails(self:_itemHolder(fighter, choice), effect, choice)
   if not (effect and effect.noConsume) and not fails then
     self:_spendBag(fighter, choice.item)
   end

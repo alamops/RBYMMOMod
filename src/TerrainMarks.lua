@@ -79,7 +79,7 @@ vec3 land(vec3 col, vec2 g, vec2 uv, float here, float wet, float now) {
   // Wet: darker, and where it stands, a mirror.
   float damp = clamp(a.b, 0.0, 1.0) * dry;
   col *= 1.0 - 0.36 * smoothstep(0.0, 0.5, damp);
-  float pool = smoothstep(0.50, 0.62, damp * 0.72 + (n.r - 0.5) * 0.9 - h * 0.35);
+  float pool = smoothstep(0.50, 0.62, damp * 0.72 + (n.r - 0.5) * 0.9 - h * 0.35) * smoothstep(0.0, 0.12, damp);
   vec4 r = Texel(uNoise, g * vec2(0.006, 0.012) + vec2(now * 0.008, -now * 0.011));
   col = mix(col, col * 0.42 + mix(uAirIs, uIceIs, 0.55) * vec3(0.40, 0.56, 0.74) * (0.50 + 0.55 * r.g), pool * 0.84);
   col += uAirIs * 0.9 * pool * smoothstep(0.68, 0.80, r.g * 0.6 + r.r * 0.5);
@@ -425,19 +425,19 @@ function M.land(s, spec, now)
     m.born = now + m.delay
     m.stands = {}
     -- What this puts out, and what it knocks down.
-    if m.shape ~= "rings" then
-      for _, old in ipairs(all.list) do
-        for _, p in ipairs(old.stands) do
-          local dx, dy = p.x - m.x, p.y - m.y
-          if m.shape == "trail" then   -- it lies along its turn, as what stands on it does
-            local c, d = cos(m.turn), sin(m.turn)
-            dx, dy = dx * c + dy * d, dy * c - dx * d
-          end
-          local near = (dx / m.rx) ^ 2 + (dy / m.ry) ^ 2 < 1.1
-          if near and not p.gone then
-            if p.hot and (m.heat == 0) then p.gone = m.born
-            elseif p.model and p.model ~= "stone" and p.model ~= "stone2" and ((m.heat or 0) > 0.5 or (m.dig or 0) > 0.45) then p.gone = m.born end
-          end
+    -- Rings pass over the ground: they put fires out, and knock nothing down.
+    local ripple = m.shape == "rings"
+    for _, old in ipairs(all.list) do
+      for _, p in ipairs(old.stands) do
+        local dx, dy = p.x - m.x, p.y - m.y
+        if m.shape == "trail" then   -- it lies along its turn, as what stands on it does
+          local c, d = cos(m.turn), sin(m.turn)
+          dx, dy = dx * c + dy * d, dy * c - dx * d
+        end
+        local near = (dx / m.rx) ^ 2 + (dy / m.ry) ^ 2 < 1.1
+        if near and not p.gone then
+          if p.hot and (m.heat == 0) then p.gone = m.born
+          elseif not ripple and p.model and p.model ~= "stone" and p.model ~= "stone2" and ((m.heat or 0) > 0.5 or (m.dig or 0) > 0.45) then p.gone = m.born end
         end
       end
     end

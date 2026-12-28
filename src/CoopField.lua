@@ -2235,15 +2235,18 @@ function M.free3(strict)
   return true
 end
 
--- `opts.strict`: see M.free3.  Each step belongs to the save that queued it
--- (`session`): a load, a CONTINUE or a return to the title drops it unrun,
--- because a warp or a script's resume for a world that is gone would be done
--- to the one that replaced it.
+-- `opts.strict`: see M.free3.  `opts.patient`: past DEFER3_WAIT the step still
+-- waits for the screens in front of the field to close.
+--
+-- Each step belongs to the save that queued it (`session`): a load, a CONTINUE
+-- or a return to the title drops it unrun, because a warp or a script's resume
+-- for a world that is gone would be done to the one that replaced it.
 function M.defer3(fn, what, opts)
   if type(fn) ~= "function" then return false end
   deferred3[#deferred3 + 1] = {
     fn = fn, what = what or "a step after the battle", clock = 0,
     session = Gen3.session(), strict = type(opts) == "table" and opts.strict == true,
+    patient = type(opts) == "table" and opts.patient == true,
   }
   M.pump3(0)
   return true
@@ -2280,7 +2283,9 @@ function M.pump3(dt)
     -- victory could start over an open prompt.
     for i, e in ipairs(deferred3) do
       e.clock = e.clock + (tonumber(dt) or 0)
-      if M.free3(e.strict) or (not e.strict and e.clock >= M.DEFER3_WAIT) then
+      local forced = not e.strict and e.clock >= M.DEFER3_WAIT
+        and not (e.patient and #Gen3Ui.states() ~= 0)
+      if M.free3(e.strict) or forced then
         table.remove(deferred3, i)
         local ok, err = pcall(e.fn)
         if not ok then

@@ -1743,6 +1743,43 @@ local MSG_MIN_DWELL = 0.25
 -- two copies of a timing constant are two things to move separately.
 local MSG_AUTO_ADVANCE = 1.6
 
+-- Real seconds for stall / wait clocks.
+--
+-- `update` is handed FixedStep's logic dt (always 1/60 per step). GameSpeed
+-- multiplies how *many* steps run per real second, not the dt value -- so at
+-- 10X the countdown used to burn ten display-seconds per real second while a
+-- Node hub (Date.now) still had a wall minute left. Prefer love.timer wall
+-- time for ordinary steps. Multi-second `dt` arguments (the suite's scripted
+-- jumps) stay authoritative so headless tests can advance a clock without a
+-- timer.
+--
+-- `key` names the clock's own mark, for a caller with more than one a frame.
+local STEP = 1 / 60
+local function stallDelta(self, dt, key)
+  key = key or "_stallWall"
+  dt = dt or 0
+  if dt > STEP * 2 then return dt end
+  local timer = rawget(_G, "love")
+  timer = timer and timer.timer
+  local getTime = timer and timer.getTime
+  if type(getTime) ~= "function" then
+    return dt
+  end
+  local ok, now = pcall(getTime)
+  if not ok or type(now) ~= "number" then
+    return dt
+  end
+  local prev = self[key]
+  self[key] = now
+  if prev == nil then return 0 end
+  local elapsed = now - prev
+  if elapsed < 0 then return 0 end
+  -- Same anti-spiral ceiling FixedStep uses after a hitch / alt-tab.
+  if elapsed > 0.25 then elapsed = 0.25 end
+  return elapsed
+end
+M.wallDelta = stallDelta
+
 function M:update(dt)
   self.frame = self.frame + 1
   -- The surround the presenter paints round this screen depends on which stage
@@ -1779,7 +1816,7 @@ function M:update(dt)
   -- is empty (`introHide`) and no button does anything, so a seat that never
   -- uploads must not hold the others here.
   if self.medUploaded and not (self.mediated or self.soloDouble or self.result) then
-    self.readyClock = (self.readyClock or 0) + (dt or 0)
+    self.readyClock = (self.readyClock or 0) + stallDelta(self, dt, "_readyWall")
     if self.readyClock >= Config.COOP_READY_TIMEOUT then self.medFailed = true end
   end
   if self.medFailed and not self.result then
@@ -10844,39 +10881,6 @@ end
 -- asked about a different sixty. (A constant of this mod's own would have to
 -- live in Config.lua, which this change does not own.)
 local WEDGE_GRACE = Config.COOP_ASK_GRACE
-
--- Real seconds for stall / wait clocks.
---
--- `update` is handed FixedStep's logic dt (always 1/60 per step). GameSpeed
--- multiplies how *many* steps run per real second, not the dt value -- so at
--- 10X the countdown used to burn ten display-seconds per real second while a
--- Node hub (Date.now) still had a wall minute left. Prefer love.timer wall
--- time for ordinary steps. Multi-second `dt` arguments (the suite's scripted
--- jumps) stay authoritative so headless tests can advance a clock without a
--- timer.
-local STEP = 1 / 60
-local function stallDelta(self, dt)
-  dt = dt or 0
-  if dt > STEP * 2 then return dt end
-  local timer = rawget(_G, "love")
-  timer = timer and timer.timer
-  local getTime = timer and timer.getTime
-  if type(getTime) ~= "function" then
-    return dt
-  end
-  local ok, now = pcall(getTime)
-  if not ok or type(now) ~= "number" then
-    return dt
-  end
-  local prev = self._stallWall
-  self._stallWall = now
-  if prev == nil then return 0 end
-  local elapsed = now - prev
-  if elapsed < 0 then return 0 end
-  -- Same anti-spiral ceiling FixedStep uses after a hitch / alt-tab.
-  if elapsed > 0.25 then elapsed = 0.25 end
-  return elapsed
-end
 
 function M:tickStalls(dt)
   if self.result or self.phase == "over" then return end

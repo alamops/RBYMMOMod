@@ -4740,6 +4740,30 @@ do
   CoopField.pump3(0.1)
   eq(ran, 3, "and it runs once the field is back in the same save")
 
+  -- A held trainer: past the wait it still does not go up over an open screen.
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  CoopField.defer3(function() ran = ran + 1 end, "a patient test step", { patient = true })
+  CoopField.pump3(CoopField.DEFER3_WAIT + 5)
+  eq(ran, 3, "a patient step waits for the screen, however long")
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(ran, 4, "...and runs when it closes")
+
+  -- GameSpeed runs more steps a second, not longer ones: a wait on the hub
+  -- counts the seconds that really passed.
+  do
+    local savedLove, now = rawget(_G, "love"), 100
+    _G.love = { timer = { getTime = function() return now end } }
+    newGame()
+    local coop = coopWith(true)
+    coop.joining = { battle = "fast", clock = 0 }
+    for _ = 1, 60 * 30 do coop:update(1 / 60, GAME) end
+    check(coop.joining ~= nil, "fast game: 1800 steps in no time do not end the wait")
+    for _ = 1, 60 do now = now + 0.2; coop:update(1 / 60, GAME) end
+    eq(coop.joining, nil, "fast game: ...and twelve real seconds do")
+    _G.love = savedLove
+  end
+
   -- The disconnect path after a load: Coop:reset lets go of an old wait.
   newGame()
   SESSION.party = { monOf(4, 10) }
