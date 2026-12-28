@@ -1620,6 +1620,71 @@ do
   eq(SESSION.dex.caught[16], true, "the dex has it caught")
 end
 
+-- Issue #133: the referee refuses a wrapped monster's switch without a word, and
+-- the player who asked sat on "waiting for others" until the turn timed out.
+do
+  local Gen3 = need("Gen3")
+  local function wrapped(id)
+    local mine = monOf(4, 30, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } })
+    local wild = monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 }, otId = 5 })
+    local h = wildFight({ id = id, mine = mine, wild = wild })
+    SESSION.party[2] = monOf(16, 20)
+    h.pump()
+    eq(h.host.phase, "choose", "refused choice: the grid opens")
+    local fighter = h.record.sim.byId[h.host.selfId]
+    fighter.b.trapTurns, fighter.b.trapMove = 4, 35
+    return h, fighter
+  end
+
+  local h, fighter = wrapped("cw133")
+  local menuText = Gen3.battleText
+  Gen3.battleText = function(key, fill)
+    if key == "gText_PkmnCantSwitchOut" then
+      return "<CART> " .. tostring(fill.stringVars[1])
+    end
+    return menuText(key, fill)
+  end
+  h.host:commit({ slot = 1, kind = "switch", index = 2 })
+  eq(h.host.phase, "wait", "refused choice: the switch was sent")
+  eq(fighter.choice, nil, "refused choice: ...and the referee would not take it")
+  h.host:tickStalls(1)
+  eq(h.host.phase, "wait", "refused choice: a round trip is allowed for")
+  h.host:tickStalls(1.1)
+  eq(h.host.phase, "messages", "refused choice: the wait ends")
+  local said = h.host.messages[#h.host.messages]
+  said = type(said) == "table" and said.text or said
+  check(tostring(said):find("<CART>", 1, true) ~= nil,
+        "refused choice: the player reads the cart's own reason")
+  Gen3.battleText = menuText
+  settle(h.host)
+  eq(h.host.phase, "choose", "refused choice: the menu is back")
+  h.host:commit({ slot = 1, move = 1, target = 3 })
+  check(fighter.choice ~= nil, "refused choice: and a legal command goes through")
+  h.pump()
+  h.host:tickStalls(5)
+  eq(h.host.phase, "wait", "accepted choice: waits for the partner as long as it takes")
+  h.guest:commit({ slot = 2, move = 1, target = 3 })
+  h.pump()
+  eq(h.host.phase, "choose", "refused choice: the next turn opens as usual")
+
+  -- A `chose` that was slow, not missing.
+  h.host:commit({ slot = 1, move = 1, target = 3 })
+  h.host:tickStalls(3)
+  settle(h.host)
+  eq(h.host.phase, "choose", "slow answer: the menu had reopened")
+  h.pump()
+  eq(h.host.phase, "wait", "slow answer: ...and closes when the hub's word arrives")
+  h.guest:commit({ slot = 2, move = 1, target = 3 })
+  h.pump()
+  eq(h.host.phase, "choose", "slow answer: the turn was played once")
+
+  -- A dropped link says nothing about the choice.
+  h.host:commit({ slot = 1, kind = "switch", index = 2 })
+  h.host:onTransportLost()
+  h.host:tickStalls(5)
+  eq(h.host.phase, "wait", "lost link: the choice is not called refused")
+end
+
 -- Issue #107: a co-op wild escape is a run, not a loss.  The runner's side is
 -- still named the loser by the referee, but the screen and the ending past it
 -- read the reason, so neither player is taxed or sent to a POKeMON CENTER.

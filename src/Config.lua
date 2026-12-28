@@ -565,6 +565,11 @@ M.COOP_WAIT_HINT = 5
 -- while several players are still choosing.
 M.COOP_WAIT_ROTATE = 3
 
+-- How long a refereed co-op choice may go without the hub's `chose` before it
+-- is taken as refused and the menu reopens. A round trip, with room for a slow
+-- one: a `chose` that comes later still counts.
+M.COOP_CHOICE_ACK = 2
+
 M.COOP_TURN_TIMEOUT = 60
 
 -- How long a replayer waits on a silent host.
