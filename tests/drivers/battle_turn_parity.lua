@@ -4579,6 +4579,103 @@ scenario("g1_h1b_anims", fights("g1hb", {
     { mode = "wild", seed = 15009, turns = { { p1 = 0, p2 = 0 } } }),
 }))
 
+-- `g1_ally_items`: a player's medicine on a teammate's monster (PROTOCOL 38),
+-- named by the teammate's field slot in `target` and a position in that
+-- teammate's party in `slot`.
+--   refused  a foe, a seat nobody has, no `slot`, an X ATTACK, a vitamin, an
+--            ETHER with no move, a party slot that is not there;
+--   healed   Abe's standing monster, his benched one, its burn, its PP, and a
+--            fainted one -- each about a bench monster stamped `mon`;
+--   fizzled  an ANTIDOTE with nothing to cure and the second of two POTIONs on
+--            one monster: the turn is spent, no `item` event, the bag keeps it.
+scenario("g1_ally_items", function(events)
+  local spent = mv("tap", 1, 255, 0, 3)
+  spent.maxPp = 20
+  local battle = build({
+    id = "ally", mode = "coop_npc", seed = 38001, choiceTimeout = 60, reconnectGrace = 60,
+    sides = {
+      a = {
+        { playerId = "p1", name = "Ann",
+          bag = { POTION = 9, BURN_HEAL = 1, ANTIDOTE = 1, ETHER = 1, REVIVE = 1,
+                  X_ATTACK = 1, HP_UP = 1 },
+          mons = { mn({ species = "Alpha", maxHp = 400, spd = 90, moves = { mv("tap", 1, 255, 0) } }) } },
+        { playerId = "p2", name = "Abe", bag = { POTION = 2 },
+          mons = {
+            mn({ species = "Gamma", maxHp = 400, hp = 100, spd = 80, moves = { mv("tap", 1, 255, 0) } }),
+            mn({ species = "Delta", maxHp = 200, hp = 90, status = "BRN", moves = { spent } }),
+            mn({ species = "Eps", maxHp = 80, hp = 0, moves = { mv("tap", 1, 255, 0) } }),
+          } },
+      },
+      b = { { playerId = "n1", name = "Npc",
+              mons = { mn({ species = "Beta", maxHp = 900, spd = 10, moves = { mv("tap", 1, 255, 0) } }) } } },
+    },
+  })
+  drainInto(battle, events)
+  local function submit(id, choice)
+    if not battle:submitChoice(id, choice) then
+      probes[#probes + 1] = { at = id .. " refused" }
+    end
+  end
+  local function use(item, target, slot, move)
+    return { action = "item", item = item, target = target, slot = slot, move = move }
+  end
+  local tap = { action = "fight", move = 0, target = 3 }
+  submit("p1", use("POTION", 3, 0))
+  submit("p1", use("POTION", 2, 0))
+  submit("p1", use("POTION", 1))
+  submit("p1", use("X_ATTACK", 1, 0))
+  submit("p1", use("HP_UP", 1, 0))
+  submit("p1", use("ETHER", 1, 1))
+  submit("p1", use("POTION", 1, 3))
+  for _, turn in ipairs({
+    { use("POTION", 1, 0), tap }, { use("POTION", 1, 1), tap }, { use("BURN_HEAL", 1, 1), tap },
+    { use("ETHER", 1, 1, 0), tap }, { use("REVIVE", 1, 2), tap }, { use("ANTIDOTE", 1, 0), tap },
+    { use("POTION", 1, 1), use("POTION", nil, 1) }, { use("POTION", 0, 0), use("POTION", 0, 0) },
+    { tap, { action = "switch", slot = 2 } },
+  }) do
+    submit("p1", turn[1])
+    submit("p2", turn[2])
+    submit("n1", { action = "fight", move = 0, target = 0 })
+    drainInto(battle, events)
+  end
+  return battle
+end)
+
+-- `g1_ally_revive`: a REVIVE for a teammate with nobody left.  Abe is out of
+-- the fight and answers nothing; the turn Ann revives his monster he owes a
+-- send-out (`mustReplace`), and the turn after that he fights again.
+scenario("g1_ally_revive", function(events)
+  local battle = build({
+    id = "allyr", mode = "coop_npc", seed = 38002, choiceTimeout = 60, reconnectGrace = 60,
+    sides = {
+      a = {
+        { playerId = "p1", name = "Ann", bag = { REVIVE = 2 },
+          mons = { mn({ species = "Alpha", maxHp = 400, spd = 90, moves = { mv("tap", 1, 255, 0) } }) } },
+        { playerId = "p2", name = "Abe",
+          mons = { mn({ species = "Gamma", maxHp = 100, hp = 1, spd = 80, moves = { mv("tap", 1, 255, 0) } }) } },
+      },
+      b = { { playerId = "n1", name = "Npc",
+              mons = { mn({ species = "Beta", maxHp = 900, spd = 10, moves = { mv("tap", 1, 255, 0) } }) } } },
+    },
+  })
+  drainInto(battle, events)
+  local tap = { action = "fight", move = 0, target = 3 }
+  local function turn(list)
+    for _, pair in ipairs(list) do
+      if not battle:submitChoice(pair[1], pair[2]) then
+        probes[#probes + 1] = { at = pair[1] .. " refused" }
+      end
+    end
+    drainInto(battle, events)
+  end
+  turn({ { "p1", tap }, { "p2", tap }, { "n1", { action = "fight", move = 0, target = 1 } } })
+  turn({ { "p2", tap }, { "p1", { action = "item", item = "REVIVE", target = 1, slot = 0 } },
+         { "n1", { action = "fight", move = 0, target = 0 } } })
+  turn({ { "p1", tap }, { "p2", { action = "switch", slot = 0 } } })
+  turn({ { "p1", tap }, { "p2", tap }, { "n1", { action = "fight", move = 0, target = 1 } } })
+  return battle
+end)
+
 -- ------------------------------------------------------------------
 
 local out = {}
