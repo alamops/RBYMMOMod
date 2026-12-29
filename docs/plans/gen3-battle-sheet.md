@@ -115,7 +115,7 @@ seat cap (`1v1` / `wild` allow one, so a shared team there is refused as
 | --- | --- | --- |
 | `fight` | `move` 0..3 (index into the *current* move list), `target` field slot (optional), `pass` party index 0..5 (optional) | `target` is read only for `MOVE_TARGET_SELECTED` moves — and a **Ghost's CURSE**, which the cart's menu aims the same way (§6) — and may name a living **ally** (Gen 3 lets a player aim at the partner) or any living foe, never the user. Absent ⇒ first living foe. Other target kinds ignore it. `pass` is the Baton Pass destination (the cart opens the party menu mid-move; a mediated fight asks up front): a living bench mon; absent or not legal ⇒ the first living bench mon in party order. |
 | `switch` | `slot` 0..5 (party index) | refused while trapped (Mean Look / Block / Spider Web, Ingrain, a partial trap, Shadow Tag, Arena Trap, Magnet Pull); a forced replacement is always legal |
-| `item` | `item` numeric item id (number or numeric string), `slot` party index (optional), `move` 0..3 (PP items), `dexCaught` bool (Repeat Ball: the thrower's dex already has the species caught) | ids per §4 |
+| `item` | `item` numeric item id (number or numeric string), `slot` party index (optional), `move` 0..3 (PP items), `target` a teammate's field slot (optional, PROTOCOL 38; see "Items on a teammate"), `dexCaught` bool (Repeat Ball: the thrower's dex already has the species caught) | ids per §4 |
 | `run` | — | wild modes: refused when trapped (unless Smoke Ball / Run Away); see §6. Under the solo options (§1.4): a forfeit under `rules.forfeit`, refused under `firstBattle` (Birch's silently unless a Smoke Ball or Run Away gets away first; Oak's with the `run` lesson), always away for a veiled GHOST's foe, a `noBattler` seat and a Safari trainer |
 | `cancel` | — | same as BattleSim2 (in the Battle Palace the solo client also rewinds its pick, §1.4) |
 | `safari` | `throw` = `ball` \| `bait` \| `rock` \| `near` \| `block`; `block` 1..40 (the POKéBLOCK case slot); referee-only `verdict` 0..2 and `blockName` | solo only (§1.4): the Safari Zone's one action. `bait` / `rock` are FireRed / LeafGreen's, `near` / `block` Emerald's; a throw of the other cart is refused, and so is `safari` in any fight that is not one. A `block` throw is refused without `verdict` (0 curious, 1 enthralled, 2 ignored: the client's reading of the block against the monster's nature); Wire carries neither `verdict` nor `blockName`, so the solo `choose` hook files the whole choice itself (`ctx.solo:file3`) |
@@ -202,6 +202,15 @@ sim:submitChoice("solo_player#2", { action = "fight", move = 0, target = 3 })
   one's own (the engine's `active_for_slot`). X items, Dire Hit and Guard Spec.
   stay the choosing seat's own (pret `ItemUseInBattle_StatIncrease` reads
   `gBattlerInMenuId`): naming the partner refuses them.
+* **Items on a teammate** (a co-op rule, PROTOCOL 38, on every generation): an
+  `item` choice whose `target` is another player's field slot on the chooser's
+  side is used on that player's party, `slot` being the 0-based position in the
+  party they uploaded (required). Medicine only: HP, status, PP and REVIVE. An X
+  item, a vitamin, a ball, a doll, a flute, a foe's slot and a computer
+  partner's are refused. The item comes out of the chooser's bag. One with
+  nothing left to do when its turn comes fizzles: the "no effect" line, no
+  `item` event, nothing spent. A REVIVE on a teammate with nobody standing makes
+  that seat owe a send-out, asked for by the replace phase.
 * **EXP** is counted per party member (pret's sentIn bits are party indices): a
   mon that fought from both seats is one participant and gets one `exp` fact.
   Its `slot` is the seat it is out on, or the party's first seat when it is
@@ -955,7 +964,7 @@ stat switch item run turn over wait reconnect chose unchose moves exp team`);
 | --- | --- | --- |
 | `anim` | `slot`, `side`, `text` = move id, `amount` = 1 on a charge turn, **`target`** (field slot of the move's first target, when it has one), **`spread`** = 1 when one animation covers several targets | said *after* "X used Y!", as the cart does. `text` may instead be a general clip's token (pret `B_ANIM_*`, no "used" line): `TURN_TRAP` (`amount` = the trapping move's number), `FOCUS_PUNCH_SETUP`, `FUTURE_SIGHT_HIT`, `DOOM_DESIRE_HIT`; and, from the solo options (§1.4), `MON_SCARED` / `GHOST_GET_OUT` (the veiled GHOST), `BAIT_THROW` / `ROCK_THROW` / `POKEBLOCK_THROW` (the thrower's slot, `target` the wild slot) and `SAFARI_REACTION` (FireRed / LeafGreen, the wild slot, `amount` 0 watching / 1 angry / 2 eating) |
 | `damage` | `slot`, `side`, `amount`, `hp`, `status` (residual token) | a hit on a Substitute is a `damage` with `hp` unchanged, then `sub` 0 when it breaks; spread moves emit one `damage` per target in battler order |
-| `drain` | `slot`, `side`, `amount`, `hp` | every heal (drain, Leftovers, berries, Wish, Ingrain, abilities, items) |
+| `drain` | `slot`, `side`, `amount`, `hp`, `mon` | every heal (drain, Leftovers, berries, Wish, Ingrain, abilities, items); `mon` only when a medicine was used on a monster that is not standing (`status` carries it the same way) |
 | `status` | `slot`, `side`, `status`, `text`, `confused` | as BattleSim2 |
 | `stat` | `slot`, `side`, `text`, **`stat`** (`atk def spe spa spd acc eva`), **`stage`** (−6..6, the resulting stage), **`delta`** (−12..12, the change actually applied) | `amount` is **not** sent on Gen 3 (it cannot carry a negative stage through Wire). One event per stat. "Won't go higher/lower" and prevented drops are `msg` (+ `ability` when an ability did it) |
 | `send` / `switch` | as BattleSim2 | a switch-in's ability / Spikes / White Herb follow as their own events |

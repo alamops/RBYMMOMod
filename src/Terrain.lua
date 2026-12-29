@@ -152,7 +152,11 @@ local asked                 -- what the fight now on asked for: a table, or fals
 
 -- A new fight: ask again where it is.  What is drawn is kept, for the next
 -- fight is often in the same place.
-function M.reset() asked = nil end
+function M.reset()
+  asked = nil
+  M.landed = {}
+  if at then Stage.clear(at) end       -- it is a new fight's ground
+end
 
 -- The 3D place failed on this machine: the older arena stands in from here on,
 -- and the log says so once.
@@ -187,6 +191,8 @@ function M.prepare(gfx, k, where, picture)
   local c = asked.accent
   asked.key = asked.key or ("%s|%s|%d|%.2f|%.2f|%.2f"):format(asked.kind, asked.light, asked.seed, c[1], c[2], c[3])
   if at and at.key == asked.key and at.picture and at.k >= k then return true end
+  -- The same fight in a bigger window keeps what its moves did to the ground.
+  local marks = at and at.key == asked.key and Stage.take(at) or nil
   if at then Stage.release(at); at = nil end
   local ok, s = pcall(Scene.build, asked.kind, asked)
   if not (ok and s) then
@@ -194,8 +200,18 @@ function M.prepare(gfx, k, where, picture)
     return without()
   end
   if not Stage.paint(s, k) then return without() end
-  s.key, at = asked.key, s
+  s.key, s.scars, at = asked.key, marks, s
   return true
+end
+
+-- Moves mark the ground when they land.  `key` names one playing of one move, so
+-- it is marked once however many frames show it; `spec` is what plays.
+M.landed = {}
+function M.land(key, spec, now)
+  local last = M.landed[key]
+  M.landed[key] = now
+  if at == nil or (last and now - last < 4) then return false end
+  return Stage.land(at, spec, now)
 end
 
 function M.draw(now) return at ~= nil and Stage.show(at, now) end

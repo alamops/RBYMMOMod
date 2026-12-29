@@ -190,6 +190,9 @@ local solo = SoloBattle.new(ui, {
   enabled = function() return mod.options:get(SoloBattle.OPTION) == true end,
 })
 
+-- The one-time tip pointing at that row (src/SoloTip.lua).
+ctx.soloTip = need("SoloTip").new(ui, function() return solo:isOn() end)
+
 ctx.client = M
 ctx.ui = ui
 ctx.toast = toast
@@ -1931,6 +1934,7 @@ function M.saveLoaded()
   -- this is true of a single-player copy that never saw a hub, which is
   -- exactly the copy most likely to be in one of these fights.
   pcall(solo.reset, solo)
+  ctx.soloTip:reset()
   -- Gen 3: what a finished divert still owed the field it was fought on (a
   -- trainer script's resume, a whiteout's warp) is dropped with the file it
   -- was owed to -- a Gen 3 CONTINUE raises this *after* the new map is up, and
@@ -2667,6 +2671,8 @@ local gen3Divert = { on = false, installed = false, tried = 0, rolled = false }
 local function wantsDivert3(kind, mapId)
   if solo:isOn() then return "solo" end
   if not (transport:isReady() and party:has()) then return false end
+  -- On the way into a co-op battle: every encounter is held until it is over.
+  if coop:pulledIn() then return true end
   if coop.running then return false end
   if kind == "wild" then
     if mapId == nil then
@@ -2773,7 +2779,7 @@ local function offerFight3(stand, kind, soloArgs)
   -- Solo's fight begins as it is taken; co-op's begins when the join lands
   -- (Coop:startBattle). Either way the start's bookkeeping runs once, for a
   -- fight the mod is actually fighting (CoopField's Stand:begin3).
-  if taken then pcall(stand.begin3, stand) end
+  if taken then pcall(stand.begin3, stand, "solo") end
   return taken
 end
 
@@ -2947,6 +2953,15 @@ local function tick(game, dt)
   -- whiteout's warp) waits for the screen to be the field's again, and that
   -- wait is not a hub's business. One table read on an empty queue.
   if gen3Divert.on then tickDivert3(game, dt) end
+
+  -- The one-time SOLO BATTLES tip, for the offline player most of all.  Its own
+  -- pcall: a tip has no business dropping a connection.
+  local tipped, tipErr = pcall(ctx.soloTip.update, ctx.soloTip, dt, game)
+  if not tipped then
+    ctx.soloTip:reset()
+    mod.log:warn("the SOLO BATTLES tip could not be shown (%s); nothing else is affected -- "
+      .. "the row is in the mod manager (F10) under MMO", tostring(tipErr))
+  end
 
   if not transport:isOpen() then return end
 
@@ -3708,6 +3723,10 @@ function M.install()
   -- there rather than by whether a claim succeeded.
   mod.events:on("battle.ended", function(payload)
     if not (payload and payload.battle) then return end
+    ctx.soloTip:battleEnded(payload)
+    -- A co-op fight's own end (CoopField's Stand:announce3): everybody who
+    -- would be told was in it.
+    if payload.battle.rbyMmoCoop then return end
     if not transport:isReady() then return end
     M.reportBattle(payload.battle, payload.result)
     M.narrateBattle(payload.battle, payload.result)

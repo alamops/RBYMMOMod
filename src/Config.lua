@@ -299,7 +299,12 @@ M.MOD_ID = "rby_mmo"
 -- knows fights with its real matchups for everybody (BattleSim/TypeShare).  A
 -- protocol-36 hub would drop it and fight that type as neutral, or as whatever
 -- the host's mod keeps at the same index.
-M.PROTOCOL = 37
+-- 38 lets an `item` choice name a co-op teammate: `target` is their field slot
+-- and `slot` then counts in the party they uploaded, for a medicine alone.  A
+-- protocol-37 hub ignores `target` and would use the item on the chooser's own
+-- monster.  HP, status and PP events about a monster that is not standing now
+-- say which (`mon`); a protocol-37 client reads them as the one on the field.
+M.PROTOCOL = 38
 
 -- The port an in-game host binds, and the one a bare address is completed
 -- with.
@@ -564,6 +569,12 @@ M.COOP_WAIT_HINT = 5
 -- Seconds between rotating which name the mediated/host-sim wait line shows
 -- while several players are still choosing.
 M.COOP_WAIT_ROTATE = 3
+
+-- How long an agreed co-op battle may take to assemble (every party in, the
+-- field built) before it is called off, and how long its screen may then wait
+-- for the hub to open it. Both are a second on a working connection.
+M.COOP_ASSEMBLE_TIMEOUT = 15
+M.COOP_READY_TIMEOUT = 20
 
 M.COOP_TURN_TIMEOUT = 60
 
@@ -1508,6 +1519,9 @@ M.RANK_TOP = 10
 -- src/Store.lua.
 M.PLAYER_ID_HEX = 32
 M.PLAYER_ID_KEY = "identity"
+
+-- Whether this playthrough has been told about SOLO BATTLES (src/SoloTip.lua).
+M.SOLO_TIP_KEY = "solotip"
 -- How long a pairing stays "recently played" for the rematch discount, and
 -- how many meetings inside it take a win to nothing (halving each time, so
 -- the sixth rematch in the window is already worth zero).

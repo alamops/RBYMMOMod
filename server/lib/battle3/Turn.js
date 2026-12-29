@@ -1423,6 +1423,9 @@ Battle.prototype._normaliseChoice = function _normaliseChoice(fighter, choice) {
     const out = { action: 'item', item, dexCaught: choice.dexCaught === true };
     if (!effect) return out; // "But it failed!", turn spent
     if (truthy(effect.ball) || truthy(effect.escape) || truthy(effect.flute)) return out;
+    if (choice.target != null && choice.target !== fighter.slot) {
+      return this._allyItem(fighter, choice, item, effect);
+    }
     let index = fighter.active;
     if (choice.slot != null) {
       const slot = int(choice.slot, null);
@@ -2727,8 +2730,74 @@ Battle.prototype._caughtSheet = function _caughtSheet(b, ball) {
   return sheet;
 };
 
-Battle.prototype._useItem = function _useItem(fighter) {
-  const { choice } = fighter;
+// An item a player uses on a teammate's monster (PROTOCOL 38): `target` is the
+// teammate's field slot, `slot` the position in the party they uploaded.
+// Medicine only. One with nothing to do is filed all the same and fizzles in
+// its turn, item kept, because a refusal is silent and the chooser's reading
+// of a teammate's party may be behind. The Lua twin explains.
+Battle.prototype._allyItem = function _allyItem(fighter, choice, item, effect) {
+  const ally = this._fighterAtSlot(int(choice.target, null));
+  if (!ally || ally === fighter || ally.side !== fighter.side) return null;
+  // An in-game partner's party is its own, and a shared team's is one already.
+  if (truthy(ally.spare) || ally.owner === fighter.owner || !Items.needsParty(effect)) return null;
+  const index = int(choice.slot, null);
+  const move = int(choice.move, null);
+  const mon = index == null ? null : at(ally.mons, index + 1);
+  if (!mon) return null;
+  const out = { action: 'item', item, slot: index + 1, target: ally.slot };
+  if (truthy(effect.needsMove)) {
+    if (move == null || !(mon.moves || [])[move]) return null;
+    out.move = move + 1;
+  }
+  return out;
+};
+
+// The seat whose party a filed item is used on: a teammate's, or the user's.
+Battle.prototype._itemHolder = function _itemHolder(user, choice) {
+  return (choice.target != null && this._fighterAtSlot(choice.target)) || user;
+};
+
+// Whether a filed medicine has nothing left to do by the time it is used.
+// Nothing is used then: no `item` event, so the bag keeps it.
+Battle.prototype._itemFizzles = function _itemFizzles(holder, effect, choice) {
+  if (!Items.needsParty(effect)) return false;
+  const index = orv(choice.slot, holder.active);
+  return !this._itemHasEffect(holder, effect, index, choice.move);
+};
+
+// A REVIVE on a teammate with nobody left standing: that seat owes a send-out
+// again, asked for by the replace phase as after a faint.
+Battle.prototype._readmit = function _readmit(fighter) {
+  if (fighter.b != null || fighter.seats.length > 1 || truthy(fighter.mustReplace)) return;
+  fighter.mustReplace = true;
+  fighter.pendingFought = this._standingOpposition(fighter);
+};
+
+// A bench monster's new numbers after a medicine, stamped with its party
+// position (`mon`): nothing else on the stream speaks for a monster that is not
+// standing, and its owner keeps the save.
+Battle.prototype._benchTold = function _benchTold(fighter, index, gained, cured) {
+  const mon = at(fighter.mons, index);
+  if (gained != null) {
+    this._emit('drain', {
+      slot: fighter.slot,
+      side: fighter.side,
+      mon: index - 1,
+      amount: gained,
+      hp: mon.hp,
+      maxHp: mon.maxHp,
+    });
+  }
+  if (cured) {
+    this._emit('status', {
+      slot: fighter.slot, side: fighter.side, mon: index - 1, text: `${mon.species} recovered`,
+    });
+  }
+};
+
+Battle.prototype._useItem = function _useItem(user) {
+  let fighter = user;
+  const { choice } = user;
   if (!(choice && choice.action === 'item')) return;
   fighter.acted = true;
   // pokefirered/src/battle_main.c:4155 HandleAction_UseItem:
@@ -2740,6 +2809,10 @@ Battle.prototype._useItem = function _useItem(fighter) {
   }
   const { item } = choice;
   const effect = Items.bagEffect(item);
+  if (this._itemFizzles(this._itemHolder(user, choice), effect, choice)) {
+    this.say('But it had no effect!');
+    return;
+  }
   this._emit('item', { slot: fighter.slot, side: fighter.side, text: String(item) });
   const label = fighter.bagNames[item];
   this.say(`${fighter.name} used ${truthy(label) ? label : 'an item'}!`);
@@ -2856,6 +2929,9 @@ Battle.prototype._useItem = function _useItem(fighter) {
     return;
   }
 
+  // From here `fighter` is the seat the medicine is used on, a teammate's
+  // perhaps.
+  fighter = this._itemHolder(user, choice);
   const index = orv(choice.slot, fighter.active);
   const mon = at(fighter.mons, index);
   const b = this._partyBattler(fighter, index);
@@ -2884,7 +2960,9 @@ Battle.prototype._useItem = function _useItem(fighter) {
     mon.hp = hp;
     mon.status = null;
     mon.sleepTurns = null;
+    this._benchTold(fighter, index, hp, false);
     this.say(`${mon.species} was revived!`);
+    this._readmit(fighter);
     this._syncTeams();
     return;
   }
@@ -2903,6 +2981,7 @@ Battle.prototype._useItem = function _useItem(fighter) {
     }
     this.say(`${mon.species}'s PP was restored.`);
     if (b) this.emitMovesOf(b);
+    else this.emitBenchMoves(fighter, index);
     return;
   }
 
@@ -2914,6 +2993,7 @@ Battle.prototype._useItem = function _useItem(fighter) {
     } else {
       const before = mon.hp;
       mon.hp = Math.min(mon.maxHp, mon.hp + amount);
+      if (mon.hp > before) this._benchTold(fighter, index, mon.hp - before, false);
       this.say(`${mon.species}'s HP was restored by ${mon.hp - before} point(s).`);
     }
   }
@@ -2927,6 +3007,7 @@ Battle.prototype._useItem = function _useItem(fighter) {
     } else {
       mon.status = null;
       mon.sleepTurns = null;
+      this._benchTold(fighter, index, null, true);
       this.say(text);
     }
   }

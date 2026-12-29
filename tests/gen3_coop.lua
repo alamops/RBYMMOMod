@@ -911,6 +911,14 @@ local function transportFor(hub, client)
       self.sent[#self.sent + 1] = payload
       hub:receive(client, payload)
     end,
+    pings = 0,
+    pongs = 0,
+    ping = function(self)
+      self.pings = self.pings + 1
+      hub:receive(client, { type = Wire.PING })
+      return self.pings
+    end,
+    heard = function(self, number) return self.pongs >= number end,
   }
 end
 
@@ -929,6 +937,8 @@ local function deliver(peer, screen)
     elseif msg.type == Wire.BATTLE_OUTCOME then
       local clean = Wire.battleOutcome(msg)
       if clean then screen:onBattleOutcome(clean) end
+    elseif msg.type == Wire.PONG then
+      screen.transport.pongs = screen.transport.pongs + 1
     end
   end
 end
@@ -1387,6 +1397,228 @@ do
   eq(#gen1Asked, 0, "co-op cursor: nothing of Gen 1's was asked for")
 end
 
+-- ------- a medicine on a teammate's POKéMON (PROTOCOL 38), hub and two screens
+
+do
+  newGame()
+  local savedFoes, savedItems = TRAINERS[400].party, { ITEMS[24], ITEMS[34] }
+  -- One foe that only GROWLs: nothing but the test moves anybody's HP.
+  TRAINERS[400].party = { { species = 151, level = 40, iv = 0, moves = { 45 } },
+                          { species = 16, level = 40, iv = 0, moves = { 45 } } }
+  ITEMS[24] = ITEMS[24] or { name = "REVIVE", pocket = "ITEMS" }
+  ITEMS[34] = ITEMS[34] or { name = "ETHER", pocket = "ITEMS" }
+  local mine = monOf(4, 30, { moves = { 33 }, pp = { 35 }, maxPp = { 35 } })
+  SESSION.party = { mine }
+  FakeBag.add(SESSION.bag, 13, 3)
+  FakeBag.add(SESSION.bag, 24, 1)
+  FakeBag.add(SESSION.bag, 34, 1)
+  local bobs = { monOf(16, 30, { moves = { 33 }, pp = { 35 }, maxPp = { 35 }, hp = 20 }),
+                 monOf(29, 30, { moves = { 33 }, pp = { 5 }, maxPp = { 35 }, hp = 10 }) }
+  -- What ANN's copy knows of BOB's party is what came over the wire.
+  local seen = assert(CoopBattle.unpackParty(GAME, assert(CoopBattle.packParty(bobs, GAME))))
+  local b1, b2, trainer = npcSeats(GAME, 400)
+  TRAINERS[400].party = savedFoes
+
+  local hub = Hub.new({ maxPlayers = 4, generation = 3 })
+  hub.forceBattleSeed = 7
+  local ann, annPeer = join3(hub, "ANN", "firered")
+  local bob, bobPeer = join3(hub, "BOB", "emerald")
+  hub:openCoopBattle("ally1", { ann.id, bob.id }, { mode = "coop_npc", hostId = ann.id })
+  local record = hub.battles["ally1"]
+  local function slotsWith(partner)
+    return {
+      { side = "a", owner = ann.id, name = "ANN", party = SESSION.party },
+      { side = "a", owner = bob.id, name = "BOB", party = partner },
+      { side = "b", name = "DUO", party = b1 },
+      { side = "b", name = "DUO", party = b2 },
+    }
+  end
+  local hostT, guestT = transportFor(hub, ann), transportFor(hub, bob)
+  local host = assert(CoopBattle.new(GAME, { slots = slotsWith(seen), mine = 1, host = true,
+    mode = "coop_npc", trainer = trainer, trainerPic = trainer.trainerPic,
+    transport = hostT, battleId = "ally1", selfId = ann.id }))
+  -- BOB's machine: its session is his.
+  local annParty = SESSION.party
+  SESSION.party = bobs
+  local guest = assert(CoopBattle.new(GAME, { slots = slotsWith(bobs), mine = 2, host = false,
+    mode = "coop_npc", trainer = trainer, transport = guestT, battleId = "ally1",
+    selfId = bob.id }))
+  guest.sim:slot(1).party = annParty
+  guest:enter()
+  SESSION.party = annParty
+  host:enter()
+  local function flush()
+    deliver(annPeer, host)
+    deliver(bobPeer, guest)
+    settle(host)
+    settle(guest)
+  end
+  local function press(key)
+    GAME.input = fakeInput(key)
+    host:update(1 / 60)
+    GAME.input = fakeInput()
+  end
+  local function bagTo(id)
+    host.phase = "item"
+    host.itemList = nil
+    for i, item in ipairs(host:usableItems()) do
+      if tonumber(item.id) == id then host.itemIndex = i end
+    end
+    press("a")
+  end
+  flush()
+  local simBob = record.sim.byId[bob.id]
+  eq(#simBob.mons, 2, "ally item: the hub holds BOB's two")
+  eq(simBob.mons[1].hp, 20, "ally item: ...the hurt lead first")
+
+  -- turn 1: a POTION on BOB's lead
+  bagTo(13)
+  eq(host.phase, "item_party", "ally item: POTION asks who")
+  local rows = host:itemPartyRows()
+  eq(#rows, 3, "ally item: our one and BOB's two are listed")
+  eq(rows[1].who, nil, "ally item: ours first")
+  eq(rows[2].who, "BOB", "ally item: BOB's are named his")
+  eq(host:itemPartyTitle("POKéMON"), "POKéMON", "ally item: the heading over ours")
+  press("down")
+  eq(host:itemPartyTitle("POKéMON"), "BOB's POKéMON", "ally item: ...and over his")
+  local list = host:classicList3("item_party", host:mySlot())
+  eq(list and list.title, "BOB's POKéMON", "ally item: the GBA page says so too")
+  eq(list and list.rows[2].hp, 20, "ally item: ...with his monster's HP")
+  press("a")
+  eq(host.phase, "wait", "ally item: filed")
+  local last = hostT.sent[#hostT.sent]
+  eq(last.target, 1, "ally item: the wire names BOB's field slot")
+  eq(last.slot, 0, "ally item: ...and his first monster")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[1].hp, 40, "ally item: the referee healed BOB's lead")
+  eq(FakeBag.get(SESSION.bag, 13), 2, "ally item: ANN paid for it")
+  eq(bobs[1].hp, 40, "ally item: BOB's own save monster has the HP")
+  eq(seen[1].hp, 40, "ally item: ...and ANN's copy of it")
+
+  -- turn 2: one on his bench
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[2].hp, 30, "ally item: a benched monster is healed")
+  eq(bobs[2].hp, 30, "ally item: ...on BOB's save")
+  eq(seen[2].hp, 30, "ally item: ...and on ANN's copy")
+  eq(bobs[1].hp, 40, "ally item: the monster standing keeps its own HP")
+  eq(guest.sim:slot(2).battler.mon.hp, 40, "ally item: ...on the field too")
+
+  -- turn 3: an ETHER on it
+  bagTo(34)
+  press("down")
+  press("down")
+  press("a")
+  eq(host.phase, "item_move", "ally item: ETHER asks which move")
+  eq(host:itemMoveMon(), seen[2], "ally item: ...of BOB's benched monster")
+  press("a")
+  eq(host.phase, "wait", "ally item: ETHER filed")
+  local standing = Sheet3.moves(bobs[1])[1].pp
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(simBob.mons[2].moves[1].pp, 15, "ally item: ETHER restores it")
+  eq(Sheet3.moves(bobs[2])[1].pp, 15, "ally item: ...on BOB's save")
+  eq(Sheet3.moves(seen[2])[1].pp, 15, "ally item: ...and on ANN's copy")
+  eq(guest:liveMoves()[1].pp, standing - 1, "ally item: BOB's FIGHT list only paid for his own move")
+  eq(Sheet3.moves(seen[1])[1].pp, standing - 1, "ally item: ANN's copy follows his spends")
+
+  -- turn 4: nothing to heal by the time it is used -- the POTION is kept
+  simBob.mons[1].hp = simBob.mons[1].maxHp
+  bagTo(13)
+  press("down")
+  press("a")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(FakeBag.get(SESSION.bag, 13), 1, "ally item: a use with no effect spends nothing")
+  eq(host.pendingItem, nil, "ally item: ...and is not still owed")
+
+  -- turn 5: the referee will not take it at all (it knows of no such monster),
+  -- and says so with silence -- the menu comes back, and nothing is spent
+  local benched = table.remove(simBob.mons, 2)
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  eq(host.phase, "wait", "ally item, refused: it was sent")
+  eq(record.sim.byId[ann.id].choice, nil, "ally item, refused: ...and not taken")
+  deliver(annPeer, host)
+  host:tickStalls(0)
+  eq(host.phase, "messages", "ally item, refused: the player is told")
+  settle(host)
+  eq(host.phase, "choose", "ally item, refused: the menu is back")
+  eq(host.pendingItem, nil, "ally item, refused: nothing is owed")
+  eq(FakeBag.get(SESSION.bag, 13), 1, "ally item, refused: nothing is spent")
+  simBob.mons[2] = benched
+  bagTo(13)
+  press("down")
+  press("down")
+  press("a")
+  check(record.sim.byId[ann.id].choice ~= nil, "ally item, refused: a second try is filed")
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  eq(FakeBag.get(SESSION.bag, 13), 0, "ally item, refused: ...and that one is paid for")
+
+  -- BOB is wiped out, and a REVIVE brings him back into the fight
+  simBob.mons[1].hp, simBob.mons[2].hp = 1, 0
+  simBob.b.mon.hp = 1
+  bobs[2].hp, seen[2].hp = 0, 0
+  local foe = record.sim.byId[record.npcIds[1]]
+  local killer = foe.b.moves[1]
+  local growl = {}
+  for k, v in pairs(killer) do growl[k] = v end
+  for _, id in ipairs(record.npcIds) do
+    local move = record.sim.byId[id].b.moves[1]
+    move.effect, move.power, move.type, move.accuracy, move.target = 0, 60, 0, 100, 8
+  end
+  mine.hp = mine.maxHp
+  record.sim.byId[ann.id].b.mon.maxHp, record.sim.byId[ann.id].b.mon.hp = 700, 700
+  host:commit({ slot = 1, move = 1, target = 3 })
+  guest:commit({ slot = 2, move = 1, target = 3 })
+  flush()
+  check(record.sim ~= nil and simBob.b == nil, "ally item: BOB has nobody left")
+  check(guest:spectating(), "ally item: ...and is out of the decisions")
+  for _, id in ipairs(record.npcIds) do
+    local move = record.sim.byId[id].b.moves[1]
+    for k, v in pairs(growl) do move[k] = v end
+  end
+  bagTo(24)
+  rows = host:itemPartyRows()
+  check(rows[2].fainted and rows[3].fainted, "ally item: both of his read as fainted")
+  press("down")
+  press("a")
+  eq(host.phase, "wait", "ally item: REVIVE filed")
+  flush()
+  eq(FakeBag.get(SESSION.bag, 24), 0, "ally item: the REVIVE is spent")
+  check(bobs[1].hp > 0, "ally item: BOB's last monster is back up")
+  eq(guest.replacing, true, "ally item: ...and he is asked to send it out")
+  local bench = guest:benchOf(guest:mySlot())
+  eq(#bench, 1, "ally item: ...from a list with it in it")
+  eq(bench[1] and bench[1].index, 1, "ally item: ...the one that had fallen")
+  eq(host.sim:slot(2).battler, nil, "ally item: nobody stands on his seat meanwhile")
+  -- His lines read first, then the picker takes the button.
+  for _ = 1, 60 do
+    if #guest.messages == 0 and not guest.shown and guest.phase ~= "messages" then break end
+    guest:update(2.0)
+  end
+  GAME.input = fakeInput("a")
+  guest.switchIndex = 1
+  guest:update(1 / 60)
+  GAME.input = fakeInput()
+  flush()
+  check(simBob.b ~= nil and simBob.b.mon.hp > 0, "ally item: the hub put it back on the field")
+  eq(guest.phase, "choose", "ally item: BOB is choosing again")
+  eq(guest:spectating(), false, "ally item: ...a player once more")
+  eq(host.sim:slot(2).battler and host.sim:slot(2).battler.mon, seen[1], "ally item: ANN sees it standing")
+  eq(host.phase, "choose", "ally item: and ANN chooses beside him")
+  eq(#gen1Asked, 0, "ally item: nothing of Gen 1's was asked for")
+  ITEMS[24], ITEMS[34] = savedItems[1], savedItems[2]
+end
+
 -- ------- the C5 kinds, one at a time (synthetic events on a mediated screen)
 
 do
@@ -1533,7 +1765,7 @@ local function wildFight(opts)
   local ann, annPeer = join3(hub, "ANN", "firered")
   local bob, bobPeer = join3(hub, "BOB", "firered")
   hub:openCoopBattle(opts.id, { ann.id, bob.id }, { mode = "coop_wild", hostId = ann.id })
-  SESSION.party = { opts.mine }
+  SESSION.party = { opts.mine, opts.bench }
   for _, entry in ipairs(opts.bag or {}) do FakeBag.add(SESSION.bag, entry[1], entry[2]) end
   local partnerParty = assert(CoopBattle.unpackParty(GAME,
     assert(CoopBattle.packParty({ monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } }) }, GAME))))
@@ -1551,7 +1783,7 @@ local function wildFight(opts)
     mode = "coop_wild", transport = guestT, battleId = opts.id, selfId = bob.id }))
   host:enter()
   guest:enter()
-  local h = { hub = hub, host = host, guest = guest, hostT = hostT,
+  local h = { hub = hub, host = host, guest = guest, hostT = hostT, annPeer = annPeer,
               record = hub.battles[opts.id] }
   function h.pump()
     deliver(annPeer, host)
@@ -1618,6 +1850,88 @@ do
   eq(SESSION.party[2].pokeball, 1, "in the ball it was caught in")
   eq(FakeBag.get(SESSION.bag, 1), 0, "and the ball was spent")
   eq(SESSION.dex.caught[16], true, "the dex has it caught")
+end
+
+-- Issue #133: the referee refuses a wrapped monster's switch without a word, and
+-- the player who asked sat on "waiting for others" until the turn timed out.
+do
+  local Gen3 = need("Gen3")
+  local function wrapped(id, free)
+    local mine = monOf(4, 30, { moves = { 45 }, pp = { 40 }, maxPp = { 40 } })
+    local wild = monOf(16, 5, { moves = { 45 }, pp = { 40 }, maxPp = { 40 }, otId = 5 })
+    local h = wildFight({ id = id, mine = mine, wild = wild, bench = monOf(16, 20) })
+    h.pump()
+    eq(h.host.phase, "choose", "refused choice: the grid opens")
+    local fighter = h.record.sim.byId[h.host.selfId]
+    if not free then fighter.b.trapTurns, fighter.b.trapMove = 4, 35 end
+    return h, fighter
+  end
+
+  local loose, looseFighter = wrapped("cw133free", true)
+  loose.host:commit({ slot = 1, kind = "switch", index = 2 })
+  check(looseFighter.choice ~= nil, "refused choice: untrapped, the same switch is taken")
+
+  local h, fighter = wrapped("cw133")
+  local menuText = Gen3.battleText
+  Gen3.battleText = function(key, fill)
+    if key == "gText_PkmnCantSwitchOut" then
+      return "<CART> " .. tostring(fill.stringVars[1])
+    end
+    return menuText(key, fill)
+  end
+  h.host:commit({ slot = 1, kind = "switch", index = 2 })
+  eq(h.host.phase, "wait", "refused choice: the switch was sent")
+  eq(fighter.choice, nil, "refused choice: ...and the referee would not take it")
+  h.host:tickStalls(30)
+  eq(h.host.phase, "wait", "refused choice: nothing is guessed while the hub is silent")
+  deliver(h.annPeer, h.host)
+  h.host:tickStalls(0)
+  eq(h.host.phase, "messages", "refused choice: the hub's answer ends the wait")
+  local said = h.host.messages[#h.host.messages]
+  said = type(said) == "table" and said.text or said
+  check(tostring(said):find("<CART>", 1, true) ~= nil,
+        "refused choice: the player reads the cart's own reason")
+  Gen3.battleText = menuText
+  settle(h.host)
+  eq(h.host.phase, "choose", "refused choice: the menu is back")
+  h.host:commit({ slot = 1, move = 1, target = 3 })
+  check(fighter.choice ~= nil, "refused choice: and a legal command goes through")
+  h.pump()
+  h.host:tickStalls(5)
+  eq(h.host.phase, "wait", "accepted choice: waits for the partner as long as it takes")
+  h.guest:commit({ slot = 2, move = 1, target = 3 })
+  h.pump()
+  eq(h.host.phase, "choose", "refused choice: the next turn opens as usual")
+
+  -- Accepted, but the hub's word is slow: the menu must not reopen, or a retry
+  -- would be filed into the turn after.
+  h.host:commit({ slot = 1, move = 1, target = 3 })
+  h.guest:commit({ slot = 2, move = 1, target = 3 })
+  local turn = h.record.sim.turn
+  h.host:tickStalls(30)
+  eq(h.host.phase, "wait", "slow answer: the menu stays closed")
+  h.pump()
+  eq(h.host.phase, "choose", "slow answer: the next turn opens when it arrives")
+  eq(h.record.sim.turn, turn, "slow answer: ...and nothing was filed into it")
+
+  -- The real transport numbers its pings the same way.
+  local inbox = {}
+  local link = need("Transport").new()
+  link:attach({ send = function() end, update = function() end, close = function() end,
+                poll = function() local got = inbox; inbox = {}; return got end })
+  local first, second = link:ping(), link:ping()
+  eq(link:heard(first), false, "ping: not answered yet")
+  inbox = { { type = Wire.PONG } }
+  link:update(0)
+  eq(link:heard(first), true, "ping: answered")
+  eq(link:heard(second), false, "ping: ...but only the first")
+
+  -- A dropped link says nothing about the choice.
+  h.host:commit({ slot = 1, kind = "switch", index = 2 })
+  h.host:onTransportLost()
+  deliver(h.annPeer, h.host)
+  h.host:tickStalls(5)
+  eq(h.host.phase, "wait", "lost link: the choice is not called refused")
 end
 
 -- Issue #107: a co-op wild escape is a run, not a loss.  The runner's side is
@@ -4137,6 +4451,215 @@ do
   eq(#queued, 0, "with nothing left queued")
 end
 
+-- Issue #131: a join that goes wrong left a player with an empty screen and
+-- nothing to press.
+do
+  local function count(sent, kind)
+    local n = 0
+    for _, m in ipairs(sent) do if m.kind == kind then n = n + 1 end end
+    return n
+  end
+  local function offer(coop, battle)
+    coop:onOffer(GAME, { from = "p2", name = "BOB", battle = battle, label = "PIDGEY",
+                         map = "FR_ROUTE_1", mode = "coop_wild" }, "FR_ROUTE_1")
+  end
+  local function wild()
+    local started = 0
+    local stand = CoopField.wildStand3({ species = "PIDGEY", speciesId = 16, level = 4 },
+      { game = GAME, mapId = "FR_ROUTE_1", fightAlone = function() started = started + 1 end })
+    stand:push(GAME)
+    return stand, function() return started end
+  end
+  local function seated(id, battle, mode)
+    return { id = id, side = "a", host = "p2", battle = battle, mode = mode,
+             allies = { { id = "p2", name = "BOB" }, { id = "me", name = "ANN" } } }
+  end
+  local function field()
+    local mine = assert(CoopBattle.packParty(SESSION.party, GAME))
+    local bobs = assert(CoopBattle.packParty({ monOf(16, 5) }, GAME))
+    local foe = assert(CoopBattle.packParty({ monOf(16, 3) }, GAME))
+    return { from = "p2", payload = { t = "field", field = { slots = {
+      { side = "a", owner = "p2", name = "BOB", party = bobs },
+      { side = "a", owner = "me", name = "ANN", party = mine },
+      { side = "b", name = "PIDGEY", party = foe },
+    } } } }
+  end
+
+  -- The join and the partner's six seconds cross on the wire.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  local coop, sent, toasts = coopWith(true)
+  local stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "late join: a wild wait is out")
+  coop:update(10, GAME)
+  eq(toasts[#toasts], "BOB couldn't\njoin!", "late join: the player is told and fights alone")
+  eq(started(), 1, "late join: ...in the cart's own battle")
+  coop:onJoined(GAME, { id = "p2", name = "BOB", plan = "c1" })
+  eq(count(sent, Wire.COOP_LEAVE), 1, "late join: the partner is let go, not left waiting")
+  eq(coop.running, false, "late join: ...and nothing starts here")
+
+  -- A second encounter between our join and the hub's answer.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop, sent = coopWith(true)
+  coop.ui.pushState = function(_, game, state)
+    return Gen3Ui.pushScreen(game, "RbyMmoCoopBattle", state, {})
+  end
+  coop.here = function() return "FR_ROUTE_1" end
+  offer(coop, "FR_ROUTE_1|16|3")
+  eq(count(sent, Wire.COOP_JOIN), 1, "second encounter: the partner's fight is joined")
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "second encounter: one of our own comes up")
+  coop:onBattle(GAME, seated("c2", "FR_ROUTE_1|16|3", "coop_wild"))
+  eq(count(sent, Wire.COOP_WAIT), 0, "second encounter: no second battle is offered meanwhile")
+  coop:onMessage(GAME, field())
+  local screen = coop.state
+  check(screen ~= nil, "second encounter: the co-op battle opens")
+  eq(Gen3Ui.has(stand), false, "second encounter: its cover is not left on the field")
+  eq(started(), 0, "second encounter: ...and it does not start under the co-op battle")
+
+  -- The hub never opens the fight.
+  local shown = 0
+  for _ in pairs(screen.introHide or {}) do shown = shown + 1 end
+  check(shown > 0, "silent hub: the field is empty until the hub speaks")
+  for _ = 1, 9 do screen:update(2) end
+  eq(screen.result, nil, "silent hub: it is given time")
+  for _ = 1, 80 do screen:update(2) end
+  eq(screen.result, "draw", "silent hub: then the battle ends instead of standing empty")
+  eq(coop.state, nil, "silent hub: ...and the player is back on the field")
+  coop:update(0.1, GAME)
+  CoopField.pump3(0.1)
+  eq(Gen3Ui.has(stand), true, "second encounter: it comes up once the co-op battle is over")
+  coop:update(0.1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 1, "second encounter: ...and the partner is asked in")
+  coop:update(10, GAME)
+  CoopField.pump3(0.1)
+  eq(started(), 1, "second encounter: who can't come leaves it to the cart, once")
+  coop:update(10, GAME)
+  eq(started(), 1, "second encounter: ...and only once")
+
+  -- Issue #132: two encounters at once are two battles, one after the other.
+  local function open(battle)
+    newGame()
+    SESSION.party = { monOf(4, 10) }
+    coop, sent, toasts = coopWith(true)
+    coop.ui.pushState = function(_, game, state)
+      return Gen3Ui.pushScreen(game, "RbyMmoCoopBattle", state, {})
+    end
+    coop.here = function() return "FR_ROUTE_1" end
+    if battle then offer(coop, battle) end
+  end
+  local function over(result)
+    local screen = coop.state
+    screen.result = result
+    Gen3Ui.pop(GAME, screen)
+  end
+
+  -- Both walked into one in the same moment; the partner's goes first.
+  open()
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "both at once: ours is offered")
+  coop.party.selfId = "zz"
+  offer(coop, "FR_ROUTE_1|19|2")
+  eq(count(sent, Wire.COOP_JOIN), 1, "both at once: the partner's goes first")
+  eq(Gen3Ui.has(stand), true, "both at once: ours stays up, so nobody walks off")
+  coop.party.selfId = "me"
+  coop:onBattle(GAME, seated("c5", "FR_ROUTE_1|19|2", "coop_wild"))
+  coop:onMessage(GAME, field())
+  check(coop.state ~= nil, "both at once: the co-op battle opens")
+  eq(Gen3Ui.has(stand), false, "both at once: ...alone on the screen")
+  eq(started(), 0, "both at once: ...with no battle of ours behind it")
+  local row = { id = "p2", map = "FR_ROUTE_1", busy = true }
+  coop.roster.get = function(_, id) return id == "p2" and row or nil end
+  over("win")
+  coop:update(0.1, GAME)
+  CoopField.pump3(0.1)
+  eq(Gen3Ui.has(stand), true, "both at once: then ours comes up")
+  coop:update(1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 1, "both at once: a partner still in the last battle is given a moment")
+  row.busy = false
+  coop:update(0.1, GAME)
+  eq(count(sent, Wire.COOP_WAIT), 2, "both at once: ...and then asked in")
+  coop:onJoined(GAME, { id = "p2", name = "BOB", plan = "c6" })
+  eq(coop.battle and coop.battle.plan.engine == stand, true, "both at once: the second is fought together too")
+
+  -- On the way in with nothing of our own: the divert is told to hold.
+  open("FR_ROUTE_1|19|2")
+  eq(coop:pulledIn(), true, "on the way in: from the join on")
+  coop:onBattle(GAME, seated("c7", "FR_ROUTE_1|19|2", "coop_wild"))
+  eq(coop:pulledIn(), true, "on the way in: while the battle is put together")
+  stand, started = wild()
+  eq(coop:onWildEncounter(GAME, stand, "FR_ROUTE_1"), true, "on the way in: an encounter is held")
+  coop:onBattleOutcome({ battle = "c7", outcome = "draw", reason = "gone" })
+  eq(started(), 1, "on the way in: a battle that falls through gives it back")
+  eq(coop:pulledIn(), false, "on the way in: and nothing is held any more")
+
+  -- The trainer the partner is already fighting is that battle, not a second one.
+  open()
+  coop.offer = { from = "p2", name = "BOB", battle = "FR_ROUTE_1|t|326", map = "FR_ROUTE_1" }
+  coop:autoJoin(coop.offer)
+  local same = trainerStand(326)
+  same:push(GAME)
+  eq(coop:onTrainerBattle(GAME, same, "FR_ROUTE_1"), true, "same trainer: held")
+  coop:onBattle(GAME, seated("c8", "FR_ROUTE_1|t|326"))
+  eq(coop.battle.plan.engine == same, true, "same trainer: the co-op battle stands in for it")
+
+  -- A battle of our own that was already starting is not covered by theirs.
+  open("FR_ROUTE_1|19|2")
+  local Gen3 = need("Gen3")
+  local starting = Gen3.battleStarting
+  Gen3.battleStarting = function() return true end
+  coop:onBattle(GAME, seated("c9", "FR_ROUTE_1|19|2", "coop_wild"))
+  Gen3.battleStarting = starting
+  eq(coop.running, false, "own battle: the co-op one does not open over it")
+  eq(count(sent, Wire.COOP_LEAVE), 1, "own battle: ...and the partner is told")
+
+  -- The hub never answers the join.
+  open("FR_ROUTE_1|19|2")
+  stand, started = wild()
+  coop:onWildEncounter(GAME, stand, "FR_ROUTE_1")
+  coop:update(11, GAME)
+  eq(started(), 1, "no answer: the held encounter is fought alone")
+
+  -- The same, ending in a blackout: nobody is thrown into another fight.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop = coopWith(true)
+  stand, started = wild()
+  coop.encounter = { engine = stand, game = GAME, map = "FR_ROUTE_1" }
+  eq(coop:setAside(nil), true, "blackout: an encounter is set aside")
+  coop:onBattleOver("loss", GAME, {}, nil)
+  coop:update(0.1, GAME)
+  CoopField.pump3(100)
+  eq(started(), 0, "blackout: the encounter is not fought")
+  eq(recorded("respawn"), 1, "blackout: ...and the player goes to the heal location")
+
+  -- The partner never sends what the battle is built from.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop, sent = coopWith(true)
+  coop:onBattle(GAME, seated("c3", "FR_ROUTE_1|16|3", "coop_wild"))
+  coop:update(10, GAME)
+  eq(coop.running, true, "silent partner: they are given time")
+  coop:update(6, GAME)
+  eq(coop.running, false, "silent partner: then the player is free again")
+  eq(count(sent, Wire.COOP_LEAVE), 1, "silent partner: ...and the hub is told")
+
+  -- A trainer we tried to join from, and the partner had already gone in.
+  newGame()
+  SESSION.party = { monOf(4, 10) }
+  coop = coopWith(true)
+  local trainer, _, fought = trainerStand(326)
+  trainer:push(GAME)
+  FakeVm.running = true
+  coop.offer = { from = "p2", name = "BOB", battle = "FR_ROUTE_1|t|326", map = "FR_ROUTE_1" }
+  eq(coop:onTrainerBattle(GAME, trainer, "FR_ROUTE_1"), true, "too late: the join is sent")
+  coop:onOfferEnd({ reason = "alone" })
+  eq(fought(), 1, "too late: the trainer is fought alone, not stood in front of")
+  eq(Gen3Ui.has(trainer), false, "too late: ...with the cover down")
+  FakeVm.running = false
+end
+
 do
   -- #3: a won trainer fight with this player's own team wiped: no whiteout
   -- (pret never whites out a won battle), and the beaten-script completes.
@@ -4216,6 +4739,30 @@ do
   GAME.phase = "field"
   CoopField.pump3(0.1)
   eq(ran, 3, "and it runs once the field is back in the same save")
+
+  -- A held trainer: past the wait it still does not go up over an open screen.
+  Gen3Ui.pushScreen(GAME, "RbyMmoText", { draw = function() end })
+  CoopField.defer3(function() ran = ran + 1 end, "a patient test step", { patient = true })
+  CoopField.pump3(CoopField.DEFER3_WAIT + 5)
+  eq(ran, 3, "a patient step waits for the screen, however long")
+  Gen3Ui.pop(GAME)
+  CoopField.pump3(0.1)
+  eq(ran, 4, "...and runs when it closes")
+
+  -- GameSpeed runs more steps a second, not longer ones: a wait on the hub
+  -- counts the seconds that really passed.
+  do
+    local savedLove, now = rawget(_G, "love"), 100
+    _G.love = { timer = { getTime = function() return now end } }
+    newGame()
+    local coop = coopWith(true)
+    coop.joining = { battle = "fast", clock = 0 }
+    for _ = 1, 60 * 30 do coop:update(1 / 60, GAME) end
+    check(coop.joining ~= nil, "fast game: 1800 steps in no time do not end the wait")
+    for _ = 1, 60 do now = now + 0.2; coop:update(1 / 60, GAME) end
+    eq(coop.joining, nil, "fast game: ...and twelve real seconds do")
+    _G.love = savedLove
+  end
 
   -- The disconnect path after a load: Coop:reset lets go of an old wait.
   newGame()
@@ -4651,6 +5198,68 @@ do
   eq(fought:begin3(), false, "once")
   eq(recorded("league"), 1, "and never twice")
 
+  -- The engine's own events for a fight it does not run: Vivid Worlds takes a
+  -- win with no battle.started before it for a battle that never opened.
+  do
+    local Runtime = require("src.mods.Runtime")
+    local wants, emit, said = Runtime.wants, Runtime.emit, {}
+    Runtime.wants = function() return true end
+    Runtime.emit = function(name, payload) said[#said + 1] = { name = name, p = payload } end
+    local function wild()
+      return CoopField.wildStand3({ species = 16, level = 5 }, { game = GAME, solo = true }, {})
+    end
+    local solo = wild()
+    solo:begin3("solo")
+    solo:begin3("solo")
+    eq(#said, 1, "events: a fight that begins says so once")
+    eq(said[1] and said[1].name, "battle.started", "events: as the engine's battle.started")
+    local p = said[1] and said[1].p or {}
+    eq(p.kind, "wild", "events: with the engine's payload: the kind")
+    eq(p.speciesId, 16, "events: ...the species")
+    eq(p.level, 5, "events: ...and the level")
+    eq(p.battle and p.battle.rbyMmoSolo, true, "events: marked as SOLO BATTLES'")
+    solo:finish("win")
+    eq(#said, 1, "events: a solo fight's end is SoloBattle's to raise, not the stand's")
+    local coop = wild()
+    coop:begin3()
+    coop:finish("win")
+    coop:finish("win")
+    eq(#said, 3, "events: a co-op fight raises both, once each")
+    eq(said[2] and said[2].p.battle.rbyMmoCoop, true, "events: marked as co-op's")
+    eq(said[3] and said[3].name, "battle.ended", "events: battle.ended at its end")
+    eq(said[3] and said[3].p.result, "win", "events: with the result")
+    local unfought = wild()
+    unfought:finish("draw")
+    eq(#said, 3, "events: a stand the mod never fought says nothing")
+    for outcome, word in pairs({ mon_fled = "fled", teleport_player = "player_teleported",
+                                 run = "run", draw = "draw", win = "catch" }) do
+      local s = wild()
+      s:begin3()
+      s.caught3 = outcome == "win"
+      s:finish(outcome)
+      eq(said[#said].p.result, word, "events: " .. outcome .. " ends as the engine's " .. word)
+    end
+    -- ...and the catch flag through co-op's own ending.
+    for reason, word in pairs({ catch = "catch", ko = "win" }) do
+      local s = wild()
+      local c = Coop.new({ isReady = function() return true end, send = function() end },
+        { say = function() return {} end }, nil, nil, nil)
+      c.party = { count = function() return 2 end }
+      c.engineBattle, c.battle = s, { plan = { kind = "wild" } }
+      s:begin3()
+      c:onBattleOver("win", GAME, { gen3 = true, mode = "coop_wild", medEndReason = reason })
+      eq(said[#said].p.result, word, "events: a co-op " .. reason .. " ends as " .. word)
+    end
+    local count = #said
+    local dude = wild()
+    dude.tutorial3 = "pokedude"
+    dude:begin3("solo")
+    eq(#said, count, "events: the POKe DUDE's demonstration starts no battle")
+    Runtime.emit = function() error("a listener's trouble") end
+    eq(wild():begin3("solo"), true, "events: an emit that throws does not stop the fight")
+    Runtime.wants, Runtime.emit = wants, emit
+  end
+
   -- Refused kinds and declined fights reach the cart untouched.
   taken = {}
   FakeBB.start("ENGINE_MOD", GAME, foe, { trainerId = 326, trainerTower = true })
@@ -4856,6 +5465,23 @@ for _, version in ipairs({ "firered", "emerald" }) do
   local got = run.loader.hooks:call("encounter.roll", vanilla, {}, { mapId = "FR_ROUTE_1" })
   eq(got, enc, version .. ": a lone player's encounter passes through untouched")
   eq(#Gen3Ui.states(), 0, version .. ": and nothing was put on the screen")
+
+  -- Issue #132: on the way into a co-op battle the cart may not start its own.
+  do
+    local coop = upvalue(exports.coopPlan, "coop")
+    local live, group = coop.transport, coop.party
+    local ready, has = rawget(live, "isReady"), rawget(group, "has")
+    live.isReady = function() return true end
+    group.has = function() return true end
+    coop.joining = { battle = "x", clock = 0 }
+    got = run.loader.hooks:call("encounter.roll", vanilla, {}, { mapId = "FR_ROUTE_1" })
+    eq(got, nil, version .. ": an encounter on the way into a co-op battle does not start")
+    local held = coop.encounter and coop.encounter.engine
+    check(held ~= nil and Gen3Ui.has(held), version .. ": ...it is held on the screen")
+    if held then held:takeDown() end
+    coop.encounter, coop.joining = nil, nil
+    live.isReady, group.has = ready, has
+  end
 
   -- One field tick: the trainer wrap goes on from the field.
   local original = FakeBB.start

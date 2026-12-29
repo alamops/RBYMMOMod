@@ -226,7 +226,7 @@ function defaultSpriteFor(generation) {
 // (lib/moveExtra.js), and a Red / Gold mmo.battle_party its player's own type
 // axis and a mod's matchups (typeChart, lib/battle/TypeShare); a protocol-36
 // hub drops both.
-const PROTOCOL = 37;
+const PROTOCOL = 38;
 // How long a four-way PARTY BATTLE ask waits for its three answers. Mirrors
 // Config.COOP_ASK_TIMEOUT: every one of the four is looking at a box right
 // now, and an ask that outlives the moment is one somebody answers yes to long

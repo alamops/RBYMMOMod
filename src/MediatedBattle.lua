@@ -5464,6 +5464,11 @@ function M:onEvent(msg)
     self:queueSpawnFx(msg.slot, msg.side)
     self:noteSendLine(msg, lineFrom, lineTo)
 
+  elseif (kind == "damage" or kind == "drain") and msg.mon ~= nil then
+    -- A medicine used on a monster that is not standing names it: the party
+    -- sheet's number, and nothing on the field.
+    self:syncBenchHp(msg)
+
   elseif kind == "damage" or kind == "drain" then
     -- Truth first, then the bar. `syncMineHp` keeps the party sheet on the
     -- referee's number -- partyRows / mustReplace read it and must never see
@@ -6255,6 +6260,18 @@ function M:syncMineHp(msg)
   elseif msg.amount ~= nil and msg.t == "damage" then
     mon.hp = max(0, (mon.hp or 0) - msg.amount)
   end
+end
+
+-- The referee's HP for a benched monster of ours (`mon`, the uploaded party's
+-- position), on the sheet every party list reads.  A REVIVE's comes back with
+-- no status; an HP UP's brings its new maximum.
+function M:syncBenchHp(msg)
+  if msg.slot ~= self:mySlot() or msg.hp == nil then return end
+  local mon = self.mine and self.mine[self:paidSheetIndex(msg)]
+  if not mon then return end
+  if (mon.hp or 0) <= 0 and msg.hp > 0 then mon.status = nil end
+  mon.hp = msg.hp
+  if tonumber(msg.maxHp) then mon.maxHp = msg.maxHp end
 end
 
 -- What a Red or Gold party monster's status byte can hold for the referee's

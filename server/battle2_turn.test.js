@@ -3096,6 +3096,93 @@ scenario('h2f_metronome_rampage', (events) => seq(events, duo4('h2fr', '1v1', 11
 [both3(F(0), F(2)), both3(F(0), F(1)), both3(F(0), F(0)), both3(F(1), F(0)), both3(F(1), F(1)),
   both3(F(1), F(0))]));
 
+// `g2_ally_items` / `g2_ally_revive`: see the Lua driver.
+scenario('g2_ally_items', (events) => {
+  const spent = mv('tap', 1, 255, 0, 3);
+  spent.maxPp = 20;
+  const battle = build({
+    id: 'ally', mode: 'coop_npc', seed: 38001, choiceTimeout: 60, reconnectGrace: 60,
+    sides: {
+      a: [
+        { playerId: 'p1', name: 'Ann',
+          bag: { POTION: 9, BURN_HEAL: 1, ANTIDOTE: 1, ETHER: 2, REVIVE: 1, X_ATTACK: 1, HP_UP: 1 },
+          mons: [mn({ species: 'Alpha', maxHp: 400, spe: 90, moves: [mv('tap', 1, 255, 0)] })] },
+        { playerId: 'p2', name: 'Abe', bag: { POTION: 2 },
+          mons: [
+            mn({ species: 'Gamma', maxHp: 400, hp: 100, spe: 80, moves: [mv('tap', 1, 255, 0)] }),
+            mn({ species: 'Delta', maxHp: 200, hp: 90, status: 'BRN', moves: [spent] }),
+            mn({ species: 'Eps', maxHp: 80, hp: 0, moves: [mv('tap', 1, 255, 0)] }),
+          ] },
+      ],
+      b: [{ playerId: 'n1', name: 'Npc',
+        mons: [mn({ species: 'Beta', maxHp: 900, spe: 10, moves: [mv('tap', 1, 255, 0)] })] }],
+    },
+  });
+  drainInto(battle, events);
+  const submit = (id, choice) => {
+    if (!battle.submitChoice(id, choice)) events.push({ t: 'submit', text: `${id} refused` });
+  };
+  const use = (item, target, slot, move) => ({ action: 'item', item, target, slot, move });
+  const tap = { action: 'fight', move: 0, target: 3 };
+  submit('p1', use('POTION', 3, 0));
+  submit('p1', use('POTION', 2, 0));
+  submit('p1', use('POTION', 1));
+  submit('p1', use('X_ATTACK', 1, 0));
+  submit('p1', use('HP_UP', 1, 0));
+  submit('p1', use('ETHER', 1, 1));
+  submit('p1', use('POTION', 1, 3));
+  for (const [first, second] of [
+    [use('POTION', 1, 0), tap], [use('POTION', 1, 1), tap], [use('BURN_HEAL', 1, 1), tap],
+    [use('ETHER', 1, 1, 0), tap], [use('REVIVE', 1, 2), tap], [use('ANTIDOTE', 1, 0), tap],
+    [use('POTION', 1, 1), use('POTION', undefined, 1)], [use('POTION', 0, 0), use('POTION', 0, 0)],
+    [tap, { action: 'switch', slot: 2 }],
+  ]) {
+    submit('p1', first);
+    submit('p2', second);
+    submit('n1', { action: 'fight', move: 0, target: 0 });
+    drainInto(battle, events);
+  }
+  submit('p1', use('BURN_HEAL', 1, 1));
+  const ally = battle._fighterAtSlot(1);
+  const mon = ally.mons[ally.active - 1];
+  const low = mv('tap', 1, 255, 0, 3);
+  low.maxPp = 20;
+  mon.transformed = true;
+  mon.preTransform = { moves: [mv('tap', 1, 255, 0), low] };
+  submit('p1', use('ETHER', 1, ally.active - 1, 1));
+  return battle;
+});
+
+scenario('g2_ally_revive', (events) => {
+  const battle = build({
+    id: 'allyr', mode: 'coop_npc', seed: 38002, choiceTimeout: 60, reconnectGrace: 60,
+    sides: {
+      a: [
+        { playerId: 'p1', name: 'Ann', bag: { REVIVE: 2 },
+          mons: [mn({ species: 'Alpha', maxHp: 400, spe: 90, moves: [mv('tap', 1, 255, 0)] })] },
+        { playerId: 'p2', name: 'Abe',
+          mons: [mn({ species: 'Gamma', maxHp: 100, hp: 1, spe: 80, moves: [mv('tap', 1, 255, 0)] })] },
+      ],
+      b: [{ playerId: 'n1', name: 'Npc',
+        mons: [mn({ species: 'Beta', maxHp: 900, spe: 10, moves: [mv('tap', 1, 255, 0)] })] }],
+    },
+  });
+  drainInto(battle, events);
+  const tap = { action: 'fight', move: 0, target: 3 };
+  const turn = (list) => {
+    for (const [id, choice] of list) {
+      if (!battle.submitChoice(id, choice)) events.push({ t: 'submit', text: `${id} refused` });
+    }
+    drainInto(battle, events);
+  };
+  turn([['p1', tap], ['p2', tap], ['n1', { action: 'fight', move: 0, target: 1 }]]);
+  turn([['p2', tap], ['p1', { action: 'item', item: 'REVIVE', target: 1, slot: 0 }],
+    ['n1', { action: 'fight', move: 0, target: 0 }]]);
+  turn([['p1', tap], ['p2', { action: 'switch', slot: 0 }]]);
+  turn([['p1', tap], ['p2', tap], ['n1', { action: 'fight', move: 0, target: 1 }]]);
+  return battle;
+});
+
 // ------------------------------------------------------------------
 // running both halves
 // ------------------------------------------------------------------
@@ -3162,7 +3249,7 @@ const byName = (runs) => new Map(runs.map((entry) => [entry.name, entry]));
 // ------------------------------------------------------------------
 
 test('the parity scenarios are all present on both sides', () => {
-  assert.strictEqual(jsRuns.length, 230, 'the JS half built every scenario');
+  assert.strictEqual(jsRuns.length, 232, 'the JS half built every scenario');
   assert.ok(
     luaRuns || fixture,
     'neither luajit nor tests/fixtures/battle2_turn_parity.json is available -- '

@@ -4,6 +4,81 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.20] - 2026-12-28
+
+### Added
+
+- **Use your items on your partner's team in co-op battles.** Pick a potion, a
+  status cure, an ETHER or a REVIVE and your partner's POKéMON are listed under
+  your own, with their name beside them. It works on the one that is out and on
+  the benched ones, on Red, Blue, Yellow, Gold, Silver, Crystal, FireRed,
+  LeafGreen and Emerald. The item comes out of your own bag.
+- **A REVIVE can bring a partner back into the fight.** If all of your partner's
+  POKéMON have fainted, reviving one asks them to send it out again.
+- X items, vitamins and balls are not for a partner's POKéMON: vitamins would
+  change somebody else's save for good.
+- **Moves change the ground they land on.** Fire sets grass alight and leaves it
+  charred, and melts snow down to the earth. Ice freezes the ground, and water
+  too, and stands up in spikes. Water leaves puddles that slowly dry. Heavy blows
+  and quakes crack the ground open and throw out stones, claws leave furrows, wind
+  strips the grass back, lightning scorches, poison stains and bubbles, and grass
+  and fairy moves make shoots and flowers grow. A blow also sends a wave through
+  the grass and the water around it.
+- **The marks stay for the whole fight, and work on each other.** Water puts out a
+  fire, fire melts ice, and by the end the field shows what happened on it. Fire
+  dies down, ice thaws and puddles dry with time, and in a very long fight the
+  oldest marks make way for new ones. Every fight starts on clean ground.
+- **The place matters.** The same quake opens black cracks in a meadow and glowing
+  ones by lava, a gym floor dents less than earth does, and nothing burns under
+  water. What a move does is worked out from its kind, type and strength, so moves
+  added by mods mark the ground too. It is all for show: no battle rule changes.
+- **A one-time tip about `SOLO BATTLES`.** The 3D battle places and move effects
+  are drawn on this mod's own battle screen. Wild and trainer fights you have on
+  your own only use it with `SOLO BATTLES` on, and that option is off by default.
+  The first time such a fight ends with it off, the game now says where to turn it
+  on. It shows once per playthrough, and the default has not changed. The README
+  says the same.
+
+### Changed
+
+- **Protocol 38.** Players and the hub must all be on 1.5.20 or newer to meet.
+- **Medicine that has nothing left to do is kept.** If somebody healed the same
+  POKéMON first, you read "It won't have any effect" and the item stays in your
+  bag. The turn is still used.
+
+### Fixed
+
+- **Healing a benched POKéMON no longer moves the wrong HP bar.** On Red and Gold,
+  a potion used on the bench set the HP shown for the POKéMON on the field. On
+  FireRed, LeafGreen and Emerald the heal was not shown until it came out.
+- An ETHER used on a benched POKéMON now shows its new PP right away.
+- **Vivid Worlds: a wild Pokémon you beat no longer stays on the map** (FireRed,
+  LeafGreen and Emerald). After a win in a `SOLO BATTLES` or co-op fight, Vivid
+  Worlds thought the battle had never opened and put the Pokémon back. This mod's
+  fights now raise the engine's `battle.started` event, and co-op ones
+  `battle.ended` too, so other mods can tell that a battle took place.
+- **A co-op join that goes wrong no longer leaves you stuck on an empty
+  screen.** On FireRed, LeafGreen and Emerald, a second wild encounter that came
+  up while you were joining your friend's fight left its screen behind when the
+  co-op battle was over, with no Pokémon on it and no button that worked. It is
+  now put aside and fought afterwards. (#131)
+- If your join arrives just after your friend gave up waiting, or a co-op battle
+  can't start because a player or the server went quiet, you get your game back
+  after a few seconds with a message. Before, you had to restart. (#131)
+- **Two wild battles no longer start on top of each other.** On FireRed,
+  LeafGreen and Emerald, an encounter that came up while you were joining your
+  friend's battle opened its own battle under the co-op one, and the buttons
+  went to both. Now it waits its turn: the co-op battle is fought first, then the
+  second one comes up and your friend is asked in again. If they can't come
+  within a few seconds, you fight it alone. (#132)
+- When you and your friend each walk into a wild Pokémon at the same moment,
+  the second one is kept for afterwards. Before, it was lost. (#132)
+- **A refused choice no longer stalls a co-op battle.** Trying to swap out a
+  wrapped Pokémon left you on "waiting for others" until the turn timer ran out,
+  because the battle turned the swap down without telling your screen. Now you
+  are told the Pokémon can't be swapped and your menu opens again. The same goes
+  for any other choice the battle won't take, such as a disabled move. (#133)
+
 ## [1.5.14] - 2026-12-25
 
 ### Added

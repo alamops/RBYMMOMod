@@ -1157,6 +1157,11 @@ local function partyIndexOf(fighter, wireSlot)
   return wireSlot + 1
 end
 
+-- Medicine: what may be used on a teammate's monster (`_allyItem`).
+local function isMedicine(effect)
+  return type(effect) == "table" and effect.needsParty == true and not effect.vitamin
+end
+
 -- opts:
 --   id, mode, seed, chart, specialTypes, typeIds, metronomePool,
 --   choiceTimeout, reconnectGrace, resolveTimeout, now
@@ -1941,6 +1946,9 @@ function Battle:_normaliseChoice(fighter, choice)
     -- Seats with no bag stay permissive so headless fixtures can still item.
     if fighter.bag and not self:_bagHas(fighter, item) then return nil end
     local effect = Effects.itemEffect(item)
+    if choice.target ~= nil and choice.target ~= fighter.slot then
+      return self:_allyItem(fighter, choice, item, effect)
+    end
     local out = { action = "item", item = item }
     if choice.slot ~= nil then
       local slot = int(choice.slot, nil)
@@ -4243,11 +4251,69 @@ function Battle:_orderActors(actors)
   end
 end
 
+-- An item a player uses on a teammate's monster (PROTOCOL 38).  The cart has
+-- one trainer a side and so no such use: the choice names the teammate's field
+-- slot in `target`, and `slot` is then the position in the party that
+-- teammate uploaded, the numbering an event's `mon` stamps.  Medicine only: a
+-- battle item (X ATTACK) is the chooser's own monster's, a vitamin would change
+-- somebody else's save for good, and a ball, a doll and a flute name nobody.
+--
+-- Whether it would do anything is NOT asked here, as it is of a player's own
+-- monster: the chooser sees a teammate's party second hand, and a refusal is
+-- silent, so a stale reading would leave the seat waiting out the clock.  Such
+-- a use fizzles when its turn comes instead, item kept (`_itemFizzles`).
+function Battle:_allyItem(fighter, choice, item, effect)
+  local ally = self:_fighterAtSlot(int(choice.target, nil))
+  if not ally or ally == fighter or ally.side ~= fighter.side then return nil end
+  if isComputerSeat(self.mode, ally) or not isMedicine(effect) then return nil end
+  local index, move = int(choice.slot, nil), int(choice.move, nil)
+  if index == nil or not ally.mons[index + 1] then return nil end
+  local out = { action = "item", item = item, slot = index + 1, target = ally.slot }
+  if effect.needsMove then
+    local _, _, list = ppRowsOf(ally, ally.mons[index + 1], index + 1)
+    if move == nil or not list[move + 1] then return nil end
+    out.move = move + 1
+  end
+  return out
+end
+
+-- The seat whose party a filed item is used on: a teammate's, or the user's.
+function Battle:_itemHolder(user, choice)
+  return choice.target ~= nil and self:_fighterAtSlot(choice.target) or user
+end
+
+-- Whether a filed medicine has nothing left to do by the time it is used -- a
+-- teammate got there first, or the chooser's reading of a teammate's party was
+-- behind.  Nothing is used then: no `item` event, so the bag keeps it.
+function Battle:_itemFizzles(holder, effect, choice)
+  if not isMedicine(effect) then return false end
+  local index = choice.slot or holder.active
+  local mon = holder.mons[index]
+  if not mon then return true end
+  if effect.faintedOnly then return mon.hp > 0 end
+  if mon.hp <= 0 then return true end
+  return self:_itemWontHaveEffect(holder, effect, choice.item, index, choice.move)
+end
+
+-- A REVIVE on a teammate with nobody left standing: that seat was out of the
+-- fight and owes a send-out again, which the replace phase asks for exactly as
+-- it does after a faint.  Its own player can never do this -- a seat with
+-- nobody out is asked for nothing.
+function Battle:_readmit(fighter)
+  if fighter.active ~= nil or fighter.mustReplace then return end
+  fighter.mustReplace = true
+  fighter.pendingFought = self:_standingOpposition(fighter)
+end
+
 function Battle:_resolveOneItem(fighter)
   local choice = fighter.choice
   if not (choice and choice.action == "item") then return end
 
   local effect = Effects.itemEffect(choice.item)
+  if self:_itemFizzles(self:_itemHolder(fighter, choice), effect, choice) then
+    self:_say("It won't have any\neffect.")
+    return
+  end
   -- Vitamins apply before the `item` event so `amount=1` can mean "Stat Exp
   -- writeback is owed"; a failed vitamin still spends the bag stack (Gen1)
   -- but must not bump save.statExp on the client.
@@ -4368,6 +4434,7 @@ function Battle:_resolveOneItem(fighter)
       if result.stat == "hp" and result.delta > 0 then
         self:_emit("drain", {
           slot = fighter.slot, side = fighter.side,
+          mon = (choice.slot or fighter.active) ~= fighter.active and choice.slot - 1 or nil,
           -- ...and what the bar is now out of: an HP UP moves the maximum
           -- itself, so a client told only the new HP would draw the rise
           -- against the old ceiling.
@@ -4412,7 +4479,13 @@ function Battle:_resolveOneItem(fighter)
       self:_say("Now, that's a\ncatchy tune!")
     end
   else
+    -- From here `fighter` is the seat the medicine is used on, a teammate's
+    -- perhaps.  `bench` is the party position
+    -- an event stamps (`mon`) when that monster is not the one standing: an
+    -- unstamped event is about the monster on the seat.
+    local fighter = self:_itemHolder(fighter, choice)
     local partyIdx = choice.slot or fighter.active
+    local bench = partyIdx ~= fighter.active and partyIdx - 1 or nil
     local mon = fighter.mons[partyIdx]
     if not mon then
       self:_say("But it failed!")
@@ -4475,8 +4548,9 @@ function Battle:_resolveOneItem(fighter)
         mon.status, mon.statusTurns = nil, 0
         self:_emit("drain", {
           slot = fighter.slot, side = fighter.side,
-          amount = hp, hp = mon.hp,
+          amount = hp, hp = mon.hp, mon = bench,
         })
+        self:_readmit(fighter)
         self:_say(mon.species .. " was revived")
         applied = true
       end
@@ -4487,7 +4561,6 @@ function Battle:_resolveOneItem(fighter)
       -- its own PP) -- wave 5.  The party's list is Transform's put-aside one
       -- and MIMIC's saved rows (`preTransform`, `preMimic`); what changed there
       -- is told when the overlay goes (`ppTouched`), as a MYSTERYBERRY's is.
-      local onFieldPp = partyIdx == fighter.active
       local ppSaved, ppMimic, ppList = ppRowsOf(fighter, mon, partyIdx)
       local function restoreRow(move, amount)
         local maxPp = max(int(move.maxPp, move.pp), move.pp, 1)
@@ -4510,8 +4583,9 @@ function Battle:_resolveOneItem(fighter)
             ppSaved.ppTouched = true
           elseif ppMimic[choice.move] then
             move.ppTouched = true
-          elseif onFieldPp then
-            -- Fielded mon only: a bench Ether must not redraw FIGHT.
+          else
+            -- A bench Ether too: the event names its monster (`mon`), and the
+            -- owner's copy is the save's.
             self:_emitMoves(fighter, mon, partyIdx)
           end
         else
@@ -4536,7 +4610,7 @@ function Battle:_resolveOneItem(fighter)
         if any then
           self:_say(mon.species .. "'s PP was restored")
           applied = true
-          if shared and onFieldPp then
+          if shared then
             self:_emitMoves(fighter, mon, partyIdx)
           end
         else
@@ -4550,12 +4624,12 @@ function Battle:_resolveOneItem(fighter)
         if mon.hp > before then
           self:_emit("drain", {
             slot = fighter.slot, side = fighter.side,
-            amount = mon.hp - before, hp = mon.hp,
+            amount = mon.hp - before, hp = mon.hp, mon = bench,
           })
           healed = true
         end
       elseif effect.heal and effect.heal > 0 and mon.hp < mon.maxHp then
-        self:_heal(fighter, mon, effect.heal)
+        self:_heal(fighter, mon, effect.heal, bench)
         healed = true
       end
       local cleared = false
@@ -4593,7 +4667,7 @@ function Battle:_resolveOneItem(fighter)
       end
       if cleared then
         self:_emit("status", {
-          slot = fighter.slot, side = fighter.side,
+          slot = fighter.slot, side = fighter.side, mon = bench,
           text = mon.species .. " recovered",
         })
       end
@@ -8057,7 +8131,7 @@ function Battle:_damage(fighter, mon, amount, status, ignoreSubstitute, holdFain
   end
 end
 
-function Battle:_heal(fighter, mon, amount)
+function Battle:_heal(fighter, mon, amount, bench)
   amount = max(0, int(amount, 0))
   if amount <= 0 then return end
   local before = mon.hp
@@ -8066,7 +8140,7 @@ function Battle:_heal(fighter, mon, amount)
   if gained <= 0 then return end
   self:_emit("drain", {
     slot = fighter.slot, side = fighter.side,
-    amount = gained, hp = mon.hp,
+    amount = gained, hp = mon.hp, mon = bench,
   })
 end
 

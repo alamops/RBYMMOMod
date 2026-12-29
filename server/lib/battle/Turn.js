@@ -1252,6 +1252,11 @@ function extraOf(move, effectId) {
   return (effectId === 0 && move.extra) || null;
 }
 
+// Medicine: what may be used on a teammate's monster (`_allyItem`).
+function isMedicine(effect) {
+  return !!effect && effect.needsParty === true && !effect.vitamin;
+}
+
 // ------------------------------------------------------------------
 // the battle
 // ------------------------------------------------------------------
@@ -1909,6 +1914,9 @@ class Battle {
       // Seats with no bag stay permissive so headless fixtures can still item.
       if (fighter.bag && !this._bagHas(fighter, item)) return null;
       const effect = Effects.itemEffect(item);
+      if (choice.target != null && choice.target !== fighter.slot) {
+        return this._allyItem(fighter, choice, item, effect);
+      }
       const out = { action: 'item', item };
       if (choice.slot !== undefined && choice.slot !== null) {
         const slot = int(choice.slot, null);
@@ -3423,11 +3431,62 @@ class Battle {
     return !(heals || cures);
   }
 
-  _resolveOneItem(fighter) {
-    const choice = fighter.choice;
+  // An item a player uses on a teammate's monster (PROTOCOL 38): `target` is the
+  // teammate's field slot, `slot` the position in the party they uploaded.
+  // Medicine only. One with nothing to do is filed all the same and fizzles in
+  // its turn, item kept, because a refusal is silent and the chooser's reading
+  // of a teammate's party may be behind. The Lua twin explains.
+  _allyItem(fighter, choice, item, effect) {
+    const ally = this._fighterAtSlot(int(choice.target, null));
+    if (!ally || ally === fighter || ally.side !== fighter.side) return null;
+    if (isComputerSeat(this.mode, ally) || !isMedicine(effect)) return null;
+    const index = int(choice.slot, null);
+    const move = int(choice.move, null);
+    const mon = index === null ? null : monAt(ally, index + 1);
+    if (!mon) return null;
+    const out = { action: 'item', item, slot: index + 1, target: ally.slot };
+    if (effect.needsMove) {
+      if (move === null || !ownMoves(mon)[move]) return null;
+      out.move = move + 1;
+    }
+    return out;
+  }
+
+  // The seat whose party a filed item is used on: a teammate's, or the user's.
+  _itemHolder(user, choice) {
+    return (choice.target != null && this._fighterAtSlot(choice.target)) || user;
+  }
+
+  // Whether a filed medicine has nothing left to do by the time it is used.
+  // Nothing is used then: no `item` event, so the bag keeps it.
+  _itemFizzles(holder, effect, choice) {
+    if (!isMedicine(effect)) return false;
+    const index = choice.slot != null ? choice.slot : holder.active;
+    const mon = monAt(holder, index);
+    if (!mon) return true;
+    if (effect.faintedOnly) return mon.hp > 0;
+    if (mon.hp <= 0) return true;
+    return this._itemFails(holder, effect, choice);
+  }
+
+  // A REVIVE on a teammate with nobody left standing: that seat owes a send-out
+  // again, asked for by the replace phase as after a faint.
+  _readmit(fighter) {
+    if (fighter.active != null || fighter.mustReplace) return;
+    fighter.mustReplace = true;
+    fighter.pendingFought = this._standingOpposition(fighter);
+  }
+
+  _resolveOneItem(user) {
+    const fighter = user;
+    const choice = user.choice;
     if (!(choice && choice.action === 'item')) return;
 
     const effect = Effects.itemEffect(choice.item);
+    if (this._itemFizzles(this._itemHolder(fighter, choice), effect, choice)) {
+      this._say(NO_EFFECT_TEXT);
+      return;
+    }
     // Vitamins apply before the `item` event so `amount=1` can mean
     // "Stat Exp writeback is owed"; a failed vitamin still spends the bag
     // stack (Gen1) but must not bump save.statExp on the client.
@@ -3467,7 +3526,8 @@ class Battle {
     // (PrintItemUseTextAndRemoveItem). A medicine, a PP restorer and the POKé
     // FLUTE print only what they did. ItemUseText00 breaks at its
     // `text_low`, before the item (K18).
-    if (effect && ((effect.ball && wild) || effect.xAccuracy || effect.mist
+    // (On a teammate's monster it always opens: the Lua twin says why.)
+    if (effect && (choice.target != null || (effect.ball && wild) || effect.xAccuracy || effect.mist
         || effect.focusEnergy || (effect.pokeDoll && wild) || effect.stage)) {
       this._say(`${fighter.name} used\n${label}!`);
     }
@@ -3476,7 +3536,7 @@ class Battle {
     // cart's ItemUseFailed takes (`_itemFails`): `_normaliseChoice` refuses
     // one before it is filed, so only a field that moved under a filed choice
     // gets here with it -- and RemoveUsedItem is never reached then either.
-    const fails = this._itemFails(fighter, effect, choice);
+    const fails = this._itemFails(this._itemHolder(fighter, choice), effect, choice);
     if (!(effect && effect.noConsume) && !fails) {
       this._spendBag(fighter, choice.item);
     }
@@ -3555,6 +3615,8 @@ class Battle {
         if (result.stat === 'hp' && result.delta > 0) {
           this._emit('drain', {
             slot: fighter.slot, side: fighter.side,
+            mon: choice.slot != null && choice.slot !== fighter.active
+              ? choice.slot - 1 : undefined,
             // ...and what the bar is now out of: an HP UP moves the maximum
             // itself, so a client told only the new HP would draw the rise
             // against the old ceiling.
@@ -3597,7 +3659,12 @@ class Battle {
         this._say("Now, that's a\ncatchy tune!");
       }
     } else {
+      // From here `fighter` is the seat the medicine is used on, a teammate's
+      // perhaps. `bench` is the party position an event stamps (`mon`) when that
+      // monster is not the one standing on the seat.
+      const fighter = this._itemHolder(user, choice);
       const partyIdx = choice.slot != null ? choice.slot : fighter.active;
+      const bench = partyIdx !== fighter.active ? partyIdx - 1 : undefined;
       const mon = monAt(fighter, partyIdx);
       // ItemUseNoEffect, "It won't have any effect.", for every use the
       // party menu turns down (`.healingItemNoEffect` and the PP menus').
@@ -3645,8 +3712,9 @@ class Battle {
           mon.statusTurns = 0;
           this._emit('drain', {
             slot: fighter.slot, side: fighter.side,
-            amount: hp, hp: mon.hp,
+            amount: hp, hp: mon.hp, mon: bench,
           });
+          this._readmit(fighter);
           this._say(`${mon.species}\nis revitalized!`);
           applied = true;
         }
@@ -3671,7 +3739,7 @@ class Battle {
           // `ld a, 0 / ld [wPlayerMoveListIndex], a` after MoveSelectionMenu
           // (item_effects.asm :1981-1984) -- whatever it restored: the first
           // slot is the one a later forced or stale turn pays from (`_listIndex`).
-          fighter.moveListIndex = 1;
+          user.moveListIndex = 1;
           const move = rows[choice.move - 1];
           if (!move) {
             this._say(NO_EFFECT);
@@ -3684,8 +3752,8 @@ class Battle {
               syncCopies();
               this._say('PP was restored.');
               applied = true;
-              // Fielded mon only: a bench Ether must not redraw FIGHT.
-              if (partyIdx === fighter.active) this._emitMoves(fighter, mon, partyIdx);
+              // A bench Ether too: the event names its monster (`mon`).
+              this._emitMoves(fighter, mon, partyIdx);
             } else {
               this._say(NO_EFFECT);
               said = true;
@@ -3702,7 +3770,7 @@ class Battle {
             syncCopies();
             this._say('PP was restored.');
             applied = true;
-            if (partyIdx === fighter.active) this._emitMoves(fighter, mon, partyIdx);
+            this._emitMoves(fighter, mon, partyIdx);
           } else {
             this._say(NO_EFFECT);
             said = true;
@@ -3716,14 +3784,14 @@ class Battle {
           if (mon.hp > before) {
             this._emit('drain', {
               slot: fighter.slot, side: fighter.side,
-              amount: mon.hp - before, hp: mon.hp,
+              amount: mon.hp - before, hp: mon.hp, mon: bench,
             });
             healed = true;
             healedBy = mon.hp - before;
           }
         } else if (effect.heal && effect.heal > 0 && mon.hp < mon.maxHp) {
           const before = mon.hp;
-          this._heal(fighter, mon, effect.heal);
+          this._heal(fighter, mon, effect.heal, bench);
           healed = true;
           healedBy = mon.hp - before;
         }
@@ -3769,7 +3837,7 @@ class Battle {
         }
         if (cleared) {
           this._emit('status', {
-            slot: fighter.slot, side: fighter.side,
+            slot: fighter.slot, side: fighter.side, mon: bench,
             text: `${mon.species} recovered`,
           });
         }
@@ -6298,7 +6366,7 @@ class Battle {
     }
   }
 
-  _heal(fighter, mon, amount) {
+  _heal(fighter, mon, amount, bench) {
     let gained = Math.max(0, int(amount, 0));
     if (gained <= 0) return;
     const before = mon.hp;
@@ -6310,6 +6378,7 @@ class Battle {
       side: fighter.side,
       amount: gained,
       hp: mon.hp,
+      mon: bench,
     });
   }
 

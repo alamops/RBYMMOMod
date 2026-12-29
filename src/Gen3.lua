@@ -1335,6 +1335,13 @@ function M.inBattle()
   return Battle ~= nil and try(Battle.isActive) == true
 end
 
+-- The cart's battle has been started and its transition is still playing:
+-- inBattle is false until that ends.
+function M.battleStarting()
+  local Transition = engine("src.core.game3.battle_transition")
+  return Transition ~= nil and try(Transition.isActive) == true
+end
+
 -- Something owns the screen: a stack layer, one of the legacy module menus
 -- (bag, party, dex ... which draw while the stack is empty), a message or a
 -- yes/no, a fade, a battle.  Hud.busy is the engine's own answer to "may the

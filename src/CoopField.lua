@@ -2235,15 +2235,18 @@ function M.free3(strict)
   return true
 end
 
--- `opts.strict`: see M.free3.  Each step belongs to the save that queued it
--- (`session`): a load, a CONTINUE or a return to the title drops it unrun,
--- because a warp or a script's resume for a world that is gone would be done
--- to the one that replaced it.
+-- `opts.strict`: see M.free3.  `opts.patient`: past DEFER3_WAIT the step still
+-- waits for the screens in front of the field to close.
+--
+-- Each step belongs to the save that queued it (`session`): a load, a CONTINUE
+-- or a return to the title drops it unrun, because a warp or a script's resume
+-- for a world that is gone would be done to the one that replaced it.
 function M.defer3(fn, what, opts)
   if type(fn) ~= "function" then return false end
   deferred3[#deferred3 + 1] = {
     fn = fn, what = what or "a step after the battle", clock = 0,
     session = Gen3.session(), strict = type(opts) == "table" and opts.strict == true,
+    patient = type(opts) == "table" and opts.patient == true,
   }
   M.pump3(0)
   return true
@@ -2280,7 +2283,9 @@ function M.pump3(dt)
     -- victory could start over an open prompt.
     for i, e in ipairs(deferred3) do
       e.clock = e.clock + (tonumber(dt) or 0)
-      if M.free3(e.strict) or (not e.strict and e.clock >= M.DEFER3_WAIT) then
+      local forced = not e.strict and e.clock >= M.DEFER3_WAIT
+        and not (e.patient and #Gen3Ui.states() ~= 0)
+      if M.free3(e.strict) or forced then
         table.remove(deferred3, i)
         local ok, err = pcall(e.fn)
         if not ok then
@@ -2521,7 +2526,9 @@ end
 -- Steven).  FireRed / LeafGreen have no match call: Caps.gate answers no there.
 local NO_WILD_START3 = { safari = true, tutorial = true }
 local TRAINER_START_HALLS3 = { hill = true, pyramid = true }
-function Stand:begin3()
+--
+-- `by` is "solo" when SOLO BATTLES fights it; anything else is co-op.
+function Stand:begin3(by)
   if self.began then return false end
   self.began = true
   if not self:sameSession() then return false end
@@ -2540,7 +2547,50 @@ function Stand:begin3()
   elseif not NO_WILD_START3[self.kind3] then
     M.wildStart3()
   end
+  self.by3 = by == "solo" and "solo" or "coop"
+  -- The POKe DUDE's demonstration is nobody's battle: the engine raises no
+  -- start for it either (it goes round BattleBridge.start).
+  if self.tutorial3 ~= "pokedude" then self:announce3("battle.started") end
   return true
+end
+
+-- The engine's own `battle.started` / `battle.ended`, for a fight the mod runs
+-- in the cart's place.  A mod that starts a wild battle itself waits on them:
+-- Vivid Worlds (wilds_of_hoenn) takes a win with no `battle.started` before it
+-- for a battle that never opened, and leaves the beaten Pokemon on the map.
+-- Through the engine's mod runtime, as SoloBattle:_finishEffects3 raises
+-- `battle.ended`, with the payload battle_bridge.lua's battle_payload builds.
+-- There is no engine battle state to hand over, so `battle` is a small one that
+-- says whose fight it is (`rbyMmoSolo` / `rbyMmoCoop`).  A solo fight's end is
+-- raised there, not here.
+function Stand:announce3(name, result)
+  local Runtime = g3("src.mods.Runtime")
+  if not (Runtime and type(Runtime.emit) == "function") then return false end
+  if try3(Runtime.wants, name) ~= true then return false end
+  local opts, foe = self.opts or {}, type(self.foe) == "table" and self.foe or {}
+  local wild = self.kind == "wild"
+  local enemy = type(self.enemyParty) == "table" and self.enemyParty[1] or nil
+  local session = Gen3.session()
+  local party = type(session) == "table" and session.party or nil
+  local battle = {
+    rbyMmoSolo = self.by3 == "solo" or nil, rbyMmoCoop = self.by3 == "coop" or nil,
+    wild = wild, link = false, result = result,
+    trainerId = not wild and (opts.trainerId or foe.trainerId) or nil,
+    trainerClass = not wild and foe.trainerClass or nil,
+    enemy = enemy and { mon = enemy } or nil,
+    player = type(party) == "table" and party[1] and { mon = party[1] } or nil,
+    playerParty = party, foeParty = self.enemyParty, session = session,
+  }
+  local payload = { battle = battle, result = result }
+  if name == "battle.started" then
+    local id = enemy and tonumber(enemy.species or enemy.speciesId) or nil
+    payload.kind = wild and "wild" or "trainer"
+    payload.trainerId, payload.trainerClass = battle.trainerId, battle.trainerClass
+    payload.species, payload.speciesId = id and Gen3.speciesName(id) or nil, id
+    payload.level = enemy and enemy.level or nil
+    payload.double = self.double and true or false
+  end
+  return (pcall(Runtime.emit, name, payload))
 end
 
 -- ------- what a stand-in borrowed from the engine, and gives back
@@ -2881,6 +2931,15 @@ function Stand:finish(outcome)
   local won = outcome == "win"
   local escaped = escapedWord(outcome)
   local engineResult = won and "win" or (escaped or "lose")
+  if self.by3 == "coop" then
+    -- In the engine's words for its event, not its continuation's
+    -- (SoloBattle's ENGINE_RESULT3).
+    local word = (won or lost or escaped) and engineResult or "draw"
+    if won and self.caught3 then word = "catch"
+    elseif word == "mon_fled" then word = "fled"
+    elseif word == "teleport_player" then word = "player_teleported" end
+    self:announce3("battle.ended", word)
+  end
   local Natives = g3("src.core.game3.scripting.natives")
   if session and Natives and type(Natives.outcome_to_code) == "function" then
     local word = lost and "lose" or (won and "win" or (escaped or "draw"))
