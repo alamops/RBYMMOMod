@@ -266,6 +266,57 @@ eq(Battlefield.gen3Front(25), nil, "off a Gen 3 boot there is no Gen 3 art to ha
 eq(Battlefield.gen3Elevation(92), nil, "...nor an elevation")
 Gen3Stub.on = true
 
+-- ---- where a pic's feet are, whatever its pixels per unit: a sprite mod's HD
+-- pic is a canvas of 64x64 units over 256x256 pixels, and a scaled Windows
+-- desktop gives newCanvas a scale of its own. The empty rows under the art are
+-- counted in units either way, or the monster is drawn far below its shadow.
+do
+  local desktop = 1
+  -- a canvas with `art` (first and last opaque row, in units)
+  local function canvas(w, h, dpi, art)
+    local c = { art = art }
+    c.getDimensions = function() return w, h end
+    c.getDPIScale = function() return dpi end
+    c.typeOf = function(_, kind) return kind == "Canvas" end
+    c.setFilter = function() end
+    c.newImageData = function()
+      return {
+        getDimensions = function() return math.floor(w * dpi), math.floor(h * dpi) end,
+        getPixel = function(_, _, y)
+          local row = math.floor(y / dpi)
+          local on = c.art and row >= c.art[1] and row <= c.art[2]
+          return 1, 1, 1, on and 1 or 0
+        end,
+      }
+    end
+    return c
+  end
+  local bound = nil
+  graphics.newCanvas = function(w, h, opts) return canvas(w, h, opts and opts.dpiscale or desktop) end
+  graphics.setCanvas = function(c) bound = c end
+  graphics.draw = function(img, ...)
+    drawn[#drawn + 1] = { "draw", img, ... }
+    if bound and img.art then bound.art = img.art end
+  end
+  local function image(art)
+    local img = fakeImage("pic", 64, 64)
+    img.art = art
+    return img
+  end
+  for _, scale in ipairs({ 1, 1.5, 2 }) do
+    desktop = scale
+    local at = " (desktop scale " .. scale .. ")"
+    eq(Battlefield.picFloorPad(image({ 10, 54 })), 9, "a cart pic's empty rows, in its units" .. at)
+    eq(Battlefield.picFloorPad(canvas(64, 64, 1, { 13, 46 })), 17, "a plain canvas's" .. at)
+    eq(Battlefield.picFloorPad(canvas(64, 64, 4, { 13, 46 })), 17, "an HD canvas's" .. at)
+    local b = Battlefield.picBounds(canvas(64, 64, 4, { 13, 46 }))
+    check(b and b.top == 13 and b.bottom == 46 and b.w == 64 and b.h == 64,
+      "an HD canvas's bounds are in the units it is drawn in" .. at)
+  end
+  graphics.newCanvas, graphics.setCanvas, graphics.draw = nil, nil, nil
+  drawn = {}
+end
+
 -- ---- a trainer's back pic by the cart's TRAINER_BACK_PIC_* index (a solo
 -- double's partner, W1-UC): the engine's TrainerPic.back by number, or by the
 -- battle profile's backPics key; synthetic indices

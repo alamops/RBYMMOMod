@@ -4,6 +4,18 @@ All notable changes to this mod are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 here must match `manifest.version`.
 
+## [1.5.21] - 2026-12-30
+
+### Fixed
+
+- **Pokémon no longer float down off their spot in battle with an HD sprite mod.**
+  On FireRed, LeafGreen and Emerald with WoobleSpritePack, a Pokémon could be
+  drawn well below its shadow and the target arrow. How far depended on the
+  species and on the moment its picture was taken, so it looked random. The same
+  could happen to the game's own pictures on a Windows desktop with display
+  scaling on. Every Pokémon now stands on its shadow, and is centred properly in
+  the party list and on the classic battle page too.
+
 ## [1.5.20] - 2026-12-28
 
 ### Added
