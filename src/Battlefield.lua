@@ -3445,6 +3445,13 @@ M.GBA_FOE_FEET_Y = G3.FOE_FEET_Y
 -- A drawable's pixels, read back through a scratch canvas (LOVE 11 has no
 -- Image:newImageData). nil without LOVE or on any failure. The caller's canvas,
 -- transform, scissor, shader, blend mode and colour all survive (push "all").
+--
+-- **Always one pixel per unit of the drawable's own getDimensions()**, because
+-- every caller does its arithmetic in those units. A canvas can hold more: a
+-- sprite mod's HD pic reports 64x64 over 256x256 pixels (`dpiscale` 4), and
+-- newCanvas takes the display's own scale by default on a scaled Windows
+-- desktop. Read raw, the empty rows under such a pic counted several times
+-- over, and the monster was drawn that far below its shadow.
 function G3.readback(img)
   local gfx = love and love.graphics
   if not (gfx and gfx.newCanvas and img and img.getDimensions) then return nil end
@@ -3452,11 +3459,12 @@ function G3.readback(img)
   pcall(function()
     local iw, ih = img:getDimensions()
     if iw < 1 or ih < 1 or iw > 1024 or ih > 1024 then return end
-    if img.typeOf and img:typeOf("Canvas") and img.newImageData then
+    if img.typeOf and img:typeOf("Canvas") and img.newImageData
+        and (not img.getDPIScale or img:getDPIScale() == 1) then
       data = img:newImageData()
       return
     end
-    local canvas = gfx.newCanvas(iw, ih)
+    local canvas = gfx.newCanvas(iw, ih, { dpiscale = 1 })
     gfx.push("all")
     local drew = pcall(function()
       gfx.setCanvas(canvas)
